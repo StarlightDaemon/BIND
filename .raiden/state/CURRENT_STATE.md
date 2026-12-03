@@ -31,7 +31,11 @@ main — clean. HEAD: see git log.
   (192 MB, gitignored — no commit needed).
 - Serena project config and memory layer added: .serena/project.yml and
   .serena/memories/ surfaced for version control (commit a885c94, 2026-07-01).
+- Frontend: react-router-dom raised to ^7.18.5 (react-router 7.18.3 -> 7.18.5)
+  to clear two high and one moderate react-router advisory; none reach BIND,
+  a client-only SPA with no SSR. `npm audit` clean. Closed loop F-J5
+  (commit 58df681, 2026-12-03).
 
 ## Open Loops
 
-See the `## Active` section of OPEN_LOOPS.md: F-J3 open (zod 4 bump in the local validator tooling), F-J4 open (soupsieve on older Python in `uv.lock`), F6 deferred (frontend tests; owner scoping). F-A6, F-A9 and F-A10 are no-action; everything else is closed (F-J2 closed 2026-11-24).
+See the `## Active` section of OPEN_LOOPS.md: F-J3 open (zod 4 bump in the local validator tooling), F-J4 open (soupsieve on older Python in `uv.lock`), F6 deferred (frontend tests; owner scoping). F-A6, F-A9 and F-A10 are no-action; everything else is closed (F-J2 closed 2026-11-24, F-J5 closed 2026-12-03).

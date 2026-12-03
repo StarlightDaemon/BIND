@@ -346,3 +346,27 @@
 - **Success condition:** raise the project's minimum Python so the lock has a
   single clean soupsieve, or dismiss the alerts as accepted with the reason
   recorded in `DECISIONS.md`.
+
+## F-J5 — react-router 7.18.3 advisories (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-mjj8-rxh9-q8f5) [closed]
+
+- **Opened:** 2026-12-03, found by `npm audit` in `frontend/` while checking the
+  Dependabot bumps.
+- **Status:** closed 2026-12-03 — commit 58df681 on `claude/react-router-fix`
+- **Gate:** none — ordinary work
+- **Finding:** react-router and react-router-dom 7.18.3 carried two high
+  advisories, GHSA-2rq8-3rm6-2w8f (denial of service through route-manifest path
+  expansion during SSR document rendering) and GHSA-qhgm-jj2j-75wj (prototype
+  pollution in the vendored turbo-stream deserializer), both `>=7.0.0 <7.18.5`,
+  and one moderate, GHSA-mjj8-rxh9-q8f5 (XSS through `escapeHtml` in
+  meta-refresh HTML attributes, `>=7.11.0 <7.18.4`).
+- **Reachability:** none of the three reach BIND. The frontend uses only
+  declarative `<BrowserRouter>`/`<Routes>` and hooks (no loaders, actions,
+  data or framework mode, SSR or prerendering), and Flask serves the built
+  `index.html` as a static file. The DoS needs server-side rendering, the
+  turbo-stream decoder only runs in data/framework mode, and the XSS affects
+  server-generated redirect HTML.
+- **Fix applied:** 2026-12-03 — `react-router-dom` raised to `^7.18.5` (the
+  first release that fixes all three) and `package-lock.json` refreshed:
+  react-router-dom and react-router 7.18.3 → 7.18.5, set-cookie-parser
+  2.7.2 → 2.7.3. `npm ci`, `npm run build` and the Python checks passed;
+  `npm audit` reports 0 vulnerabilities.
