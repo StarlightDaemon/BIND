@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Use Python 3.11.5 or later. Both Docker recipes now build the UI with Node 24. Native installers require a supported Node LTS and npm.
+- Users sign in once after this update. Changing the administrator password signs out every existing session.
+- Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`. Compose logs now use a shared named volume.
+- If the old interactive installer was used with an authenticated proxy, rotate that proxy credential and replace the installed unit. New installations use a root-only environment file. Back up the SQLite archive separately before a native update.
+- Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
+
 ### Changed
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
