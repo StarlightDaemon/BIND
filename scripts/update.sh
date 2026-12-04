@@ -46,6 +46,10 @@ if [[ -e "$INSTALL_DIR" ]]; then
     fi
 fi
 cd "$INSTALL_DIR"
+if ! venv/bin/python -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))'; then
+    echo "BIND requires Python 3.11.5 or newer in $INSTALL_DIR/venv. Upgrade the virtual environment before updating." >&2
+    exit 1
+fi
 
 git fetch origin main
 target=$(git rev-parse FETCH_HEAD)
@@ -64,7 +68,7 @@ echo "Previous source revision tagged $backup_tag."
 git merge --ff-only "$target"
 
 install_and_restart() {
-    venv/bin/pip install -r requirements.txt &&
+    venv/bin/python -m pip install -r requirements.txt &&
         (cd frontend && npm ci && npm run build) &&
         systemctl restart bind.service bind-rss.service &&
         sleep 2 &&

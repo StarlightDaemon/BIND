@@ -24,7 +24,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' \
+    && python -m pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
 COPY --from=frontend-builder /app/src/static/dist /app/src/static/dist

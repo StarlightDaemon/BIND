@@ -19,7 +19,7 @@ BIND archives publicly available metadata (magnet links), which is legal. Howeve
 ## Installation
 
 ### What are the system requirements?
-- **Minimum**: Linux with Python 3.10+ and SQLite FTS5 with the trigram tokenizer. Use a maintained Python release for new installations. Building the web UI requires Node.js 24 and npm.
+- **Minimum**: Linux with Python 3.11.5 or newer and SQLite FTS5 with the trigram tokenizer. Use a maintained Python release for new installations. Building the web UI requires Node.js 24 and npm.
 - **Recommended**: Proxmox LXC with 4GB disk, 512MB RAM, 1 CPU core
 - **Docker**: Docker + docker-compose
 
