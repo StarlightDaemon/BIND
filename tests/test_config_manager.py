@@ -389,7 +389,7 @@ class TestWriteConfigEdgeCases:
         content = config_file.read_text()
         assert "ADMIN_KEY=secret" in content
 
-    def test_oserror_reading_preserved_keys_is_swallowed(self, tmp_path, monkeypatch):
+    def test_oserror_reading_preserved_keys_preserves_existing_file(self, tmp_path, monkeypatch):
         config_file = tmp_path / "config.env"
         config_file.write_text("ADMIN_KEY=value\n")
         cm = ConfigManager(config_path=str(config_file))
@@ -403,7 +403,7 @@ class TestWriteConfigEdgeCases:
 
         monkeypatch.setattr("builtins.open", bad_open)
         ok, _ = cm.write_config({"SCRAPING_ENABLED": "true"})
-        assert ok is True
+        assert ok is False
 
 
 class TestValidateEdgeCases:
@@ -487,3 +487,13 @@ class TestBindDbPathPreservation:
             "BIND_DB_PATH must survive a settings POST that does not include it"
         )
         assert final["SCRAPE_INTERVAL"] == "45"
+
+
+def test_rejects_nonliteral_config_values_before_replacement(tmp_path):
+    dest = tmp_path / "config.env"
+    manager = ConfigManager(str(dest))
+    assert manager.write_config({})[0]
+    baseline = dest.read_bytes()
+    for suffix in ("\nextra", "\rextra", "\0", "\\"):
+        assert not manager.write_config({"ABB_URL": "https://example.org/" + suffix})[0]
+        assert dest.read_bytes() == baseline

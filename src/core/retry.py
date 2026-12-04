@@ -1,4 +1,5 @@
 import logging
+import math
 import random
 import time
 from collections.abc import Callable
@@ -28,6 +29,10 @@ TRANSIENT_NETWORK_ERRORS: tuple[type[BaseException], ...] = (
     ConnectionError,
     TimeoutError,
 )
+
+
+class RetryDeferred(Exception):
+    """The server requested a delay beyond the current fetch budget."""
 
 
 @dataclass
@@ -60,14 +65,18 @@ class RetryEngine:
                 return fn()
             except Exception as e:
                 response = getattr(e, "response", None)
-                status = getattr(response, "status_code", 0) if response else 0
+                status = getattr(response, "status_code", 0)
 
                 if status == 429:
                     if attempt == config.max_attempts:
                         return None
-                    wait = self._parse_retry_after(response) or self._jitter(
-                        config.base_delay * (2**attempt), config.max_delay
-                    )
+                    wait = self._parse_retry_after(response)
+                    if wait is None:
+                        wait = self._jitter(config.base_delay * (2**attempt), config.max_delay)
+                    elif wait > config.max_delay:
+                        # Do not hold the sole worker or retry this target early.
+                        logger.warning("Retry-After exceeds the configured retry window")
+                        raise RetryDeferred from e
                     logger.warning(
                         f"[{layer_name}] 429 rate-limited. "
                         f"Waiting {wait:.0f}s (attempt {attempt}/{config.max_attempts})"
@@ -103,7 +112,7 @@ class RetryEngine:
                 else:
                     logger.warning(
                         f"[{layer_name}] Non-retryable error: "
-                        f"{type(e).__name__}: {e}. Escalating to next layer."
+                        f"{type(e).__name__}. Escalating to next layer."
                     )
                     return None
 
@@ -121,7 +130,8 @@ class RetryEngine:
         header = getattr(response.headers, "get", lambda k: None)("Retry-After")
         if header:
             try:
-                return float(header)
+                delay = float(header)
+                return delay if math.isfinite(delay) and delay >= 0 else None
             except ValueError:
                 pass
         return None

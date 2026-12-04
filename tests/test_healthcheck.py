@@ -23,7 +23,7 @@ def test_fresh_heartbeat_exit_0(tmp_path):
 def test_disabled_state_exit_0(tmp_path):
     db = str(tmp_path / "hc.db")
     store = MagnetStore(db)
-    _beat(store, "disabled", 99999)  # age irrelevant when disabled
+    _beat(store, "disabled", 5)
     store.close()
     assert check(db) == 0
 
@@ -45,3 +45,13 @@ def test_no_heartbeat_row_exit_1(tmp_path):
 
 def test_no_database_exit_1(tmp_path):
     assert check(str(tmp_path / "does-not-exist.db")) == 1
+
+
+def test_stale_disabled_daemon_is_unhealthy(tmp_path):
+    db = str(tmp_path / "daemon?#.db")
+    store = MagnetStore(db)
+    _beat(store, "disabled", 100)
+    assert check(db) == 1
+    _beat(store, "disabled", 1)
+    assert check(db) == 0
+    store.close()

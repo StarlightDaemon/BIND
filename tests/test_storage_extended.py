@@ -6,7 +6,7 @@ record_scrape_run, and WAL probe.
 """
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 
 from src.core.storage import MagnetStore
 
@@ -20,7 +20,7 @@ HASH_C = "c" * 40
 HASH_D = "d" * 40
 HASH_E = "e" * 40
 
-TODAY = datetime.now().strftime("%Y-%m-%d")
+TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
 def _store(tmp_path, name: str = "test.db") -> MagnetStore:
@@ -402,4 +402,28 @@ class TestDaemonHeartbeat:
         hb = store.last_heartbeat()
         assert hb["state"] == "scraping"
         assert hb["interval_min"] == 30
+        store.close()
+
+
+def test_interrupted_schema_upgrade_rolls_back(tmp_path, monkeypatch):
+    import pytest
+    from src.core import storage
+
+    db = str(tmp_path / "rollback.db")
+    store = MagnetStore(db)
+    store.record_scrape_run("success", 3, 1)
+    store.close()
+
+    def interrupt(conn):
+        conn.execute("ALTER TABLE scrape_runs RENAME TO _scrape_runs_old")
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(storage, "_upgrade_schema", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            MagnetStore(db)
+    store = MagnetStore(db)
+    try:
+        assert store.scrape_runs()[0]["items_new"] == 3
+    finally:
         store.close()

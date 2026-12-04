@@ -1,6 +1,6 @@
 """Tests for EgressManager, ProxyPool, and FetchExhausted."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from src.core.egress_manager import EgressManager, FetchExhausted, ProxyPool
@@ -65,28 +65,30 @@ class TestEgressManagerFromEnv:
         monkeypatch.delenv("BIND_PROXIES", raising=False)
         with patch.object(EgressManager, "__init__", return_value=None) as mock_init:
             EgressManager.from_env()
-            mock_init.assert_called_once_with(proxy_list=[])
+            mock_init.assert_called_once_with(source=ANY, proxy_list=[])
 
     def test_reads_bind_proxy(self, monkeypatch):
         monkeypatch.setenv("BIND_PROXY", "http://proxy.com")
         monkeypatch.delenv("BIND_PROXIES", raising=False)
         with patch.object(EgressManager, "__init__", return_value=None) as mock_init:
             EgressManager.from_env()
-            mock_init.assert_called_once_with(proxy_list=["http://proxy.com"])
+            mock_init.assert_called_once_with(source=ANY, proxy_list=["http://proxy.com"])
 
     def test_reads_bind_proxies_comma_separated(self, monkeypatch):
         monkeypatch.setenv("BIND_PROXIES", "http://a.com,http://b.com")
         monkeypatch.delenv("BIND_PROXY", raising=False)
         with patch.object(EgressManager, "__init__", return_value=None) as mock_init:
             EgressManager.from_env()
-            mock_init.assert_called_once_with(proxy_list=["http://a.com", "http://b.com"])
+            mock_init.assert_called_once_with(
+                source=ANY, proxy_list=["http://a.com", "http://b.com"]
+            )
 
     def test_bind_proxies_takes_precedence(self, monkeypatch):
         monkeypatch.setenv("BIND_PROXIES", "http://new.com")
         monkeypatch.setenv("BIND_PROXY", "http://old.com")
         with patch.object(EgressManager, "__init__", return_value=None) as mock_init:
             EgressManager.from_env()
-            mock_init.assert_called_once_with(proxy_list=["http://new.com"])
+            mock_init.assert_called_once_with(source=ANY, proxy_list=["http://new.com"])
 
 
 class TestEgressManagerFetch:
@@ -140,7 +142,11 @@ class TestEgressManagerFetchMethods:
         manager._cffi_session.get.return_value = mock_response
         manager._fetch_curl_cffi("http://example.com", proxy="http://proxy.com")
         manager._cffi_session.get.assert_called_once_with(
-            "http://example.com", proxy="http://proxy.com", timeout=30
+            "http://example.com",
+            proxy="http://proxy.com",
+            timeout=30,
+            allow_redirects=False,
+            content_callback=ANY,
         )
 
     def test_fetch_cloudscraper_returns_text(self):
@@ -169,6 +175,7 @@ class TestEgressManagerFetchMethods:
             "http://example.com",
             proxies={"http": "http://proxy.com", "https": "http://proxy.com"},
             timeout=30,
+            allow_redirects=False,
         )
 
     def test_fetch_cloudscraper_no_proxies_kwarg_when_proxy_is_none(self):
@@ -177,7 +184,9 @@ class TestEgressManagerFetchMethods:
         mock_response.text = "<html>ok</html>"
         manager._cloudscraper.get.return_value = mock_response
         manager._fetch_cloudscraper("http://example.com", proxy=None)
-        manager._cloudscraper.get.assert_called_once_with("http://example.com", timeout=30)
+        manager._cloudscraper.get.assert_called_once_with(
+            "http://example.com", timeout=30, allow_redirects=False
+        )
 
 
 class TestProxyPoolCooldown:
@@ -276,3 +285,62 @@ class TestEgressManagerCloudscraperProxy:
         manager._retry_engine.execute.side_effect = [None, None, "<html>ok</html>"]
         manager.fetch("http://example.com")
         assert "http://p2.com" not in manager._proxy_pool._failed
+
+
+def test_redirects_validate_each_destination():
+    from src.core.egress_manager import get_source_response
+
+    session = MagicMock()
+    session.get.side_effect = [
+        MagicMock(status_code=301, headers={"Location": "https://source.example/path"}),
+        MagicMock(status_code=302, headers={"Location": "//different.example/"}),
+    ]
+    with pytest.raises(ValueError, match="configured source"):
+        get_source_response(session, "http://source.example/", timeout=10)
+    assert [c.args[0] for c in session.get.call_args_list] == [
+        "http://source.example/",
+        "https://source.example/path",
+    ]
+    assert all(c.kwargs["allow_redirects"] is False for c in session.get.call_args_list)
+
+
+def test_proxy_redaction_discards_unsupported_ports_and_private_parts():
+    from src.core.egress_manager import redact_proxy
+
+    assert redact_proxy("http://name@proxy.example:invalid") == "<invalid proxy>"
+    assert redact_proxy("http://name@proxy.example:80/path?key=sample") == "http://proxy.example:80"
+
+
+def test_challenge_library_requests_are_checked_before_transport():
+    import requests
+    from src.core.egress_manager import SourceCloudScraper
+
+    session = SourceCloudScraper("https://source.example")
+    request = requests.Request("GET", "https://elsewhere.example/").prepare()
+    with patch("requests.Session.send") as transport:
+        with pytest.raises(ValueError, match="configured source"):
+            session.send(request)
+        transport.assert_not_called()
+
+
+def test_both_transports_bound_response_bytes_before_parsing(monkeypatch):
+    from curl_cffi.curl import CURL_WRITEFUNC_ERROR
+    from src.core import egress_manager as egress
+
+    monkeypatch.setattr(egress, "MAX_BODY_BYTES", 5)
+
+    def receive(url, content_callback, **kwargs):
+        assert content_callback(b"12345") == 5
+        assert content_callback(b"6") == CURL_WRITEFUNC_ERROR
+        raise ValueError("transfer aborted")
+
+    session = MagicMock()
+    session.get.side_effect = receive
+    with pytest.raises(ValueError, match="transfer aborted"):
+        egress.get_source_response(session, "https://source.example", curl=True)
+
+    response = MagicMock()
+    response.iter_content.return_value = [b"12", b"345", b"6"]
+    with pytest.raises(ValueError, match="size limit"):
+        egress._buffer_cloud_response(response)
+    response.close.assert_called_once()

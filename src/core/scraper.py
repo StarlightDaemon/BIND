@@ -9,7 +9,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from src.config_manager import LiveConfig
-from src.core.egress_manager import EgressManager, FetchExhausted
+from src.core.egress_manager import EgressManager, FetchExhausted, get_source_response, source_url
 from src.core.schema_monitor import SchemaHealthMonitor
 
 logger = logging.getLogger("Scraper")
@@ -77,11 +77,12 @@ class BindScraper:
 
     def __init__(self, egress_manager: EgressManager | None = None) -> None:
         self.circuit_breaker = CircuitBreaker()
-        self.egress = egress_manager or EgressManager.from_env()
+        config = LiveConfig()
         self.schema_monitor = SchemaHealthMonitor()
         # Read at instance creation via LiveConfig (env > config.env > default);
         # a changed ABB_URL applies to scrapers created after the change.
-        self.base_url = LiveConfig().get("ABB_URL")
+        self.base_url = config.get("ABB_URL")
+        self.egress = egress_manager or EgressManager.from_env(source=self.base_url)
 
     def _get_page(self, url: str) -> str | None:
         """
@@ -112,8 +113,11 @@ class BindScraper:
         4-strategy waterfall. Each strategy outcome is recorded by the
         SchemaHealthMonitor for drift detection.
         """
-        if not detail_page_url.startswith("http"):
-            detail_page_url = f"{self.base_url}{detail_page_url}"
+        try:
+            detail_page_url = source_url(self.base_url, detail_page_url)
+        except ValueError:
+            logger.warning("Skipping detail link outside the configured source or malformed URL")
+            return None
 
         html = self._get_page(detail_page_url)
         if not html:
@@ -162,7 +166,7 @@ class BindScraper:
         """Fallback 2: extract info hash from an existing magnet: link on the page."""
         for tag in soup.find_all("a", href=True):
             href = tag["href"]
-            if href.startswith("magnet:"):
+            if isinstance(href, str) and href.startswith("magnet:"):
                 match = re.search(r"urn:btih:([0-9a-fA-F]{40}|[A-Z2-7]{32})", href)
                 if match:
                     return self._ensure_hex(match.group(1))
@@ -204,7 +208,9 @@ class BindScraper:
         """
         _CF_MARKERS = ("Just a moment...", "Attention Required", "cf-browser-verification")
         try:
-            response = self.egress._cffi_session.get(self.base_url, timeout=10)
+            response = get_source_response(
+                self.egress._cffi_session, self.base_url, curl=True, timeout=10
+            )
             body: str = response.text
             snippet = body[:4096].lower()
             if any(m in body for m in _CF_MARKERS):
@@ -225,7 +231,7 @@ class BindScraper:
         clean_hash = bg_hash.strip()
 
         # Already Hex
-        if len(clean_hash) == 40:
+        if re.fullmatch(r"[0-9A-Fa-f]{40}", clean_hash):
             return clean_hash.lower()
 
         # Base32

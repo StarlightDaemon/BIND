@@ -120,6 +120,14 @@ class ConfigManager:
         """
         # Validate all settings first
         for key, value in settings.items():
+            # Both BIND and systemd consume this file one assignment at a time.
+            if (
+                not isinstance(value, str)
+                or not all(ch.isprintable() for ch in value)
+                or value.rstrip().endswith("\\")
+                or value.lstrip().startswith(("'", '"'))
+            ):
+                return False, f"{key} must be a single, unquoted configuration value."
             if key in self.VALIDATORS:
                 is_valid, error = self._validate(key, value)
                 if not is_valid:
@@ -139,8 +147,8 @@ class ConfigManager:
                             k = k.strip()
                             if k not in self.DEFAULTS:
                                 preserved[k] = v.strip()
-            except OSError:
-                pass
+            except OSError as e:
+                return False, f"Failed to read existing config: {e}"
 
         # Build config file content
         lines = [
@@ -166,14 +174,10 @@ class ConfigManager:
         tmp_path: str | None = None
         try:
             fd, tmp_path = tempfile.mkstemp(dir=config_dir, prefix=".config_tmp_")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(content)
-                    f.flush()
-                    os.fsync(f.fileno())
-            except Exception:
-                os.close(fd)
-                raise
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_path, self.config_path)
             tmp_path = None  # replacement succeeded; no cleanup needed
             return True, "Configuration saved successfully."

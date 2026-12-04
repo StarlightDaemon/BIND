@@ -56,7 +56,7 @@ class TestBindScraper:
         </tr></table></body></html>"""
         mocker.patch.object(scraper, "_get_page", return_value=html)
 
-        result = scraper.extract_info_hash("http://example.com/book")
+        result = scraper.extract_info_hash("/book")
 
         assert result is not None
         assert scraper.schema_monitor.record.call_count == 1
@@ -70,7 +70,7 @@ class TestBindScraper:
         html = "<html><body><p>No hash information present</p></body></html>"
         mocker.patch.object(scraper, "_get_page", return_value=html)
 
-        result = scraper.extract_info_hash("http://example.com/book")
+        result = scraper.extract_info_hash("/book")
 
         assert result is None
         assert scraper.schema_monitor.record.call_count == 1
@@ -142,7 +142,7 @@ class TestExtractInfoHashNetwork:
     def test_returns_none_when_page_fetch_fails(self):
         scraper = BindScraper()
         with patch.object(scraper, "_get_page", return_value=None):
-            result = scraper.extract_info_hash("http://example.com/book")
+            result = scraper.extract_info_hash("/book")
             assert result is None
 
 
@@ -358,3 +358,14 @@ class TestEnsureHexEdgeCases:
         assert scraper._ensure_hex("a" * 33) is None
         assert scraper._ensure_hex("a" * 39) is None
         assert scraper._ensure_hex("a" * 41) is None
+
+
+def test_detail_link_stays_within_source():
+    scraper = _make_scraper()
+    scraper.base_url = "https://source.example"
+    assert scraper.extract_info_hash("https://elsewhere.example/book") is None
+    scraper.egress.fetch.assert_not_called()
+
+
+def test_invalid_hex_skipped():
+    assert _make_scraper()._ensure_hex("z" * 40) is None

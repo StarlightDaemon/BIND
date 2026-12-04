@@ -215,6 +215,7 @@ class TestDaemonConfigLoading:
                 CliRunner().invoke(cli, ["daemon", "--db-path", str(tmp_path / "bind.db")])
 
         assert any("Scraping is disabled" in r.message for r in caplog.records)
+        mock_scraper.probe_target.assert_not_called()
 
 
 class TestDaemonStartupFailures:
