@@ -223,3 +223,22 @@ def _make_exc(status: int) -> Exception:
     response.headers.get = MagicMock(return_value=None)
     exc.response = response
     return exc
+
+
+def test_real_http_429_honors_zero_and_declines_excessive_delay():
+    import pytest
+    import requests
+    from src.core.retry import RetryDeferred
+
+    response = requests.Response()
+    response.status_code = 429
+    exc = requests.HTTPError(response=response)
+    config = RetryConfig(max_attempts=2, max_delay=30)
+    with patch("time.sleep") as sleep:
+        response.headers["Retry-After"] = "0"
+        assert RetryEngine().execute(MagicMock(side_effect=[exc, "ok"]), config, "test") == "ok"
+        sleep.assert_called_once_with(0)
+        response.headers["Retry-After"] = "120"
+        with pytest.raises(RetryDeferred):
+            RetryEngine().execute(MagicMock(side_effect=exc), config, "test")
+        sleep.assert_called_once()

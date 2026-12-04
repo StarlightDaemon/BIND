@@ -118,3 +118,21 @@ def test_migrate_happy_path(tmp_path):
     count = conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0]
     conn.close()
     assert count == 1
+
+
+def test_import_into_existing_archive_is_repeatable(tmp_path):
+    from src.core.migrate import migrate
+    from src.core.storage import MagnetStore
+
+    db = str(tmp_path / "archive.db")
+    store = MagnetStore(db)
+    store.add_magnet("a" * 40, "Prior book", "2026-01-01")
+    store.close()
+    (tmp_path / "magnets_2026-01-02.txt").write_text(f"magnet:?xt=urn:btih:{'b' * 40}&dn=Imported")
+    migrate(str(tmp_path), db)
+    migrate(str(tmp_path), db)
+    store = MagnetStore(db)
+    try:
+        assert {r["title"] for r in store.recent()} == {"Prior book", "Imported"}
+    finally:
+        store.close()

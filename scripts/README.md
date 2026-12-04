@@ -1,6 +1,6 @@
 # BIND Installation Scripts
 
-This directory contains installer scripts for deploying BIND on various platforms.
+The native installers require Python 3.11.5 or newer. Existing installs reuse the interpreter in `venv/bin/python`; check its version before an upgrade. The Proxmox installer provisions Ubuntu 24.04.
 
 ## 🚀 Primary Installer (Recommended)
 
@@ -38,7 +38,7 @@ bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scri
 bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install.sh)
 ```
 
-Uses default settings (60m interval, port 5050, `/opt/bind`).
+Requires Node.js 24 and npm to build the web UI. Uses default settings (60m interval, port 5050, `/opt/bind`).
 
 ### `install-interactive.sh`
 **Interactive installer** with full customization prompts.
@@ -48,7 +48,7 @@ Uses default settings (60m interval, port 5050, `/opt/bind`).
 bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-interactive.sh)
 ```
 
-Prompts for: install directory, scrape interval, RSS port, proxy settings, custom domain.
+Requires Node.js 24 and npm. Prompts for: install directory, scrape interval, RSS port, proxy settings, custom domain.
 
 ---
 
@@ -63,10 +63,9 @@ bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scri
 ```
 
 **What it does:**
-- Stops and removes BIND services
-- Deletes systemd service files
-- Removes `/opt/bind` directory (with backup)
-- Interactive prompts for old backups and containers
+- Verifies the host installation and asks for explicit confirmation
+- Stops and disables its systemd services
+- Moves the installation, database and local units under a private recovery directory in `/opt`
 
 ---
 

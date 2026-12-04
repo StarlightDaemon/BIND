@@ -1,14 +1,6 @@
 # BIND Configuration Guide
 
-BIND uses **environment variables** for all configuration. No web UI needed - just edit the systemd service files.
-
-## Configuration Location
-
-**Inside the container:**
-```bash
-/etc/systemd/system/bind.service       # Daemon config
-/etc/systemd/system/bind-rss.service   # RSS server config
-```
+Use Settings to edit `config.env` for both services. Process environment variables and explicit command-line options override saved settings. For systemd overrides, use `systemctl edit bind` or `systemctl edit bind-rss`, then restart the affected service.
 
 ## Available Settings
 
@@ -20,17 +12,7 @@ Environment="ABB_URL=http://audiobookbay.new-domain"
 ```
 
 ### Proxy Settings
-Add a single HTTP/SOCKS5 proxy for scraping:
-```ini
-# Edit /etc/systemd/system/bind.service
-Environment="BIND_PROXY=socks5://user:pass@proxy:1080"
-```
-
-For proxy rotation, set a comma-separated list via `BIND_PROXIES`.
-`BIND_PROXIES` takes precedence over `BIND_PROXY` when both are set:
-```ini
-Environment="BIND_PROXIES=socks5://proxy1:1080,socks5://proxy2:1080"
-```
+Store proxy credentials in Settings or use a root-readable systemd `EnvironmentFile`. Unit files are generally world-readable. Set `BIND_PROXY` for one URL, or set `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence.
 
 ### RSS Server Base URL
 Override auto-detected RSS feed URLs:
@@ -40,18 +22,11 @@ Environment="BASE_URL=http://bind.mydomain.com"
 ```
 
 ### Web UI / RSS Port
-Change the listening port (default: 5050) if conflicts occur:
-```ini
-# Edit /etc/systemd/system/bind-rss.service
-Environment="PORT=8080"
-```
+For a native installation, change the Gunicorn `--bind` address in `bind-rss.service`. For containers, change the host-side port mapping while keeping container port 5050.
 
-### Magnet Storage Directory
-Change where magnet files are saved:
-```ini
-# Edit /etc/systemd/system/bind.service
-Environment="MAGNETS_DIR=/custom/path/magnets"
-```
+### Database path
+
+The daemon and RSS server must share the same `BIND_DB_PATH`. Use a local, writable SQLite-compatible filesystem and mount persistent data at `/app/data` in Docker.
 
 ### Circuit Breaker Settings
 Fine-tune Cloudflare resilience:
@@ -99,24 +74,7 @@ normally; the timed-out job finishes in the background.
 ## Quick Examples
 
 ### Change Scraping Interval
-Edit the service file and modify the `ExecStart` line:
-```ini
-# Default: scrapes every 60 minutes
-ExecStart=/opt/bind/venv/bin/python -m src.bind daemon --interval 30 --output-dir /opt/bind/data/magnets
-```
-
-### Enable Proxy
-```bash
-pct enter <CTID>
-nano /etc/systemd/system/bind.service
-
-# Add this line under [Service]:
-Environment="BIND_PROXY=http://proxy.example.com:8080"
-
-# Reload and restart:
-systemctl daemon-reload
-systemctl restart bind
-```
+Set `SCRAPE_INTERVAL` in Settings and restart the daemon. A custom service with an explicit `--interval` argument overrides this value.
 
 ### Change Target Site
 ```bash

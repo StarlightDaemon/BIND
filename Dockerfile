@@ -4,7 +4,7 @@
 # For the single-container production variant see docker/Dockerfile.single.
 
 # Stage 1: build the React frontend
-FROM node:20-slim AS frontend-builder
+FROM node:24-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -23,15 +23,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' \
+    && python -m pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY src/ ./src/
 COPY --from=frontend-builder /app/src/static/dist /app/src/static/dist
 
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app BIND_DB_PATH=/app/data/bind.db
 
-RUN useradd -r -u 1001 -s /bin/false bind
+RUN useradd -r -U -u 1001 -s /bin/false bind \
+    && install -d -m 0750 -o bind -g bind /app/data /app/logs
 
 USER bind
 
-CMD ["python", "src/bind.py", "daemon"]
+CMD ["python", "-m", "src.bind", "daemon"]

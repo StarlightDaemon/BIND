@@ -53,6 +53,12 @@ skills-lock.json
 .DS_Store
 Thumbs.db
 
+# Local deployment configuration and signing keys
+.env
+.env.*
+*.env
+.secret_key
+
 # BIND Project - Local data files
 magnets/
 magnets.txt
@@ -83,6 +89,7 @@ audit-reports/
 *.out
 .coverage
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
 data/
 credentials.json

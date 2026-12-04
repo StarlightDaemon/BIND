@@ -3,7 +3,9 @@
 import os
 import pathlib
 
+import pytest
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
+from src.security import session_version
 
 HASH_A = "a" * 40
 HASH_B = "b" * 40
@@ -587,13 +589,15 @@ class TestLoginRoute:
         return client.post("/api/login", json=payload, headers={"X-CSRF-Token": token})
 
     def test_valid_credentials_returns_ok(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         resp = self._post(client, {"username": "admin", "password": "secret"})
         assert resp.status_code == 200
         assert resp.get_json()["ok"] is True
 
     def test_invalid_credentials_returns_401(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": False)
+        monkeypatch.setattr("src.rss_server.verify_session_credentials", lambda u, p, ip="": None)
         resp = self._post(client, {"username": "admin", "password": "wrong"})
         assert resp.status_code == 401
         assert "Invalid credentials" in resp.get_json()["error"]
@@ -617,10 +621,12 @@ class TestMeRoute:
         assert data["auth_enabled"] is True
         assert data["authenticated"] is False
 
-    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag):
+    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag, monkeypatch):
+        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
         set_live_flag("BIND_AUTH_ENABLED", "true")
         with client.session_transaction() as sess:
             sess["authenticated"] = True
+            sess["credential_version"] = session_version({"password_hash": "test"})
         resp = client.get("/api/me")
         data = resp.get_json()
         assert data["auth_enabled"] is True
@@ -638,6 +644,8 @@ class TestSessionAuthProceedsWhenAuthenticated:
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
             sess["authenticated"] = True
+            sess["credential_version"] = session_version({"password_hash": "test"})
+        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
         resp = client.post("/api/trigger-scrape", headers={"X-CSRF-Token": "test-token"})
         assert resp.status_code == 200
 
@@ -862,7 +870,9 @@ class TestCsrfBindingDepth:
     def test_csrf_token_rotates_on_login(self, client, monkeypatch):
         """Rotation: the CSRF token before login differs from the one after a
         successful login."""
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         # Establish a pre-login token.
         client.get("/api/csrf-token")
         with client.session_transaction() as sess:
@@ -882,7 +892,9 @@ class TestCsrfBindingDepth:
     def test_login_clears_pre_auth_session(self, client, monkeypatch):
         """Session-fixation hygiene: a planted pre-auth session key does not
         survive a successful login (session.clear() ran)."""
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "pre-login"
             sess["attacker_planted"] = "value"
@@ -975,48 +987,46 @@ class TestCookieSecureConfig:
 class TestCheckDaemonStatusHeartbeat:
     """ARCH-1: heartbeat row is the primary daemon-liveness signal."""
 
-    def _store_with_beat(self, tmp_path, state, age_s):
+    def _set_beat(self, store, state, age_s):
         from datetime import datetime, timedelta, timezone
 
-        from src.core.storage import MagnetStore
-
-        store = MagnetStore(str(tmp_path / "hb_rss.db"))
         store.beat(state, 60)
         beat_at = (datetime.now(timezone.utc) - timedelta(seconds=age_s)).isoformat()
         store._conn.execute("UPDATE daemon_heartbeat SET beat_at = ? WHERE id = 1", (beat_at,))
-        return store
 
-    def test_fresh_heartbeat_online(self, monkeypatch, tmp_path):
+    def test_fresh_heartbeat_online(self, monkeypatch, fresh_store):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "idle", 5))
+        self._set_beat(fresh_store, "idle", 5)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "online"
         assert "idle" in msg
 
-    def test_stale_heartbeat_offline(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize("state, age", [("idle", 200), ("disabled", 200), ("disabled", -60)])
+    def test_stale_heartbeat_offline(self, monkeypatch, fresh_store, state, age):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "idle", 200))
+        self._set_beat(fresh_store, state, age)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "offline"
-        assert "No heartbeat" in msg
+        assert "heartbeat" in msg.lower()
 
-    def test_disabled_heartbeat_online_with_message(self, monkeypatch, tmp_path):
+    def test_disabled_heartbeat_online_with_message(self, monkeypatch, fresh_store):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "disabled", 5))
+        self._set_beat(fresh_store, "disabled", 5)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "online"
         assert "disabled" in msg.lower()
 
-    def test_no_heartbeat_falls_back_to_mtime(self, monkeypatch, tmp_path):
-        from src.core.storage import MagnetStore
+    def test_no_heartbeat_falls_back_to_mtime(self, monkeypatch, tmp_path, fresh_store):
         from src.rss_server import check_daemon_status
 
         # Fresh store, no beat -> last_heartbeat None -> mtime fallback engages.
-        store = MagnetStore(str(tmp_path / "nohb.db"))
-        monkeypatch.setattr("src.rss_server.store", store)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         monkeypatch.setattr("src.rss_server.get_logs_dir", lambda: str(tmp_path))
         monkeypatch.setattr(
             "src.rss_server.config_manager.read_config", lambda: {"SCRAPE_INTERVAL": "60"}
@@ -1051,3 +1061,62 @@ class TestHealthIsDbOnly:
             resp = client.get("/api/stats")
         assert resp.status_code == 200
         assert resp.get_json()["target_probe"] == "reachable"
+
+
+def test_parallel_workers_share_first_signing_key(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.delenv("FLASK_SECRET_KEY", raising=False)
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        keys = list(workers.map(_resolve_secret_key, [str(tmp_path)] * 8))
+    assert len(set(keys)) == 1
+
+
+def test_login_rejects_malformed_json_fields(client):
+    token = client.get("/api/csrf-token").get_json()["csrf_token"]
+    for payload in [["admin"], {"username": "admin", "password": [1]}]:
+        assert (
+            client.post("/api/login", json=payload, headers={"X-CSRF-Token": token}).status_code
+            == 400
+        )
+
+
+def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set_live_flag):
+    from src import security
+
+    monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
+    monkeypatch.setattr(security, "log_security_event", lambda *args: None)
+    set_live_flag("BIND_AUTH_ENABLED", "true")
+    assert security.save_credentials("admin", "Secure1!")[0]
+    other = client.application.test_client()
+
+    def post(browser, path, payload):
+        csrf = browser.get("/api/csrf-token").get_json()["csrf_token"]
+        return browser.post(path, json=payload, headers={"X-CSRF-Token": csrf})
+
+    for browser in (client, other):
+        assert (
+            post(browser, "/api/login", {"username": "admin", "password": "Secure1!"}).status_code
+            == 200
+        )
+        assert browser.get("/api/me").get_json()["authenticated"]
+
+    assert (
+        post(
+            client,
+            "/api/settings/password",
+            {
+                "current_password": "Secure1!",
+                "new_password": "FreshPass2!",
+                "confirm_new_password": "FreshPass2!",
+            },
+        ).status_code
+        == 200
+    )
+    for browser in (client, other):
+        assert not browser.get("/api/me").get_json()["authenticated"]
+        assert browser.get("/api/magnets").status_code == 401
+    assert (
+        post(client, "/api/login", {"username": "admin", "password": "FreshPass2!"}).status_code
+        == 200
+    )

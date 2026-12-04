@@ -10,6 +10,8 @@ import glob
 import logging
 import os
 import re
+import sqlite3
+from contextlib import closing
 from urllib.parse import unquote_plus
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -35,11 +37,17 @@ def _parse_line(line: str, date_str: str) -> tuple[str, str, str, str, None] | N
 
 
 def migrate(magnets_dir: str, db_path: str) -> None:
-    from src.core.storage import _SCHEMA_DDL, _open
+    from src.core.storage import _open
 
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
 
-    conn = _open(db_path)
+    with closing(_open(db_path)) as conn:
+        _migrate_files(conn, magnets_dir)
+
+
+def _migrate_files(conn: sqlite3.Connection, magnets_dir: str) -> None:
+    from src.core.storage import _SCHEMA_DDL
+
     for stmt in _SCHEMA_DDL:
         conn.execute(stmt)
 
@@ -64,7 +72,8 @@ def migrate(magnets_dir: str, db_path: str) -> None:
             logger.warning(f"Skipping {path}: {e}")
 
     parsed = len(rows)
-    distinct = len({r[0] for r in rows})
+    hashes = list({r[0] for r in rows})
+    distinct = len(hashes)
     logger.info(f"Parsed {parsed} lines, {distinct} distinct hashes from {len(files)} files")
 
     conn.execute("BEGIN")
@@ -75,21 +84,25 @@ def migrate(magnets_dir: str, db_path: str) -> None:
             " VALUES (?, ?, ?, ?, ?)",
             rows,
         )
+        verified = 0
+        for start in range(0, len(hashes), 500):
+            batch = hashes[start : start + 500]
+            placeholders = ",".join("?" for _ in batch)
+            verified += conn.execute(
+                f"SELECT COUNT(*) FROM magnets WHERE info_hash IN ({placeholders})", batch
+            ).fetchone()[0]
+        if verified != distinct:
+            raise RuntimeError(
+                f"Row count mismatch: verified={verified} distinct_hashes={distinct}"
+            )
+        conn.execute("INSERT INTO magnets_fts(magnets_fts) VALUES ('rebuild')")
+        conn.execute("ANALYZE")
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
 
-    # Safety rebuild in case triggers misfired during bulk insert
-    conn.execute("INSERT INTO magnets_fts(magnets_fts) VALUES ('rebuild')")
-    conn.execute("ANALYZE")
-
-    inserted = conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0]
-    conn.close()
-
-    logger.info(f"Inserted {inserted} rows (expected {distinct})")
-    if inserted != distinct:
-        raise RuntimeError(f"Row count mismatch: inserted={inserted} distinct_hashes={distinct}")
+    logger.info(f"Verified {verified} imported hashes")
     logger.info("Migration complete. Flat files are untouched — archive or delete manually.")
 
 

@@ -150,9 +150,7 @@ class TestStats:
         assert fresh_store.stats()["total"] == 2
 
     def test_stats_today_count(self, fresh_store):
-        from datetime import datetime
-
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         fresh_store.add_magnet(HASH_A, "Today Book", today)
         fresh_store.add_magnet(HASH_B, "Old Book", "2020-01-01")
         s = fresh_store.stats()

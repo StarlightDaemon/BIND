@@ -3,6 +3,7 @@
 # Usage: bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-interactive.sh)
 
 set -e
+umask 022
 
 # Colors
 GREEN='\033[0;32m'
@@ -50,11 +51,20 @@ prompt "Enable proxy support? (y/N)"
 read -r USE_PROXY
 if [[ $USE_PROXY =~ ^[Yy]$ ]]; then
     prompt "Proxy URL (e.g., socks5://user:pass@host:1080):"
-    read -r PROXY_URL
+    read -rs PROXY_URL
+    echo
 fi
 
 prompt "Custom AudioBookBay domain? (leave blank for default)"
 read -r ABB_DOMAIN
+
+[[ $INSTALL_DIR =~ ^/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+$ ]] || error "Use an absolute installation path with simple directory names"
+if [[ ! $INTERVAL =~ ^[1-9][0-9]{0,3}$ ]] || (( INTERVAL < 15 || INTERVAL > 1440 )); then
+    error "Interval must be 15 to 1440 minutes"
+fi
+if [[ ! $RSS_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( RSS_PORT > 65535 )); then
+    error "Invalid RSS port"
+fi
 
 echo ""
 log "Configuration Summary:"
@@ -62,7 +72,7 @@ echo "  Install Dir:    $INSTALL_DIR"
 echo "  Database:       $INSTALL_DIR/data/bind.db"
 echo "  Interval:       ${INTERVAL}m"
 echo "  RSS Port:       $RSS_PORT"
-echo "  Proxy:          ${PROXY_URL:-None}"
+if [[ -n ${PROXY_URL:-} ]]; then echo "  Proxy:          configured"; fi
 echo "  ABB Domain:     ${ABB_DOMAIN:-Default (audiobookbay.lu)}"
 echo ""
 
@@ -73,17 +83,73 @@ if [[ $PROCEED =~ ^[Nn]$ ]]; then
     exit 0
 fi
 
+REPO_URL="https://github.com/StarlightDaemon/BIND.git"
+if ! command -v npm >/dev/null || ! node -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(((major === 22 && minor >= 12) || major === 24 || major === 26) ? 0 : 1);
+' 2>/dev/null; then
+    echo "Install Node.js 22.12+ (22.x), 24.x or 26.x and npm to build the BIND web UI." >&2
+    exit 1
+fi
+
+# Standalone installer preflight. Do not invoke Git or source helpers from
+# the existing checkout until the application and its metadata are trusted.
+ancestor=$INSTALL_DIR
+while [[ $ancestor != / ]]; do
+    if [[ -L "$ancestor" ]] || { [[ -e "$ancestor" ]] && [[ $(stat -c '%u' "$ancestor") != 0 || $(find "$ancestor" -maxdepth 0 -perm /022 -print) ]]; }; then
+        echo "Install under root-owned directories writable only by root." >&2
+        exit 1
+    fi
+    ancestor=$(dirname -- "$ancestor")
+done
+if [[ -e "$INSTALL_DIR" ]]; then
+    if [[ ! -d "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/data" || -L "$INSTALL_DIR/logs" ]]; then
+        echo "Expected a standalone BIND checkout with local data and log directories." >&2
+        exit 1
+    fi
+    # The service owns only data and logs. Also inspect ignored executables
+    # (including the virtualenv), Git hooks, and package build directories.
+    unsafe=$(find "$INSTALL_DIR" \
+        \( -path "$INSTALL_DIR/data" -o -path "$INSTALL_DIR/logs" \) -prune -o \
+        \( ! -uid 0 -o \( ! -type l -perm /022 \) \) -print -quit)
+    if [[ -n "$unsafe" ]]; then
+        echo "Found a checkout path outside data/logs that is writable by others or not root-owned." >&2
+        exit 1
+    fi
+    if [[ $(git -C "$INSTALL_DIR" rev-parse --show-toplevel) != "$INSTALL_DIR" ||
+          $(git -C "$INSTALL_DIR" remote get-url origin) != "$REPO_URL" ||
+          $(git -C "$INSTALL_DIR" branch --show-current) != main ]] ||
+          ! git -C "$INSTALL_DIR" diff --quiet HEAD --; then
+        echo "Expected a clean BIND main branch tracking the official HTTPS origin." >&2
+        exit 1
+    fi
+fi
+
+require_python() {
+    "$1" -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' ||
+        error "BIND requires Python 3.11.5 or newer. Check the interpreter at $1 before installing."
+}
+selected_python=python3
+if [[ -d "$INSTALL_DIR/venv" ]]; then
+    selected_python="$INSTALL_DIR/venv/bin/python"
+    require_python "$selected_python"
+elif command -v python3 >/dev/null; then
+    require_python python3
+fi
+
 # 1. Install System Dependencies
 log "Installing system dependencies..."
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip git curl
+require_python "$selected_python"
 
 # 2. Clone/Update Repository
-REPO_URL="https://github.com/StarlightDaemon/BIND.git"
 if [ -d "$INSTALL_DIR" ]; then
     log "Updating existing installation in $INSTALL_DIR..."
     cd "$INSTALL_DIR"
-    git pull
+    git fetch origin main
+    git merge-base --is-ancestor HEAD FETCH_HEAD || error "Local main has commits outside upstream main"
+    git merge --ff-only FETCH_HEAD
 else
     log "Cloning repository to $INSTALL_DIR..."
     git clone -b main "$REPO_URL" "$INSTALL_DIR"
@@ -98,9 +164,9 @@ fi
 
 # 4. Install Python Dependencies
 log "Installing Python requirements..."
-./venv/bin/pip install --upgrade pip -q
-./venv/bin/pip install -r requirements.txt -q
-./venv/bin/pip install curl_cffi==0.7.4 -q
+./venv/bin/python -m pip install --upgrade pip -q
+./venv/bin/python -m pip install -r requirements.txt -q
+bash scripts/build-frontend.sh
 
 # 4b. Create bind system user
 if ! id -u bind &>/dev/null; then
@@ -112,6 +178,21 @@ chown -R bind:bind "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
 
 # 5. Create custom service files
 log "Creating systemd services with your configuration..."
+
+# systemd reads this file as root. Keep optional proxy credentials out of the
+# unit shown by systemctl and preserve literal punctuation in supplied URLs.
+install -d -m 0700 /etc/bind-archiver
+settings=$(mktemp /etc/bind-archiver/settings.XXXXXX)
+trap 'rm -f -- "$settings"' EXIT
+write_setting() {
+    local value=$2
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    printf '%s="%s"\n' "$1" "$value" >> "$settings"
+}
+[[ -z ${PROXY_URL:-} ]] || write_setting BIND_PROXY "$PROXY_URL"
+[[ -z $ABB_DOMAIN ]] || write_setting ABB_URL "$ABB_DOMAIN"
+mv -f -- "$settings" /etc/bind-archiver/settings
 
 # Daemon service
 cat > /etc/systemd/system/bind.service << EOFS
@@ -126,8 +207,8 @@ User=bind
 Group=bind
 WorkingDirectory=$INSTALL_DIR
 Environment="PYTHONPATH=$INSTALL_DIR"
-$([ -n "$PROXY_URL" ] && echo "Environment=\"BIND_PROXY=$PROXY_URL\"")
-$([ -n "$ABB_DOMAIN" ] && echo "Environment=\"ABB_URL=$ABB_DOMAIN\"")
+EnvironmentFile=/etc/bind-archiver/settings
+Environment="BIND_DB_PATH=$INSTALL_DIR/data/bind.db"
 ExecStart=$INSTALL_DIR/venv/bin/python -m src.bind daemon --interval $INTERVAL
 Restart=always
 RestartSec=10
@@ -156,7 +237,7 @@ User=bind
 Group=bind
 WorkingDirectory=$INSTALL_DIR
 Environment="PYTHONPATH=$INSTALL_DIR"
-Environment="FLASK_ENV=production"
+EnvironmentFile=/etc/bind-archiver/settings
 Environment="BIND_DB_PATH=$INSTALL_DIR/data/bind.db"
 Environment="PORT=$RSS_PORT"
 ExecStart=$INSTALL_DIR/venv/bin/gunicorn --workers 2 --bind 0.0.0.0:$RSS_PORT --timeout 30 "src.rss_server:app"

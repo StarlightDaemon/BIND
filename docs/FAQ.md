@@ -3,7 +3,7 @@
 ## General
 
 ### What is BIND?
-BIND (Book Indexing Network Daemon) is an automated system that archives audiobook metadata from AudioBookBay. It collects magnet links, stores them in daily files, and serves them via RSS feed to your torrent client.
+BIND (Book Indexing Network Daemon) is an automated system that archives audiobook metadata from AudioBookBay. It collects magnet links, stores their metadata in SQLite, and serves them via RSS feed to your torrent client.
 
 ### Is this the same as BIND DNS server?
 No. BIND DNS is a nameserver. This BIND is an audiobook archival tool. Completely different projects with the same acronym.
@@ -19,12 +19,12 @@ BIND archives publicly available metadata (magnet links), which is legal. Howeve
 ## Installation
 
 ### What are the system requirements?
-- **Minimum**: Any Linux system with Python 3.8+
+- **Minimum**: Linux with Python 3.11.5 or newer and SQLite FTS5 with the trigram tokenizer. Use a maintained Python release for new installations. Building the web UI requires Node.js 24 and npm.
 - **Recommended**: Proxmox LXC with 4GB disk, 512MB RAM, 1 CPU core
 - **Docker**: Docker + docker-compose
 
 ### Can I run this on Windows/Mac?
-Not officially supported, but it should work with Python 3.8+ installed. Manual installation only (no one-click installer).
+The Python runtime uses POSIX file locking. Use a Linux container on Windows. The systemd installers target Linux. On macOS, use Docker or install manually with a compatible Python and SQLite build.
 
 ### How long does installation take?
 ~2 minutes on Proxmox LXC (automated installer).
@@ -35,7 +35,6 @@ Yes. The installer prompts for:
 - Hostname
 - Disk size
 - RAM
-- CPU cores
 - Network (DHCP or static IP)
 
 ---
@@ -43,13 +42,10 @@ Yes. The installer prompts for:
 ## Usage
 
 ### How often does BIND check for new audiobooks?
-Every 60 minutes by default. Configurable by editing the systemd service file.
+Every 60 minutes by default. Set the interval in Settings and restart the daemon to apply it.
 
 ### Where are magnet links stored?
-In the `magnets/` directory as daily text files:
-- `magnets_2026-01-03.txt`
-- `magnets_2026-01-04.txt`
-- etc.
+BIND stores them in the SQLite database selected by `BIND_DB_PATH`, normally `data/bind.db`.
 
 ### How do I access the RSS feed?
 Navigate to `http://YOUR-CONTAINER-IP:5050/feed.xml` in your torrent client's RSS reader.
@@ -63,7 +59,6 @@ systemctl restart bind-rss.service
 
 ### How do I view collected magnets?
 - **Web UI**: http://YOUR-CONTAINER-IP:5050/
-- **Files**: `ls /opt/bind/magnets/`
 - **RSS Feed**: http://YOUR-CONTAINER-IP:5050/feed.xml
 
 ---
@@ -75,20 +70,8 @@ systemctl restart bind-rss.service
 - **Per 100k magnets**: ~35-40MB
 - **Recommended**: 4GB (provides safety margin)
 
-### Will magnet files fill up my disk?
-Unlikely. Even at 1 magnet per hour for a year, you'd only use ~12MB. You can also prune old files as needed.
-
-### How do I clean up old magnet files?
-```bash
-cd /opt/bind/magnets
-rm magnets_2025-*.txt  # Remove 2025 files
-```
-
-### Can I backup the magnets?
-Yes! Just copy the `magnets/` directory:
-```bash
-cp -r /opt/bind/magnets /path/to/backup/
-```
+### How do I back up BIND?
+For a filesystem backup, stop both services (or containers), copy the entire data directory to private backup storage, then restart both services. This preserves the SQLite database with any WAL files, credentials and session state. Include any separate configuration or non-default database path. For a database-only backup while running, use SQLite’s online backup facility.
 
 ---
 
@@ -98,19 +81,10 @@ cp -r /opt/bind/magnets /path/to/backup/
 ```bash
 pct enter <container-id>
 cd /opt/bind
-./update.sh
+bash scripts/update.sh
 ```
 
-The script handles everything automatically.
-
-### What if an update breaks something?
-The update script creates git tags before updating. Rollback:
-```bash
-cd /opt/bind
-git tag  # Find backup tag
-git checkout backup-20260103-123456
-systemctl restart bind.service bind-rss.service
-```
+The script fast-forwards the source, refreshes Python dependencies and frontend assets, and checks both services. It attempts to rebuild and restart the previous tagged revision if the update fails. Take a data backup or snapshot first.
 
 ### Can I test updates before applying?
 Not currently. The update script updates in-place. Consider taking a container snapshot first:
@@ -124,7 +98,7 @@ pct snapshot <container-id> before-update
 
 ### RSS feed shows no magnets
 1. Check if daemon is running: `systemctl status bind.service`
-2. Check if magnet files exist: `ls /opt/bind/magnets/`
+2. Check the configured database path and that the daemon can write to its directory
 3. Check daemon logs: `journalctl -u bind.service -f`
 
 ### Web UI not accessible
@@ -197,11 +171,7 @@ Yes, in your torrent client's RSS rules. BIND provides all magnets; your client 
 ## Advanced
 
 ### Can I change the scraping interval?
-Yes. Edit `/etc/systemd/system/bind.service`:
-```ini
-ExecStart=... daemon --interval 30 --output-dir /opt/bind/magnets
-```
-Change 30 to desired minutes.
+Set the scrape interval in Settings and restart the daemon. An explicit CLI interval in a custom service takes precedence.
 
 ### Can I add other audiobook sources?
 Not without code changes. BIND is designed specifically for AudioBookBay. Adding other sources requires modifying the scraper.
@@ -213,7 +183,7 @@ Yes. Edit `bind-rss.service` and change the port. Don't forget to update firewal
 Yes! See `docker-compose.yml` in the repository.
 
 ### Can I expose BIND to the internet?
-**Not recommended**. BIND has no authentication. If you must, use a reverse proxy with auth (nginx, Caddy).
+Complete the initial administrator setup on a trusted network. The web UI has built-in authentication. Restrict network access to the feed and put public-facing deployments behind a TLS reverse proxy. See [Configuration](CONFIGURATION.md).
 
 ---
 
@@ -234,7 +204,7 @@ cd BIND
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-python -m src.bind daemon --interval 60 --output-dir magnets/
+python -m src.bind daemon --interval 60
 ```
 
 ### Can I add features?

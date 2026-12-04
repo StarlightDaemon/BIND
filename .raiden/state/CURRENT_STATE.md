@@ -7,13 +7,15 @@ Version v2.2.0 shipped 2026-06-21.
 
 ## Branch
 
-main — clean. HEAD: see git log.
+The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-547 tests passing. Coverage: 94.51%.
+573 tests passed locally on Python 3.13 with the compiled frontend. Branch coverage measurement was enabled. Total coverage was 94.39%.
 
 ## Recent Work
+
+- 2026-12-03 repository review addressed authentication, scraper and configuration boundaries, SQLite upgrades, daemon liveness and deployment safety. See the December review entries in OPEN_LOOPS.md and the upgrade notes in CHANGELOG.md. The supported Python floor is 3.11.5.
 
 - CI health repair: ruff format violation (F1) fixed in src/rss_server.py and
   tests/test_auth_matrix.py; GitHub Actions bumped to node24-targeting major
@@ -38,4 +40,4 @@ main — clean. HEAD: see git log.
 
 ## Open Loops
 
-See the `## Active` section of OPEN_LOOPS.md: F-J3 open (zod 4 bump in the local validator tooling), F-J4 open (soupsieve on older Python in `uv.lock`), F6 deferred (frontend tests; owner scoping). F-A6, F-A9 and F-A10 are no-action; everything else is closed (F-J2 closed 2026-11-24, F-J5 closed 2026-12-03).
+See the Active section in OPEN_LOOPS.md for current work.

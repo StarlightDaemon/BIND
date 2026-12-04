@@ -4,8 +4,7 @@
 
 ## Active
 
-- **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. Details in the F-J3 entry below.
-- **F-J4 · open · gate: none (ordinary work)** · `uv.lock` still resolves soupsieve 2.10 for Python below 3.11.5, which has three advisories (fixes need soupsieve 3.0.2 or 4.0.0, which need a newer Python). Not in the shipped image or CI. Next step: raise `requires-python` or the lock's Python floor, or accept and record in `DECISIONS.md`. Details in the F-J4 entry below.
+- **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. A third ignored validator under scripts/governance also reports zod (high) and diff (low). Include it when updating the local tooling. Details in the F-J3 entry below.
 - **F6 · deferred · gate: owner** · The frontend has no tests. Restarts when: the owner holds the scoping conversation (test runner, fixtures, CI). Details in the F6 entry below.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
 
@@ -329,10 +328,10 @@
   `npm run validate` still passes, or the advisory is explicitly accepted and
   recorded in `DECISIONS.md`.
 
-## F-J4 — uv.lock soupsieve 2.10 branch for older Python [open]
+## F-J4 — uv.lock soupsieve 2.10 branch for older Python [closed]
 
 - **Opened:** 2026-11-24, found while clearing the Dependabot alerts.
-- **Status:** open
+- **Status:** closed on 2026-12-03. Python 3.11.5 is the minimum. Both pip and uv resolve soupsieve 4.1.4 and the CI matrix exercises the minimum. The direct pin prevents plain pip from silently selecting the vulnerable version on older interpreters.
 - **Gate:** none — ordinary work
 - **Finding:** after the 2026-11-24 refresh, `uv.lock` splits soupsieve by Python
   version. The branch for Python 3.11.5 and newer is 4.1.3 (clean). The branch
@@ -342,7 +341,7 @@
   clear them. Dependabot may keep these alerts open.
 - **Mitigating context:** `uv.lock` isn't used by the Docker images (they
   install from `requirements.txt` on `python:3.11-slim`) or by CI. It matters
-  only to a developer running `uv sync` on Python 3.10 or 3.11.0 to 3.11.4.
+  to uv and native pip installs on Python 3.10 or 3.11.0 to 3.11.4 before the minimum was raised.
 - **Success condition:** raise the project's minimum Python so the lock has a
   single clean soupsieve, or dismiss the alerts as accepted with the reason
   recorded in `DECISIONS.md`.
@@ -370,3 +369,17 @@
   react-router-dom and react-router 7.18.3 → 7.18.5, set-cookie-parser
   2.7.2 → 2.7.3. `npm ci`, `npm run build` and the Python checks passed;
   `npm audit` reports 0 vulnerabilities.
+
+## December 2026 repository review
+
+| ID | Status | Finding and resolution | Evidence |
+| --- | --- | --- | --- |
+| F-R1 | closed | Concurrent requests could replace newly created credentials or overwrite later password and lockout changes. Credential publication and changes are now atomic. Password rotation revokes authenticated sessions, and web workers coordinate signing-key creation. | `178a551`, authentication tests |
+| F-R2 | closed | Multiline settings could alter additional configuration entries. Writers now reject control characters and preserve existing administrator settings if reading fails. | `fa7f83b`, configuration tests |
+| F-R3 | closed | Untrusted links and redirects could change scraper destinations. Remote responses and retry delays lacked bounds. Fetches now stay on the configured origin, allow its standard HTTP-to-HTTPS upgrade, cap decoded bodies at 8 MiB and bound retry waits. | `fa7f83b`, transport tests |
+| F-R4 | closed | Non-atomic upgrades and import verification could leave inconsistent archive state. Transactions now cover schema changes and verify each imported batch before commit. | `fa7f83b`, storage and migration tests |
+| F-R5 | closed | Host cleanup could destroy SQLite history or unrelated containers. Cleanup confirms service identity and preserves the full host installation for recovery. | `f8813da`, scripts/cleanup-proxmox-host.sh |
+| F-R6 | closed | Native installation could expose proxy credentials, execute untrusted checkout content or silently downgrade dependencies. The installers validate the checkout, protect proxy settings, and build with the maintained pins. | `f8813da`, `5fe67a5`, `577a7ed` |
+| F-R7 | closed | Docker builds copied local files, and documented storage mounts and ownership could prevent persistence. Both images copy runtime assets explicitly and initialize the documented data path. | `f8813da`, Docker recipes and installation guide |
+| F-R8 | closed | Health reporting could mark long jobs offline or a stopped, disabled daemon online. Heartbeats refresh during jobs and both status checks enforce freshness. | `fa7f83b`, heartbeat and web dashboard tests |
+| F-R9 | closed | Distinct blocked addresses grew the worker log cache indefinitely. Key and field limits, a bounded cache, and single-line audit encoding now constrain the log path. | `be1981b`, security tests |

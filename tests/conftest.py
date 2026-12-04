@@ -45,7 +45,11 @@ def fresh_store(tmp_path):
     """Fresh, empty MagnetStore in a temp directory per test."""
     from src.core.storage import MagnetStore
 
-    return MagnetStore(str(tmp_path / "test.db"))
+    store = MagnetStore(str(tmp_path / "test.db"))
+    try:
+        yield store
+    finally:
+        store.close()
 
 
 @pytest.fixture

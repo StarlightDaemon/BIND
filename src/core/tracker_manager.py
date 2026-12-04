@@ -2,6 +2,7 @@ import fcntl
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 logger = logging.getLogger("TrackerManager")
@@ -56,37 +57,31 @@ class TrackerManager:
     def save(self, trackers: TrackerList) -> None:
         """
         Atomically save trackers to disk.
-        Uses tmp + fsync + replace + lock.
+        Each writer stages its own file before replacement.
         """
         normalized = self.normalize(trackers)
-        tmp_path = self.path.with_suffix(".json.tmp")
-
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path: str | None = None
         try:
-            # Ensure parent directory exists (e.g., data/)
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-
-            # Atomic write pattern
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                # Exclusive lock during write
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-                try:
-                    json.dump(normalized, f, indent=2)
-                    f.flush()
-                    os.fsync(f.fileno())
-                finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-
-            # Atomic replacement
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.path.parent, prefix=".trackers-", delete=False
+            ) as f:
+                tmp_path = f.name
+                json.dump(normalized, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_path, self.path)
+            tmp_path = None
             logger.debug(f"Saved {len(normalized)} trackers to {self.path}")
         except OSError as e:
             logger.error(f"Failed to save trackers to {self.path}: {e}")
-            if tmp_path.exists():
+            raise
+        finally:
+            if tmp_path is not None:
                 try:
                     os.remove(tmp_path)
                 except OSError:
                     pass
-            raise
 
     def get_trackers(self) -> TrackerList:
         """Get the current list of trackers."""
@@ -114,6 +109,8 @@ class TrackerManager:
         valid_protocols = ("udp://", "http://", "https://")
 
         for tr in trackers:
+            if not isinstance(tr, str):
+                continue
             clean = tr.strip()
             if not clean:
                 continue

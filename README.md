@@ -3,7 +3,7 @@
 [![CI](https://github.com/StarlightDaemon/BIND/actions/workflows/ci.yml/badge.svg)](https://github.com/StarlightDaemon/BIND/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/StarlightDaemon/BIND/branch/main/graph/badge.svg)](https://codecov.io/gh/StarlightDaemon/BIND)
 [![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://github.com/StarlightDaemon/BIND/releases/tag/v2.2.0)
-[![Python](https://img.shields.io/badge/python-3.10+-yellow.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11.5%2B-yellow.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Proxmox](https://img.shields.io/badge/proxmox-ready-orange.svg)](scripts/install-proxmox-lxc.sh)
 
@@ -12,7 +12,7 @@
 ## Features
 
 ### 📚 What it collects
-- **Metadata Archival** - Long-term local backup with 90-day retention and automatic pruning
+- **Metadata Archival** - SQLite storage for collected release metadata
 - **Automated Collection** - Daemon runs every 60 minutes, collecting new releases
 - **Magnet Link Generation** - Complete magnet URIs with comprehensive tracker lists
 - **SQLite Storage** - MagnetStore with FTS5 full-text search
@@ -68,17 +68,14 @@ bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scri
 - **View Logs**: `pct exec <CTID> -- journalctl -u bind -f`
 - **Enter Container**: `pct enter <CTID>`
 
-> **Note**: Requires Proxmox VE with an Ubuntu 22.04/24.04 template. Download one with:
-> ```bash
-> pveam update && pveam download local ubuntu-22.04-standard_22.04-1_amd64.tar.zst
-> ```
+> The installer uses the Ubuntu 24.04 amd64 standard template from Proxmox storage `local`. It downloads the current template if needed.
 
 </details>
 
 <details>
 <summary><b>Alternative: Already have a container or VM?</b></summary>
 
-If you already have an existing LXC container, VM, or bare-metal Debian/Ubuntu system:
+If you already have an existing LXC container, VM, or bare-metal Debian/Ubuntu system, use Python 3.11.5 or newer and install Node.js 24 LTS and npm first. The native installers build the web UI locally.
 
 **Option 1: Simple Install** (uses defaults)
 ```bash
@@ -100,27 +97,34 @@ bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scri
 docker run -d \
   --name bind \
   -p 5050:5050 \
-  -v bind_data:/opt/bind/data \
+  -v bind_data:/app/data \
   starlightdaemon/bind:latest
 ```
+
+When upgrading an older installation that mounted `/opt/bind/data`, stop the old container and preserve both the mounted volume and its container filesystem before recreating it. Check both `/app/data` and `/opt/bind/data` for existing state. Mount the recovered data at `/app/data` and ensure container UID 1001 can write it.
 
 **Option 2: Build from source**
 ```bash
 git clone https://github.com/StarlightDaemon/BIND.git
 cd BIND
-docker-compose up -d
+docker compose up -d
 ```
+
+Compose stores shared logs in a named volume. Older deployments keep their historical log files in the host checkout’s `logs/` directory.
 
 </details>
 
 <details>
 <summary><b>Manual Installation</b></summary>
 
+Use Python 3.11.5 or newer with SQLite FTS5 trigram support.
+
 ```bash
 git clone https://github.com/StarlightDaemon/BIND.git
 cd BIND
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
+bash scripts/build-frontend.sh  # requires Node.js 24 and npm
 
 # Run daemon (collects magnets every 60 minutes)
 python -m src.bind daemon --interval 60
@@ -162,14 +166,9 @@ cd /opt/bind
 scripts/update.sh
 ```
 
-The update script will:
-- Check for updates
-- Show what's new
-- Backup current version
-- Update code and dependencies
-- Restart services
-- Verify everything works
-- Rollback on failure
+Native updates require Python 3.11.5 or newer in the installation’s virtual environment. Check with `venv/bin/python --version`. An older installation needs a compatible interpreter and rebuilt virtual environment before upgrading BIND.
+
+Before updating, take a recoverable backup of the installation and data. The script tags the old Git revision, updates the code, installs Python dependencies, builds the UI, restarts both services and checks that systemd reports them active. If installation or startup fails it attempts the same steps from the old tag. A Git tag covers source only. Database changes and system package changes require a separate backup.
 
 ### Manual Update
 
@@ -179,6 +178,7 @@ cd /opt/bind
 git pull
 source venv/bin/activate
 pip install -r requirements.txt
+bash scripts/build-frontend.sh
 systemctl restart bind.service bind-rss.service
 ```
 
