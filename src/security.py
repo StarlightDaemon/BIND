@@ -5,11 +5,13 @@ Credentials storage with failed login protection and audit logging.
 """
 
 import fcntl
+import hashlib
 import ipaddress
 import json
 import logging
 import os
 import re
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -163,28 +165,26 @@ def load_credentials() -> dict[str, Any]:
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
-        # Migrate v1 to v2 if needed
         if creds.get("version", 1) < CREDENTIALS_VERSION:
-            creds = _migrate_credentials(creds)
+            # Re-read under the writer lock. A newer password or lockout may
+            # have been saved since this read.
+            def migrate(current: dict[str, Any]) -> dict[str, Any]:
+                nonlocal creds
+                creds = current
+                return creds
+
+            if not _locked_update(migrate):
+                return _migrate_credentials(creds)
 
         return cast(dict[str, Any], creds)
     except (OSError, json.JSONDecodeError):
-        return cast(dict[str, Any], {})
+        return {}
 
 
 def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
-    """
-    Migrate credentials to the latest schema version.
-
-    Migration is incremental (v1 → v2 → v3) and idempotent: every step uses
-    ``setdefault`` so existing fields — including an active ``locked_until`` /
-    ``failed_attempts`` lockout — are preserved untouched.
-    """
+    """Upgrade the in-memory schema while preserving existing lockouts."""
     version = creds.get("version", 1)
-    dirty = False
-
     if version < 2:
-        # Add v2 fields
         creds["version"] = 2
         version = 2
         creds.setdefault("updated_at", creds.get("created_at"))
@@ -192,99 +192,51 @@ def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
         creds.setdefault("locked_until", None)
         creds.setdefault("last_login", None)
         creds.setdefault("last_login_ip", None)
-        dirty = True
-
     if version < 3:
-        # v3 adds per-IP failure tracking. The existing global failed_attempts /
-        # locked_until are deliberately left as-is (they remain the global
-        # ceiling), so an account that is currently locked stays locked.
         creds["version"] = 3
-        version = 3
         creds.setdefault("failed_by_ip", {})
-        dirty = True
-
-    if dirty:
-        # Save migrated credentials
-        _save_credentials_raw(creds)
-
     return creds
 
 
-def _save_credentials_raw(creds: dict[str, Any]) -> bool:
-    """Save credentials dict directly to file."""
+def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -> bool:
+    """Publish a complete mode-0600 file, optionally only if no account exists."""
+    temp_path = None
     try:
-        with open(CREDENTIALS_FILE, "w", encoding="utf-8") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-            try:
-                json.dump(creds, f, indent=2)
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        os.chmod(CREDENTIALS_FILE, 0o600)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=os.path.dirname(CREDENTIALS_FILE) or ".",
+            delete=False,
+        ) as f:
+            temp_path = f.name
+            json.dump(creds, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if create_only:
+            os.link(temp_path, CREDENTIALS_FILE)
+        else:
+            os.replace(temp_path, CREDENTIALS_FILE)
+            temp_path = None
         return True
     except OSError:
         return False
+    finally:
+        if temp_path is not None:
+            os.unlink(temp_path)
 
 
 def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
-    """
-    Apply ``mutator`` to the credentials file under a single exclusive lock held
-    across the full read-modify-write cycle.
-
-    Opens the file ``r+``, takes ``fcntl.LOCK_EX``, loads the current JSON,
-    runs the (possibly migrating) mutator, then ``seek(0)`` / write / ``truncate``
-    while still holding the lock. This closes the lost-update race between
-    concurrent gunicorn workers, where locks previously covered only the
-    individual read and write.
-
-    Returns False (without raising) if the file is missing or unreadable, so
-    callers keep their historical "no creds → silent no-op" behaviour.
-    """
-    try:
-        with open(CREDENTIALS_FILE, "r+", encoding="utf-8") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-            try:
-                try:
-                    creds = json.load(f)
-                except json.JSONDecodeError:
-                    return False
-
-                # Migrate in-place under the lock so a v1/v2 file gains the v3
-                # fields before mutation, without a second unlocked write.
-                if creds.get("version", 1) < CREDENTIALS_VERSION:
-                    creds = _migrate_in_place(creds)
-
-                creds = mutator(creds)
-
-                f.seek(0)
-                json.dump(creds, f, indent=2)
-                f.truncate()
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        os.chmod(CREDENTIALS_FILE, 0o600)
-        return True
-    except OSError:
+    """Serialize mutations on a stable lock inode while replacing the JSON atomically."""
+    if not is_setup_complete():
         return False
-
-
-def _migrate_in_place(creds: dict[str, Any]) -> dict[str, Any]:
-    """
-    Schema upgrade used inside _locked_update — same field additions as
-    _migrate_credentials but WITHOUT writing (the caller already holds the lock
-    and will persist). Idempotent and lockout-preserving.
-    """
-    version = creds.get("version", 1)
-    if version < 2:
-        creds["version"] = 2
-        version = 2
-        creds.setdefault("updated_at", creds.get("created_at"))
-        creds.setdefault("failed_attempts", 0)
-        creds.setdefault("locked_until", None)
-        creds.setdefault("last_login", None)
-        creds.setdefault("last_login_ip", None)
-    if version < 3:
-        creds["version"] = 3
-        creds.setdefault("failed_by_ip", {})
-    return creds
+    try:
+        with open(CREDENTIALS_FILE + ".lock", "a", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with open(CREDENTIALS_FILE, encoding="utf-8") as f:
+                creds = _migrate_credentials(json.load(f))
+            return _save_credentials_raw(mutator(creds))
+    except (OSError, json.JSONDecodeError):
+        return False
 
 
 def _now_iso() -> str:
@@ -371,7 +323,7 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         "last_login_ip": None,
     }
 
-    if _save_credentials_raw(credentials):
+    if _save_credentials_raw(credentials, create_only=True):
         log_security_event("ACCOUNT_CREATED", username, ip)
         return True, "Account created successfully."
     else:
@@ -410,17 +362,23 @@ def change_password(current_password: str, new_password: str, ip: str = "") -> t
     if not is_valid:
         return False, error
 
-    # Update password
-    creds["password_hash"] = generate_password_hash(new_password)
-    creds["updated_at"] = (
-        datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-    )
+    new_hash = generate_password_hash(new_password)
+    changed = False
 
-    if _save_credentials_raw(creds):
-        log_security_event("PASSWORD_CHANGED", creds.get("username", "unknown"), ip)
-        return True, "Password changed successfully."
-    else:
+    def update(current: dict[str, Any]) -> dict[str, Any]:
+        nonlocal changed
+        if current.get("password_hash") == creds["password_hash"]:
+            current["password_hash"] = new_hash
+            current["updated_at"] = _now_iso()
+            changed = True
+        return current
+
+    if not _locked_update(update):
         return False, "Failed to save new password."
+    if not changed:
+        return False, "Current password is incorrect."
+    log_security_event("PASSWORD_CHANGED", creds.get("username", "unknown"), ip)
+    return True, "Password changed successfully."
 
 
 def _minutes_remaining(locked_until: Any) -> int:
@@ -590,28 +548,40 @@ def record_successful_login(ip: str) -> None:
     log_security_event("LOGIN_SUCCESS", events.get("username", "unknown"), ip)
 
 
-def verify_credentials(username: str, password: str, ip: str = "") -> bool:
+def session_version(creds: dict[str, Any]) -> str | None:
+    """Bind a signed cookie to a credential without putting the stored hash in it."""
+    password_hash = creds.get("password_hash")
+    if not isinstance(password_hash, str) or not password_hash:
+        return None
+    return hashlib.sha256(password_hash.encode()).hexdigest()
+
+
+def verify_session_credentials(username: str, password: str, ip: str = "") -> str | None:
     """Verify username and password against stored credentials."""
     creds = load_credentials()
 
     if not creds:
-        return False
+        return None
 
     # Check if locked (per-IP + global ceiling)
     is_locked, minutes = is_account_locked(ip=ip or None)
     if is_locked:
-        return False
+        return None
 
     if creds.get("username") != username:
         record_failed_login(ip)
-        return False
+        return None
 
     if check_password_hash(creds.get("password_hash", ""), password):
         record_successful_login(ip)
-        return True
+        return session_version(creds)
     else:
         record_failed_login(ip)
-        return False
+        return None
+
+
+def verify_credentials(username: str, password: str, ip: str = "") -> bool:
+    return verify_session_credentials(username, password, ip) is not None
 
 
 # =============================================================================

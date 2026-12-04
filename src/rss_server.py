@@ -8,6 +8,7 @@ Lightweight Flask server that reads from SQLite and serves:
 - Health check at /health
 """
 
+import fcntl
 import hmac
 import logging
 import math
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Any, TypeVar, cast
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory, session
 
@@ -37,9 +38,11 @@ from src.security import (
     get_security_log_path,
     ip_allowlist_middleware,
     is_setup_complete,
+    load_credentials,
     log_security_event,
     save_credentials,
-    verify_credentials,
+    session_version,
+    verify_session_credentials,
 )
 
 logger = logging.getLogger("rss_server")
@@ -75,7 +78,7 @@ def _build_frontend() -> None:
         return
     if not os.path.isdir(os.path.join(_FRONTEND_DIR, "node_modules")):
         logger.info("Installing frontend dependencies (first run)...")
-        if not _run_npm(["npm", "install"], _FRONTEND_DIR):
+        if not _run_npm(["npm", "ci"], _FRONTEND_DIR):
             return
     logger.info("Frontend not built — running 'npm run build' (this may take ~30s)...")
     if _run_npm(["npm", "run", "build"], _FRONTEND_DIR):
@@ -95,14 +98,27 @@ def _resolve_secret_key(data_dir: str) -> str:
     try:
         if os.path.isfile(key_file):
             with open(key_file, encoding="utf-8") as _kf:
+                fcntl.flock(_kf, fcntl.LOCK_SH)
                 stored = _kf.read().strip()
             if stored:
                 return stored
-        key = secrets.token_hex(32)
+
         os.makedirs(data_dir, exist_ok=True)
-        with open(key_file, "w") as f:
+        with open(
+            key_file,
+            "a+",
+            encoding="utf-8",
+            opener=lambda path, flags: os.open(path, flags, 0o600),
+        ) as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            stored = f.read().strip()
+            if stored:
+                return stored
+            key = secrets.token_hex(32)
+            os.fchmod(f.fileno(), 0o600)
             f.write(key)
-        os.chmod(key_file, 0o600)
+            f.flush()
         logger.warning(
             "FLASK_SECRET_KEY not set — auto-generated and saved to %s. "
             "Set FLASK_SECRET_KEY env var to pin this value.",
@@ -136,6 +152,7 @@ app.secret_key = _resolve_secret_key(
     os.path.dirname(os.path.abspath(live_config.get("BIND_DB_PATH")))
 )
 
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # Startup-only read: Flask copies cookie config at request time, but flipping
@@ -149,6 +166,8 @@ def _add_security_headers(response: Response) -> Response:
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -181,7 +200,12 @@ def _validate_csrf_form() -> None:
     form_token = request.form.get("csrf_token")
     # Guard for None before compare_digest (it raises on None) and use a
     # constant-time comparison to avoid leaking the token via timing.
-    if not token or not form_token or not hmac.compare_digest(token, form_token):
+    if (
+        not token
+        or not form_token
+        or not form_token.isascii()
+        or not hmac.compare_digest(token, form_token)
+    ):
         log_security_event("CSRF_FAILED", "-", get_client_ip(request), f"path={request.path}")
         abort(403, description="CSRF token missing or invalid.")
 
@@ -189,7 +213,12 @@ def _validate_csrf_form() -> None:
 def _validate_csrf_json() -> None:
     token = session.get("csrf_token")
     request_token = request.headers.get("X-CSRF-Token")
-    if not token or not request_token or not hmac.compare_digest(token, request_token):
+    if (
+        not token
+        or not request_token
+        or not request_token.isascii()
+        or not hmac.compare_digest(token, request_token)
+    ):
         log_security_event("CSRF_FAILED", "-", get_client_ip(request), f"path={request.path}")
         abort(403, description="CSRF token missing or invalid.")
 
@@ -229,6 +258,13 @@ def csrf_protect() -> None:
 F = TypeVar("F", bound=Callable[..., Any])
 
 
+def _authenticated_session() -> bool:
+    version = session.get("credential_version")
+    return bool(
+        session.get("authenticated") and version and version == session_version(load_credentials())
+    )
+
+
 def requires_session_auth(f: F) -> F:
     @wraps(f)
     def decorated(*args: Any, **kwargs: Any) -> Any:
@@ -236,7 +272,7 @@ def requires_session_auth(f: F) -> F:
         # BIND_AUTH_ENABLED applies within seconds, no restart.
         if not live_config.get_bool("BIND_AUTH_ENABLED"):
             return f(*args, **kwargs)
-        if not session.get("authenticated"):
+        if not _authenticated_session():
             return jsonify({"error": "Authentication required"}), 401
         return f(*args, **kwargs)
 
@@ -334,7 +370,7 @@ def feed() -> Response:
         <item>
             <title><![CDATA[{title_safe}]]></title>
             <link>{magnet_escaped}</link>
-            <guid isPermaLink="false">{guid}</guid>
+            <guid isPermaLink="false">{escape(guid)}</guid>
             <pubDate>{pub_date}</pubDate>
             <description><![CDATA[Magnet link for: {title_safe}]]></description>
         </item>
@@ -349,7 +385,7 @@ def feed() -> Response:
         <description>{escape(FEED_DESCRIPTION)}</description>
         <language>en-us</language>
         <lastBuildDate>{datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")}</lastBuildDate>
-        <atom:link href="{escape(base_url)}/feed.xml" rel="self" type="application/rss+xml" />
+        <atom:link href={quoteattr(base_url + "/feed.xml")} rel="self" type="application/rss+xml" />
 
         {"".join(rss_items)}
     </channel>
@@ -378,6 +414,16 @@ def health() -> dict[str, Any]:
 # =============================================================================
 
 
+def _json_fields(*string_fields: str) -> dict[str, Any]:
+    """Require an object and validate fields consumed as strings by a route."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or any(
+        key in data and not isinstance(data[key], str) for key in string_fields
+    ):
+        abort(400, description="Invalid JSON fields.")
+    return data
+
+
 @app.route("/api/csrf-token")
 def api_csrf_token() -> Any:
     return jsonify({"csrf_token": generate_csrf_token()})
@@ -385,15 +431,17 @@ def api_csrf_token() -> Any:
 
 @app.route("/api/login", methods=["POST"])
 def api_login() -> Any:
-    data = request.get_json(silent=True) or {}
+    data = _json_fields("username", "password")
     username = data.get("username", "")
     password = data.get("password", "")
-    if verify_credentials(username, password, ip=get_client_ip(request)):
+    version = verify_session_credentials(username, password, ip=get_client_ip(request))
+    if version:
         # Session-fixation hygiene (SEC-9): drop any pre-auth session before
         # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
         # issued pre-login does not survive privilege elevation.
         session.clear()
         session["authenticated"] = True
+        session["credential_version"] = version
         session.permanent = True
         session.pop("csrf_token", None)
         generate_csrf_token()
@@ -414,7 +462,7 @@ def api_me() -> Any:
     auth_enabled = live_config.get_bool("BIND_AUTH_ENABLED")
     return jsonify(
         {
-            "authenticated": not auth_enabled or bool(session.get("authenticated")),
+            "authenticated": not auth_enabled or _authenticated_session(),
             "auth_enabled": auth_enabled,
         }
     )
@@ -435,7 +483,7 @@ def api_setup() -> Any:
     if is_setup_complete():
         log_security_event("SETUP_REJECTED", "-", get_client_ip(request), "setup already complete")
         return jsonify({"error": "Setup already complete"}), 400
-    data = request.get_json(silent=True) or {}
+    data = _json_fields("username", "password", "confirm_password")
     username = data.get("username", "").strip()
     password = data.get("password", "")
     confirm_password = data.get("confirm_password", "")
@@ -560,7 +608,7 @@ def api_settings_get() -> Any:
 @app.route("/api/settings", methods=["POST"])
 @requires_session_auth
 def api_settings_post() -> Any:
-    data = request.get_json(silent=True) or {}
+    data = _json_fields()
     # Start from the stored config so any key not exposed in the UI (e.g.
     # BIND_DB_PATH, BIND_COOKIE_SECURE, future additions) is preserved
     # automatically — no key enumeration required here. (ARCH-4)
@@ -634,7 +682,7 @@ def api_scraping_enable() -> Any:
 @app.route("/api/settings/trackers", methods=["POST"])
 @requires_session_auth
 def api_settings_trackers() -> Any:
-    data = request.get_json(silent=True) or {}
+    data = _json_fields("trackers")
     trackers_text = data.get("trackers", "").strip()
     try:
         tracker_manager.set_trackers_from_text(trackers_text)
@@ -646,7 +694,7 @@ def api_settings_trackers() -> Any:
 @app.route("/api/settings/password", methods=["POST"])
 @requires_session_auth
 def api_settings_password() -> Any:
-    data = request.get_json(silent=True) or {}
+    data = _json_fields("current_password", "new_password", "confirm_new_password")
     current_password = data.get("current_password", "")
     new_password = data.get("new_password", "")
     confirm_password = data.get("confirm_new_password", "")
@@ -654,6 +702,7 @@ def api_settings_password() -> Any:
         return jsonify({"ok": False, "message": "New passwords do not match."}), 400
     success, message = change_password(current_password, new_password, ip=get_client_ip(request))
     if success:
+        session.clear()
         return jsonify({"ok": True, "message": message})
     return jsonify({"ok": False, "message": message}), 400
 

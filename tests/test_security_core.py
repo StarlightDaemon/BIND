@@ -84,7 +84,7 @@ def test_migrate_credentials_v1_to_v2(isolated_credentials):
 def test_save_credentials_raw_returns_false_on_oserror(isolated_credentials):
     from src.security import _save_credentials_raw
 
-    with patch("src.security.open", side_effect=OSError("permission denied")):
+    with patch("src.security.os.replace", side_effect=OSError("permission denied")):
         assert _save_credentials_raw({"version": 2}) is False
 
 

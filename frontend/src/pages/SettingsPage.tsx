@@ -1,4 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { invalidateCsrf } from '../api/client';
 import { Tabs } from '@mantine/core';
 import { BindShell }    from '../components/BindShell';
 import { SectionHeader } from '../fujin/components/SectionHeader';
@@ -47,6 +49,7 @@ function Field({ label, helper, children }: { label: string; helper?: string; ch
 }
 
 export default function SettingsPage() {
+  const { refresh } = useAuth();
   const toast = useToast();
   const [data,           setData]           = useState<SettingsData | null>(null);
   const [cfg,            setCfg]            = useState<Partial<SettingsConfig>>({});
@@ -98,7 +101,11 @@ export default function SettingsPage() {
     try {
       const res = await settings.password(pwdFields.current, pwdFields.next, pwdFields.confirm);
       toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
-      if (res.ok) setPwdFields({ current: '', next: '', confirm: '' });
+      if (res.ok) {
+        setPwdFields({ current: '', next: '', confirm: '' });
+        invalidateCsrf();
+        await refresh();
+      }
     } catch (err) {
       toast.show({ status: 'danger', message: err instanceof Error ? err.message : 'Change failed.' });
     } finally {

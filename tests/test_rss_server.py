@@ -4,6 +4,7 @@ import os
 import pathlib
 
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
+from src.security import session_version
 
 HASH_A = "a" * 40
 HASH_B = "b" * 40
@@ -587,13 +588,15 @@ class TestLoginRoute:
         return client.post("/api/login", json=payload, headers={"X-CSRF-Token": token})
 
     def test_valid_credentials_returns_ok(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         resp = self._post(client, {"username": "admin", "password": "secret"})
         assert resp.status_code == 200
         assert resp.get_json()["ok"] is True
 
     def test_invalid_credentials_returns_401(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": False)
+        monkeypatch.setattr("src.rss_server.verify_session_credentials", lambda u, p, ip="": None)
         resp = self._post(client, {"username": "admin", "password": "wrong"})
         assert resp.status_code == 401
         assert "Invalid credentials" in resp.get_json()["error"]
@@ -617,10 +620,12 @@ class TestMeRoute:
         assert data["auth_enabled"] is True
         assert data["authenticated"] is False
 
-    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag):
+    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag, monkeypatch):
+        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
         set_live_flag("BIND_AUTH_ENABLED", "true")
         with client.session_transaction() as sess:
             sess["authenticated"] = True
+            sess["credential_version"] = session_version({"password_hash": "test"})
         resp = client.get("/api/me")
         data = resp.get_json()
         assert data["auth_enabled"] is True
@@ -638,6 +643,8 @@ class TestSessionAuthProceedsWhenAuthenticated:
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
             sess["authenticated"] = True
+            sess["credential_version"] = session_version({"password_hash": "test"})
+        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
         resp = client.post("/api/trigger-scrape", headers={"X-CSRF-Token": "test-token"})
         assert resp.status_code == 200
 
@@ -862,7 +869,9 @@ class TestCsrfBindingDepth:
     def test_csrf_token_rotates_on_login(self, client, monkeypatch):
         """Rotation: the CSRF token before login differs from the one after a
         successful login."""
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         # Establish a pre-login token.
         client.get("/api/csrf-token")
         with client.session_transaction() as sess:
@@ -882,7 +891,9 @@ class TestCsrfBindingDepth:
     def test_login_clears_pre_auth_session(self, client, monkeypatch):
         """Session-fixation hygiene: a planted pre-auth session key does not
         survive a successful login (session.clear() ran)."""
-        monkeypatch.setattr("src.rss_server.verify_credentials", lambda u, p, ip="": True)
+        monkeypatch.setattr(
+            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
+        )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "pre-login"
             sess["attacker_planted"] = "value"
@@ -1051,3 +1062,62 @@ class TestHealthIsDbOnly:
             resp = client.get("/api/stats")
         assert resp.status_code == 200
         assert resp.get_json()["target_probe"] == "reachable"
+
+
+def test_parallel_workers_share_first_signing_key(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.delenv("FLASK_SECRET_KEY", raising=False)
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        keys = list(workers.map(_resolve_secret_key, [str(tmp_path)] * 8))
+    assert len(set(keys)) == 1
+
+
+def test_login_rejects_malformed_json_fields(client):
+    token = client.get("/api/csrf-token").get_json()["csrf_token"]
+    for payload in [["admin"], {"username": "admin", "password": [1]}]:
+        assert (
+            client.post("/api/login", json=payload, headers={"X-CSRF-Token": token}).status_code
+            == 400
+        )
+
+
+def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set_live_flag):
+    from src import security
+
+    monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
+    monkeypatch.setattr(security, "log_security_event", lambda *args: None)
+    set_live_flag("BIND_AUTH_ENABLED", "true")
+    assert security.save_credentials("admin", "Secure1!")[0]
+    other = client.application.test_client()
+
+    def post(browser, path, payload):
+        csrf = browser.get("/api/csrf-token").get_json()["csrf_token"]
+        return browser.post(path, json=payload, headers={"X-CSRF-Token": csrf})
+
+    for browser in (client, other):
+        assert (
+            post(browser, "/api/login", {"username": "admin", "password": "Secure1!"}).status_code
+            == 200
+        )
+        assert browser.get("/api/me").get_json()["authenticated"]
+
+    assert (
+        post(
+            client,
+            "/api/settings/password",
+            {
+                "current_password": "Secure1!",
+                "new_password": "FreshPass2!",
+                "confirm_new_password": "FreshPass2!",
+            },
+        ).status_code
+        == 200
+    )
+    for browser in (client, other):
+        assert not browser.get("/api/me").get_json()["authenticated"]
+        assert browser.get("/api/magnets").status_code == 401
+    assert (
+        post(client, "/api/login", {"username": "admin", "password": "FreshPass2!"}).status_code
+        == 200
+    )

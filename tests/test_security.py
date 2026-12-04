@@ -1004,3 +1004,38 @@ class TestConcurrentRecordFailedLogin:
         # of them with no dropped increments.
         assert creds["failed_attempts"] == 20
         assert creds["failed_by_ip"]["3.3.3.3"]["count"] == 20
+
+
+def test_first_setup_creates_only_one_account(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import src.security as security
+
+    path = tmp_path / "account.json"
+    monkeypatch.setattr(security, "CREDENTIALS_FILE", str(path))
+    monkeypatch.setattr(security, "log_security_event", lambda *args: None)
+    names = ["first_admin", "second_admin"]
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(
+            workers.map(lambda name: security.save_credentials(name, "Secure1!")[0], names)
+        )
+    assert results.count(True) == 1
+    assert security.load_credentials()["username"] == names[results.index(True)]
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_password_change_preserves_concurrent_login_bookkeeping(tmp_path, monkeypatch):
+    import src.security as security
+
+    monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
+    monkeypatch.setattr(security, "log_security_event", lambda *args: None)
+    assert security.save_credentials("admin", "Secure1!")[0]
+    generate = security.generate_password_hash
+
+    def generate_while_login_occurs(password):
+        security.record_failed_login("127.0.0.1")
+        return generate(password)
+
+    monkeypatch.setattr(security, "generate_password_hash", generate_while_login_occurs)
+    assert security.change_password("Secure1!", "NewSecure1!")[0]
+    assert security.load_credentials()["failed_attempts"] == 1

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { UnstyledButton } from '@mantine/core';
 import tokens from '../tokens.json';
@@ -134,13 +134,15 @@ export interface FujinToastProviderProps {
 export function FujinToastProvider({ children }: FujinToastProviderProps) {
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
 
+  const nextId = useRef(0);
+
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const show = useCallback((opts: ToastOptions) => {
     const entry: ToastEntry = {
-      id:       crypto.randomUUID(),
+      id:       String(nextId.current++),
       status:   opts.status,
       message:  opts.message,
       title:    opts.title,
@@ -151,6 +153,8 @@ export function FujinToastProvider({ children }: FujinToastProviderProps) {
       return next.length > MAX_TOASTS ? next.slice(next.length - MAX_TOASTS) : next;
     });
   }, []);
+
+  const context = useMemo(() => ({ show }), [show]);
 
   const container: React.CSSProperties = {
     position:      'fixed',
@@ -164,7 +168,7 @@ export function FujinToastProvider({ children }: FujinToastProviderProps) {
   };
 
   return (
-    <ToastContext.Provider value={{ show }}>
+    <ToastContext.Provider value={context}>
       {children}
       {createPortal(
         <div style={container} role="status" aria-live="polite" aria-label="Notifications">
