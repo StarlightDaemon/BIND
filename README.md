@@ -3,7 +3,7 @@
 [![CI](https://github.com/StarlightDaemon/BIND/actions/workflows/ci.yml/badge.svg)](https://github.com/StarlightDaemon/BIND/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/StarlightDaemon/BIND/branch/main/graph/badge.svg)](https://codecov.io/gh/StarlightDaemon/BIND)
 [![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://github.com/StarlightDaemon/BIND/releases/tag/v2.2.0)
-[![Python](https://img.shields.io/badge/python-3.10+-yellow.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11.5%2B-yellow.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Proxmox](https://img.shields.io/badge/proxmox-ready-orange.svg)](scripts/install-proxmox-lxc.sh)
 
@@ -75,7 +75,7 @@ bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scri
 <details>
 <summary><b>Alternative: Already have a container or VM?</b></summary>
 
-If you already have an existing LXC container, VM, or bare-metal Debian/Ubuntu system, install Node.js 24 LTS and npm first. The native installers build the web UI locally.
+If you already have an existing LXC container, VM, or bare-metal Debian/Ubuntu system, use Python 3.11.5 or newer and install Node.js 24 LTS and npm first. The native installers build the web UI locally.
 
 **Option 1: Simple Install** (uses defaults)
 ```bash
@@ -116,6 +116,8 @@ Compose stores shared logs in a named volume. Older deployments keep their histo
 
 <details>
 <summary><b>Manual Installation</b></summary>
+
+Use Python 3.11.5 or newer with SQLite FTS5 trigram support.
 
 ```bash
 git clone https://github.com/StarlightDaemon/BIND.git
@@ -163,6 +165,8 @@ pct enter <container-id>
 cd /opt/bind
 scripts/update.sh
 ```
+
+Native updates require Python 3.11.5 or newer in the installation’s virtual environment. Check with `venv/bin/python --version`. An older installation needs a compatible interpreter and rebuilt virtual environment before upgrading BIND.
 
 Before updating, take a recoverable backup of the installation and data. The script tags the old Git revision, updates the code, installs Python dependencies, builds the UI, restarts both services and checks that systemd reports them active. If installation or startup fails it attempts the same steps from the old tag. A Git tag covers source only. Database changes and system package changes require a separate backup.
 

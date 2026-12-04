@@ -68,10 +68,23 @@ if [[ -e "$INSTALL_DIR" ]]; then
     fi
 fi
 
+require_python() {
+    "$1" -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' ||
+        error "BIND requires Python 3.11.5 or newer. Check the interpreter at $1 before installing."
+}
+selected_python=python3
+if [[ -d "$INSTALL_DIR/venv" ]]; then
+    selected_python="$INSTALL_DIR/venv/bin/python"
+    require_python "$selected_python"
+elif command -v python3 >/dev/null; then
+    require_python python3
+fi
+
 # 1. Install System Dependencies
 log "Installing system dependencies..."
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip git curl
+require_python "$selected_python"
 
 # 2. Clone/Update Repository
 if [ -d "$INSTALL_DIR" ]; then
@@ -97,8 +110,8 @@ fi
 
 # 4. Install Python Dependencies
 log "Installing Python requirements..."
-./venv/bin/pip install --upgrade pip -q
-./venv/bin/pip install -r requirements.txt -q
+./venv/bin/python -m pip install --upgrade pip -q
+./venv/bin/python -m pip install -r requirements.txt -q
 bash scripts/build-frontend.sh
 
 # 5a. Create bind system user

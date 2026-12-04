@@ -1,6 +1,6 @@
 # BIND Installation Scripts
 
-This directory contains installer scripts for deploying BIND on various platforms.
+The native installers require Python 3.11.5 or newer. Existing installs reuse the interpreter in `venv/bin/python`; check its version before an upgrade. The Proxmox installer provisions Ubuntu 24.04.
 
 ## 🚀 Primary Installer (Recommended)
 

@@ -183,6 +183,8 @@ msg_ok "Package lists updated"
 msg_info "Installing system dependencies"
 pct exec "$CTID" -- bash -c "export DEBIAN_FRONTEND=noninteractive && apt-get install -y -qq python3 python3-venv python3-pip git curl" >/dev/null 2>&1
 msg_ok "System dependencies installed"
+pct exec "$CTID" -- python3 -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' ||
+    msg_error "BIND requires Python 3.11.5 or newer in the container"
 
 msg_info "Installing Node.js"
 pct exec "$CTID" -- bash -o pipefail -c "curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null 2>&1 && apt-get install -y -qq nodejs" >/dev/null 2>&1
@@ -193,7 +195,7 @@ pct exec "$CTID" -- bash -c "git clone -q https://github.com/StarlightDaemon/BIN
 msg_ok "Repository cloned"
 
 msg_info "Installing Python dependencies"
-pct exec "$CTID" -- bash -c "cd /opt/bind && python3 -m venv venv && ./venv/bin/pip install --upgrade pip -q && ./venv/bin/pip install -r requirements.txt -q" >/dev/null 2>&1
+pct exec "$CTID" -- bash -c "cd /opt/bind && python3 -m venv venv && ./venv/bin/python -m pip install --upgrade pip -q && ./venv/bin/python -m pip install -r requirements.txt -q" >/dev/null 2>&1
 msg_ok "Python dependencies installed"
 
 msg_info "Building frontend"
