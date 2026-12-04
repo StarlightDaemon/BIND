@@ -12,7 +12,7 @@ services:
       - BIND_DB_PATH=/app/data/bind.db
     volumes:
       - data:/app/data
-      - ./logs:/app/logs
+      - logs:/app/logs
     # Interval comes from SCRAPE_INTERVAL (env or config.env), not a hardcoded
     # flag — a CLI --interval would override config and the Settings UI (ARCH-6).
     command: [ "python", "-m", "src.bind", "daemon" ]
@@ -39,6 +39,7 @@ services:
       - "5050:5050"
     volumes:
       - data:/app/data
+      - logs:/app/logs
     command: ["gunicorn", "--workers", "2", "--bind", "0.0.0.0:5050", "--timeout", "30", "src.rss_server:app"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=5).status==200 else 1)"]
@@ -51,3 +52,4 @@ services:
 
 volumes:
   data: # Shared volume for SQLite database and trackers between daemon and RSS server
+  logs: # Shared daemon and security logs

@@ -9,6 +9,7 @@ User=bind
 Group=bind
 WorkingDirectory=/opt/bind
 Environment="PYTHONPATH=/opt/bind"
+Environment="BIND_DB_PATH=/opt/bind/data/bind.db"
 EnvironmentFile=-/opt/bind/config.env
 ExecStart=/opt/bind/venv/bin/python -m src.bind daemon
 Restart=always
