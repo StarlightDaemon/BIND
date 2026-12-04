@@ -8,6 +8,7 @@ is touched.
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -179,3 +180,45 @@ def test_get_client_ip_returns_fallback_on_invalid_remote_addr():
     req = MagicMock()
     req.remote_addr = "not-an-ip"
     assert get_client_ip(req) == "0.0.0.0"
+
+
+@pytest.mark.parametrize("record", [None, [], {"version": "2"}, {"version": True}, {"version": 4}])
+def test_invalid_record_fails_closed_without_rewriting(isolated_credentials, record):
+    import src.security as security
+
+    content = json.dumps(record)
+    path = Path(isolated_credentials)
+    path.write_text(content)
+    assert security.is_setup_complete()
+    assert security.load_credentials() == {}
+    assert not security.verify_credentials("admin", "Secure1!")
+    security.record_failed_login("127.0.0.1")
+    assert path.read_text() == content
+
+
+def test_audit_log_limits_fields_and_records_one_line(tmp_path, monkeypatch, caplog):
+    import src.security as security
+
+    path = tmp_path / "audit.log"
+    monkeypatch.setattr(security, "get_security_log_path", lambda: str(path))
+    with caplog.at_level("INFO", logger="BIND.security"):
+        security.log_security_event(
+            "TEST", "name", "client", "first\r\nsecond\u2028third\x1b" + "x" * 2000
+        )
+    lines = path.read_text().splitlines()
+    assert lines == [caplog.records[-1].getMessage()]
+    assert len(lines[0]) < 600
+    assert "first??second?third?" in lines[0]
+
+
+def test_blocked_ip_cache_is_bounded(monkeypatch):
+    import src.security as security
+
+    cache = {}
+    monkeypatch.setattr(security, "_IP_BLOCKED_LAST_LOG", cache)
+    monkeypatch.setattr(security, "_IP_BLOCKED_CACHE_LIMIT", 2)
+    assert security._should_log_blocked_ip("first")
+    assert not security._should_log_blocked_ip("first")
+    assert security._should_log_blocked_ip("second")
+    assert security._should_log_blocked_ip("x" * 500)
+    assert list(cache) == ["second", "x" * 128]

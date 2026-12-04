@@ -16,7 +16,8 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from typing import Any, TypeVar, cast
+from threading import Lock
+from typing import Any, TextIO, TypeVar, cast
 
 from flask import Flask, Response, request
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -46,6 +47,8 @@ GLOBAL_LOCKOUT_MULTIPLIER = 5
 GLOBAL_MAX_FAILED_ATTEMPTS = MAX_FAILED_ATTEMPTS * GLOBAL_LOCKOUT_MULTIPLIER  # 25
 _IP_BLOCKED_LAST_LOG: dict[str, float] = {}  # IP → monotonic timestamp of last logged event
 _IP_BLOCKED_RATE_LIMIT_SECS = 60.0
+_IP_BLOCKED_CACHE_LIMIT = 4096
+_IP_BLOCKED_CACHE_LOCK = Lock()
 
 # Security logger
 security_logger = logging.getLogger("BIND.security")
@@ -103,9 +106,12 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
                  CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT, ACCOUNT_UNLOCKED
     """
     timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-    log_line = f"{timestamp} {event_type} {username} {ip}"
+    fields = [timestamp, event_type, username, ip]
     if details:
-        log_line += f" {details}"
+        fields.append(details)
+    log_line = " ".join(
+        "".join(ch if ch.isprintable() else "?" for ch in field[:512]) for field in fields
+    )
 
     security_logger.info(log_line)
 
@@ -116,6 +122,7 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
             try:
                 f.write(log_line + "\n")
+                f.flush()
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
@@ -152,6 +159,32 @@ def is_setup_complete() -> bool:
     return os.path.exists(CREDENTIALS_FILE)
 
 
+def _read_credential_record(stream: TextIO) -> dict[str, Any]:
+    """Reject malformed records before they can authenticate or be overwritten."""
+    record = json.load(stream)
+    if not isinstance(record, dict):
+        raise ValueError("Invalid account record")
+    version = record.get("version", 1)
+    if type(version) is not int or not 1 <= version <= CREDENTIALS_VERSION:
+        raise ValueError("Unsupported account version")
+    password_hash = record.get("password_hash")
+    if (
+        not isinstance(record.get("username"), str)
+        or not isinstance(password_hash, str)
+        or not password_hash.isascii()
+    ):
+        raise ValueError("Invalid account credentials")
+    entries = record.get("failed_by_ip", {})
+    if not isinstance(entries, dict) or type(record.get("failed_attempts", 0)) is not int:
+        raise ValueError("Invalid account counters")
+    if any(
+        not isinstance(entry, dict) or type(entry.get("count", 0)) is not int
+        for entry in entries.values()
+    ):
+        raise ValueError("Invalid account counters")
+    return record
+
+
 def load_credentials() -> dict[str, Any]:
     """Load credentials from JSON file with migration support."""
     if not is_setup_complete():
@@ -161,7 +194,7 @@ def load_credentials() -> dict[str, Any]:
         with open(CREDENTIALS_FILE, encoding="utf-8") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_SH)
             try:
-                creds = json.load(f)
+                creds = _read_credential_record(f)
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
@@ -176,8 +209,8 @@ def load_credentials() -> dict[str, Any]:
             if not _locked_update(migrate):
                 return _migrate_credentials(creds)
 
-        return cast(dict[str, Any], creds)
-    except (OSError, json.JSONDecodeError):
+        return creds
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -233,9 +266,9 @@ def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
         with open(CREDENTIALS_FILE + ".lock", "a", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with open(CREDENTIALS_FILE, encoding="utf-8") as f:
-                creds = _migrate_credentials(json.load(f))
+                creds = _migrate_credentials(_read_credential_record(f))
             return _save_credentials_raw(mutator(creds))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return False
 
 
@@ -252,6 +285,8 @@ def _is_locked_until(locked_until: Any) -> bool:
         locked_time = datetime.fromisoformat(str(locked_until).replace("Z", "+00:00"))
     except (ValueError, TypeError):
         return False
+    if locked_time.tzinfo is None:
+        locked_time = locked_time.replace(tzinfo=timezone.utc)
     return datetime.now(timezone.utc) < locked_time
 
 
@@ -330,6 +365,14 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         return False, "Failed to save credentials."
 
 
+def _password_matches(creds: dict[str, Any], password: str) -> bool:
+    try:
+        return check_password_hash(creds["password_hash"], password)
+    except (ValueError, OverflowError):
+        # An unreadable stored hash cannot authenticate a request.
+        return False
+
+
 def change_password(current_password: str, new_password: str, ip: str = "") -> tuple[bool, str]:
     """
     Change the admin password.
@@ -348,7 +391,7 @@ def change_password(current_password: str, new_password: str, ip: str = "") -> t
         return False, "No credentials found."
 
     # Verify current password
-    if not check_password_hash(creds.get("password_hash", ""), current_password):
+    if not _password_matches(creds, current_password):
         log_security_event(
             "PASSWORD_CHANGE_FAILED",
             creds.get("username", "unknown"),
@@ -572,7 +615,7 @@ def verify_session_credentials(username: str, password: str, ip: str = "") -> st
         record_failed_login(ip)
         return None
 
-    if check_password_hash(creds.get("password_hash", ""), password):
+    if _password_matches(creds, password):
         record_successful_login(ip)
         return session_version(creds)
     else:
@@ -743,6 +786,23 @@ def get_client_ip(req: Any) -> str:
     return peer
 
 
+def _should_log_blocked_ip(client_ip: str) -> bool:
+    # Malformed forwarded addresses can be arbitrary strings. Bound both
+    # entry count and key length without changing the actual allowlist check.
+    key = client_ip[:128]
+    with _IP_BLOCKED_CACHE_LOCK:
+        now = time.monotonic()
+        last = _IP_BLOCKED_LAST_LOG.get(key)
+        if last is not None and now - last < _IP_BLOCKED_RATE_LIMIT_SECS:
+            return False
+        if last is not None:
+            del _IP_BLOCKED_LAST_LOG[key]
+        elif len(_IP_BLOCKED_LAST_LOG) >= _IP_BLOCKED_CACHE_LIMIT:
+            del _IP_BLOCKED_LAST_LOG[next(iter(_IP_BLOCKED_LAST_LOG))]
+        _IP_BLOCKED_LAST_LOG[key] = now
+    return True
+
+
 def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> None:
     """
     Register IP allowlist check as Flask before_request handler.
@@ -765,10 +825,7 @@ def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> Non
         client_ip = get_client_ip(request)
 
         if not is_ip_allowed(client_ip):
-            now = time.monotonic()
-            last = _IP_BLOCKED_LAST_LOG.get(client_ip, 0.0)
-            if now - last >= _IP_BLOCKED_RATE_LIMIT_SECS:
-                _IP_BLOCKED_LAST_LOG[client_ip] = now
+            if _should_log_blocked_ip(client_ip):
                 log_security_event("IP_BLOCKED", "-", client_ip, f"path={request.path}")
             return Response(
                 f"Access denied. Your IP ({client_ip}) is not in the allowlist.",

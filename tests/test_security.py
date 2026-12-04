@@ -981,16 +981,15 @@ class TestConcurrentRecordFailedLogin:
 
         creds_file = tmp_path / "creds.json"
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        with patch("src.security.log_security_event"):
-            _sec.save_credentials("admin", "Secure1!")
+        monkeypatch.setattr(_sec, "log_security_event", lambda *args: None)
+        _sec.save_credentials("admin", "Secure1!")
 
         barrier = threading.Barrier(2)
 
         def worker():
             barrier.wait()
             for _ in range(10):
-                with patch("src.security.log_security_event"):
-                    _sec.record_failed_login("3.3.3.3")
+                _sec.record_failed_login("3.3.3.3")
 
         t1 = threading.Thread(target=worker)
         t2 = threading.Thread(target=worker)
