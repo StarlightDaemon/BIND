@@ -35,7 +35,7 @@ apt-get install -y -qq python3 python3-venv python3-pip git curl
 if [ -d "$INSTALL_DIR" ]; then
     log "Updating existing installation in $INSTALL_DIR..."
     cd "$INSTALL_DIR"
-    git pull
+    git pull --ff-only
 else
     log "Cloning repository to $INSTALL_DIR..."
     git clone -b "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
@@ -55,8 +55,7 @@ fi
 log "Installing Python requirements..."
 ./venv/bin/pip install --upgrade pip -q
 ./venv/bin/pip install -r requirements.txt -q
-# Explicitly install curl_cffi to be safe
-./venv/bin/pip install curl_cffi==0.7.4 -q
+bash scripts/build-frontend.sh
 
 # 5a. Create bind system user
 if ! id -u bind &>/dev/null; then

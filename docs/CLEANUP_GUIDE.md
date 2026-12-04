@@ -11,16 +11,7 @@ Run this on your Proxmox host:
 bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/cleanup-proxmox-host.sh)
 ```
 
-This comprehensive cleanup script will:
-- Stop BIND services
-- Remove systemd service files
-- Delete `/opt/bind` directory
-- **Backup** any magnets to `/root/bind_magnets_backup_*/`
-
-**After cleanup, remove the backup** (if you don't need the magnets):
-```bash
-rm -rf /root/bind_magnets_backup_*
-```
+The script verifies the host installation and its local service definitions. After you type `RETIRE`, it stops and disables those services and moves the complete installation and unit files under a private directory named `/opt/bind-retired.XXXXXXXX`. Keep the recovery path printed by the script. Back up external mounts and any database configured outside the installation separately. Container management is a separate operation.
 
 ### Step 2: Install in LXC Container (Proper Way)
 Run this on your Proxmox host:

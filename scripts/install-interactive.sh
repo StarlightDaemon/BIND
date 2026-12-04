@@ -50,11 +50,20 @@ prompt "Enable proxy support? (y/N)"
 read -r USE_PROXY
 if [[ $USE_PROXY =~ ^[Yy]$ ]]; then
     prompt "Proxy URL (e.g., socks5://user:pass@host:1080):"
-    read -r PROXY_URL
+    read -rs PROXY_URL
+    echo
 fi
 
 prompt "Custom AudioBookBay domain? (leave blank for default)"
 read -r ABB_DOMAIN
+
+[[ $INSTALL_DIR =~ ^/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+$ ]] || error "Use an absolute installation path with simple directory names"
+if [[ ! $INTERVAL =~ ^[1-9][0-9]{0,3}$ ]] || (( INTERVAL < 15 || INTERVAL > 1440 )); then
+    error "Interval must be 15 to 1440 minutes"
+fi
+if [[ ! $RSS_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( RSS_PORT > 65535 )); then
+    error "Invalid RSS port"
+fi
 
 echo ""
 log "Configuration Summary:"
@@ -62,7 +71,7 @@ echo "  Install Dir:    $INSTALL_DIR"
 echo "  Database:       $INSTALL_DIR/data/bind.db"
 echo "  Interval:       ${INTERVAL}m"
 echo "  RSS Port:       $RSS_PORT"
-echo "  Proxy:          ${PROXY_URL:-None}"
+if [[ -n ${PROXY_URL:-} ]]; then echo "  Proxy:          configured"; fi
 echo "  ABB Domain:     ${ABB_DOMAIN:-Default (audiobookbay.lu)}"
 echo ""
 
@@ -83,7 +92,7 @@ REPO_URL="https://github.com/StarlightDaemon/BIND.git"
 if [ -d "$INSTALL_DIR" ]; then
     log "Updating existing installation in $INSTALL_DIR..."
     cd "$INSTALL_DIR"
-    git pull
+    git pull --ff-only
 else
     log "Cloning repository to $INSTALL_DIR..."
     git clone -b main "$REPO_URL" "$INSTALL_DIR"
@@ -100,7 +109,7 @@ fi
 log "Installing Python requirements..."
 ./venv/bin/pip install --upgrade pip -q
 ./venv/bin/pip install -r requirements.txt -q
-./venv/bin/pip install curl_cffi==0.7.4 -q
+bash scripts/build-frontend.sh
 
 # 4b. Create bind system user
 if ! id -u bind &>/dev/null; then
@@ -112,6 +121,21 @@ chown -R bind:bind "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
 
 # 5. Create custom service files
 log "Creating systemd services with your configuration..."
+
+# systemd reads this file as root. Keep optional proxy credentials out of the
+# unit shown by systemctl and preserve literal punctuation in supplied URLs.
+install -d -m 0700 /etc/bind-archiver
+settings=$(mktemp /etc/bind-archiver/settings.XXXXXX)
+trap 'rm -f -- "$settings"' EXIT
+write_setting() {
+    local value=$2
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    printf '%s="%s"\n' "$1" "$value" >> "$settings"
+}
+[[ -z ${PROXY_URL:-} ]] || write_setting BIND_PROXY "$PROXY_URL"
+[[ -z $ABB_DOMAIN ]] || write_setting ABB_URL "$ABB_DOMAIN"
+mv -f -- "$settings" /etc/bind-archiver/settings
 
 # Daemon service
 cat > /etc/systemd/system/bind.service << EOFS
@@ -126,8 +150,8 @@ User=bind
 Group=bind
 WorkingDirectory=$INSTALL_DIR
 Environment="PYTHONPATH=$INSTALL_DIR"
-$([ -n "$PROXY_URL" ] && echo "Environment=\"BIND_PROXY=$PROXY_URL\"")
-$([ -n "$ABB_DOMAIN" ] && echo "Environment=\"ABB_URL=$ABB_DOMAIN\"")
+EnvironmentFile=/etc/bind-archiver/settings
+Environment="BIND_DB_PATH=$INSTALL_DIR/data/bind.db"
 ExecStart=$INSTALL_DIR/venv/bin/python -m src.bind daemon --interval $INTERVAL
 Restart=always
 RestartSec=10
@@ -156,7 +180,7 @@ User=bind
 Group=bind
 WorkingDirectory=$INSTALL_DIR
 Environment="PYTHONPATH=$INSTALL_DIR"
-Environment="FLASK_ENV=production"
+EnvironmentFile=/etc/bind-archiver/settings
 Environment="BIND_DB_PATH=$INSTALL_DIR/data/bind.db"
 Environment="PORT=$RSS_PORT"
 ExecStart=$INSTALL_DIR/venv/bin/gunicorn --workers 2 --bind 0.0.0.0:$RSS_PORT --timeout 30 "src.rss_server:app"

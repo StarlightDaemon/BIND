@@ -126,18 +126,21 @@ echo -e "${BL}━━━━━━━━━━━━━━━━━━━━━━
 
 # Check/download template
 msg_info "Checking for Ubuntu template"
-TEMPLATE=$(pveam list local 2>/dev/null | grep -E "ubuntu-22.04.*standard" | awk '{print $1}' | head -1)
+TEMPLATE=$(pveam list local 2>/dev/null | grep -E "ubuntu-24.04.*standard" | awk '{print $1}' | head -1)
 
 if [ -z "$TEMPLATE" ]; then
     msg_ok "Template not found - downloading"
     msg_info "Updating template list"
     pveam update >/dev/null 2>&1
     msg_ok "Template list updated"
-    msg_info "Downloading Ubuntu 22.04 (~150MB)"
-    pveam download local ubuntu-22.04-standard_22.04-1_amd64.tar.zst
+    msg_info "Downloading Ubuntu 24.04 (~150MB)"
+    template_name=$(pveam available --section system | awk '$2 ~ /^ubuntu-24[.]04-standard_.*_amd64[.]tar[.]/ {print $2; exit}')
+    [ -n "$template_name" ] || msg_error "Ubuntu 24.04 template unavailable"
+    pveam download local "$template_name"
     msg_ok "Template downloaded"
-    TEMPLATE=$(pveam list local 2>/dev/null | grep -E "ubuntu-22.04.*standard" | awk '{print $1}' | head -1)
+    TEMPLATE=$(pveam list local 2>/dev/null | grep -E "ubuntu-24.04.*standard" | awk '{print $1}' | head -1)
 fi
+[ -n "$TEMPLATE" ] || msg_error "Cannot locate downloaded template"
 msg_ok "Template ready"
 
 # Network config
@@ -182,7 +185,7 @@ pct exec "$CTID" -- bash -c "export DEBIAN_FRONTEND=noninteractive && apt-get in
 msg_ok "System dependencies installed"
 
 msg_info "Installing Node.js"
-pct exec "$CTID" -- bash -c "curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 && apt-get install -y -qq nodejs" >/dev/null 2>&1
+pct exec "$CTID" -- bash -o pipefail -c "curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null 2>&1 && apt-get install -y -qq nodejs" >/dev/null 2>&1
 msg_ok "Node.js installed"
 
 msg_info "Cloning BIND repository"
@@ -198,10 +201,10 @@ pct exec "$CTID" -- bash -c "cd /opt/bind/frontend && npm ci --silent && npm run
 msg_ok "Frontend built"
 
 msg_info "Configuring services"
-pct exec "$CTID" -- bash -c "
+pct exec "$CTID" -- bash -ec "
     cp /opt/bind/deployment/bind.service /etc/systemd/system/
     cp /opt/bind/deployment/bind-rss.service /etc/systemd/system/
-    useradd --system --no-create-home --shell /usr/sbin/nologin bind || true
+    id -u bind >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin bind
     mkdir -p /opt/bind/data /opt/bind/logs
     chown -R bind:bind /opt/bind/data /opt/bind/logs
     systemctl daemon-reload
@@ -210,26 +213,15 @@ pct exec "$CTID" -- bash -c "
 " >/dev/null 2>&1
 msg_ok "Services configured and started"
 
-# Setup MOTD
+CONTAINER_IP=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
+
 msg_info "Configuring login banner"
-pct exec "$CTID" -- bash -c "
-cat > /etc/motd << 'MOTD_END'
-BIND LXC Container
-
-📡 Provided by: BIND Developer | GitHub: https://github.com/StarlightDaemon/BIND
-
-💻 OS: Debian GNU/Linux - Version: 12
-🏠 Hostname: $(hostname)
-💡 IP Address: $(hostname -I | awk '{print \$1}')
-
-🌐 Web UI:     http://$(hostname -I | awk '{print \$1}'):5050/
-📡 RSS Feed:   http://$(hostname -I | awk '{print \$1}'):5050/feed.xml
-🗄️  Database:   /opt/bind/data/bind.db
-
-📊 Status:     journalctl -u bind -f
-🔧 Manage:     systemctl status bind bind-rss
+pct exec "$CTID" -- tee /etc/motd >/dev/null <<MOTD_END
+BIND LXC Container ($HOSTNAME)
+Web UI: http://$CONTAINER_IP:5050/
+RSS: http://$CONTAINER_IP:5050/feed.xml
+Services: systemctl status bind bind-rss
 MOTD_END
-" >/dev/null 2>&1
 msg_ok "Login banner configured"
 
 # Set Proxmox Notes
@@ -237,7 +229,6 @@ msg_info "Setting Proxmox container notes"
 pct set "$CTID" --description "# BIND - Book Indexing Network Daemon
 
 **Status**: Running
-**Version**: v1.1.0
 
 ## Quick Links
 - 🌐 [Web UI](http://$CONTAINER_IP:5050/)
@@ -260,10 +251,6 @@ systemctl status bind bind-rss
 \`\`\`
 " >/dev/null 2>&1
 msg_ok "Proxmox notes updated"
-
-# Get IP
-sleep 2
-CONTAINER_IP=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
 
 # Success
 echo ""

@@ -22,8 +22,7 @@ pveam update  # Update template list
 ```
 
 ### Installation fails inside container
-- Installer will offer to remove broken container
-- Choose 'y' to clean up and retry
+Inspect the container by its ID using `pct status <container-id>`. The installer leaves partially provisioned containers available for diagnosis.
 
 ---
 
@@ -42,8 +41,8 @@ curl http://localhost:5050/feed.xml
 pct enter <container-id>
 journalctl -u bind.service -n 50
 # Or inspect the log file directly:
-tail -f /opt/bind/bind.log
-ls -lh /opt/bind/magnets/
+tail -f /opt/bind/logs/bind.log
+ls -lh /opt/bind/data/bind.db
 ```
 
 ### Services won't start
@@ -54,12 +53,7 @@ journalctl -xe
 ```
 
 ### Update failed / rollback needed
-```bash
-cd /opt/bind
-git tag  # Find backup tags
-git checkout backup-YYYYMMDD-HHMMSS
-systemctl restart bind.service bind-rss.service
-```
+Inspect the updater output and the two service logs. The updater attempts to restore the previous source revision and rebuild its dependencies and UI. For database or system recovery, use the backup taken before the update.
 
 ### Port 5050 already in use
 ```bash
