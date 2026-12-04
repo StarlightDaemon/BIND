@@ -4,9 +4,9 @@ BIND (Book Indexing Network Daemon) is a self-hosted audiobook metadata archiver
 
 ## Run and test
 
-Python 3.10+ (CI tests 3.10, 3.11 and 3.12).
+Python 3.11.5 or later on Linux or macOS. CI tests the minimum version and Python 3.12 through 3.15.
 
-- Install: `pip install -r requirements-dev.txt` (or `uv sync --extra dev`; `uv.lock` is tracked)
+- Install: `pip install -r requirements.txt -r requirements-dev.txt` (or `uv sync --locked --extra dev`; `uv.lock` is tracked)
 - Test: `python -m pytest` (the coverage gate `--cov-fail-under=75` is set in `pyproject.toml`)
 - Lint and format: `ruff check src/ tests/` and `ruff format --check src/ tests/`
 - Type check: `mypy src/`
@@ -42,7 +42,7 @@ This file and `.raiden/state/` are authoritative for this repo. Read in this ord
 2. The `## Active` section at the top of `.raiden/state/OPEN_LOOPS.md`: open, deferred and held items (statuses: `open`, `deferred`, `held: <who>`, `no-action`, `accepted`, `closed`).
 3. Only when needed: `DECISIONS.md` (IDs `D-0xx`), `WORK_LOG.md` and `docs/audits/` (history and evidence). Recent audit output (`.audits/`, `audit-reports/`, `.raiden/state/AUDIT_LOG.md`, `.raiden/state/last-audit.md`) is gitignored, so it exists only in the main checkout, not in fresh clones or worktrees.
 
-Current picture: two open items and one deferred item. **F-J3** (open) is a local developer-tool risk: the untracked governance validator depends on zod 3, which has one high npm advisory that only a major bump to zod 4 fixes (F-J2, the diverged lockfiles with a critical advisory, was closed 2026-11-24). It doesn't ship and doesn't run in CI. **F-J4** (open) is similar: `uv.lock` still pins soupsieve 2.10 for Python below 3.11.5, with three advisories that only a newer Python can fix; it's not in the Docker image or CI. **F6** (deferred) is a product gap: the frontend has no tests, waiting on a scoping conversation with the owner. Three audit findings (F-A6, F-A9, F-A10) are `no-action` information only. Everything else is `closed`.
+Current findings, their owners and restart conditions are listed under Active in `.raiden/state/OPEN_LOOPS.md`.
 
 Update `CURRENT_STATE.md` and `OPEN_LOOPS.md` when you finish or pause work. Keep one home per fact and link evidence; don't paste it in. Never renumber or reuse a loop or decision ID. Medium+ audit findings become loops.
 
