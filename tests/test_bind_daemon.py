@@ -282,8 +282,8 @@ class TestRunJobWithTimeout:
         """Run daemon until time.sleep breaks the loop; return captured run_job_with_timeout."""
         captured = {}
         mock_sched = MagicMock()
-        mock_sched.every.return_value.minutes.do.side_effect = (
-            lambda fn: captured.update({"fn": fn}) or MagicMock()
+        mock_sched.every.return_value.minutes.do.side_effect = lambda fn: (
+            captured.update({"fn": fn}) or MagicMock()
         )
 
         with (

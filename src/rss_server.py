@@ -30,6 +30,7 @@ from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper
 from src.core.storage import MagnetStore
 from src.core.tracker_manager import TrackerManager
+from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
     change_password,
     get_client_ip,
@@ -323,10 +324,12 @@ def check_daemon_status() -> tuple[str, str, float]:
                 beat_at = beat_at.replace(tzinfo=timezone.utc)
             ts = beat_at.timestamp()
             age_s = (datetime.now(timezone.utc) - beat_at).total_seconds()
-            if hb["state"] == "disabled":
-                return "online", "Scraping disabled", ts
-            if age_s <= 90:
+            if 0 <= age_s <= HEARTBEAT_MAX_AGE_S:
+                if hb["state"] == "disabled":
+                    return "online", "Scraping disabled", ts
                 return "online", f"Active ({hb['state']}, beat {int(age_s)}s ago)", ts
+            if age_s < 0:
+                return "offline", "Heartbeat timestamp is in the future", ts
             return "offline", f"No heartbeat for {int(age_s)}s", ts
 
         # Fallback: no heartbeat row (old daemon, or before its first beat).

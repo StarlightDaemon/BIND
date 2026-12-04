@@ -3,6 +3,7 @@
 import os
 import pathlib
 
+import pytest
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
 from src.security import session_version
 
@@ -986,48 +987,46 @@ class TestCookieSecureConfig:
 class TestCheckDaemonStatusHeartbeat:
     """ARCH-1: heartbeat row is the primary daemon-liveness signal."""
 
-    def _store_with_beat(self, tmp_path, state, age_s):
+    def _set_beat(self, store, state, age_s):
         from datetime import datetime, timedelta, timezone
 
-        from src.core.storage import MagnetStore
-
-        store = MagnetStore(str(tmp_path / "hb_rss.db"))
         store.beat(state, 60)
         beat_at = (datetime.now(timezone.utc) - timedelta(seconds=age_s)).isoformat()
         store._conn.execute("UPDATE daemon_heartbeat SET beat_at = ? WHERE id = 1", (beat_at,))
-        return store
 
-    def test_fresh_heartbeat_online(self, monkeypatch, tmp_path):
+    def test_fresh_heartbeat_online(self, monkeypatch, fresh_store):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "idle", 5))
+        self._set_beat(fresh_store, "idle", 5)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "online"
         assert "idle" in msg
 
-    def test_stale_heartbeat_offline(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize("state, age", [("idle", 200), ("disabled", 200), ("disabled", -60)])
+    def test_stale_heartbeat_offline(self, monkeypatch, fresh_store, state, age):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "idle", 200))
+        self._set_beat(fresh_store, state, age)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "offline"
-        assert "No heartbeat" in msg
+        assert "heartbeat" in msg.lower()
 
-    def test_disabled_heartbeat_online_with_message(self, monkeypatch, tmp_path):
+    def test_disabled_heartbeat_online_with_message(self, monkeypatch, fresh_store):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr("src.rss_server.store", self._store_with_beat(tmp_path, "disabled", 5))
+        self._set_beat(fresh_store, "disabled", 5)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         status, msg, _ = check_daemon_status()
         assert status == "online"
         assert "disabled" in msg.lower()
 
-    def test_no_heartbeat_falls_back_to_mtime(self, monkeypatch, tmp_path):
-        from src.core.storage import MagnetStore
+    def test_no_heartbeat_falls_back_to_mtime(self, monkeypatch, tmp_path, fresh_store):
         from src.rss_server import check_daemon_status
 
         # Fresh store, no beat -> last_heartbeat None -> mtime fallback engages.
-        store = MagnetStore(str(tmp_path / "nohb.db"))
-        monkeypatch.setattr("src.rss_server.store", store)
+        monkeypatch.setattr("src.rss_server.store", fresh_store)
         monkeypatch.setattr("src.rss_server.get_logs_dir", lambda: str(tmp_path))
         monkeypatch.setattr(
             "src.rss_server.config_manager.read_config", lambda: {"SCRAPE_INTERVAL": "60"}
