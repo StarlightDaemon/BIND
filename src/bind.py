@@ -181,8 +181,8 @@ def sync_scraping_schedule(ctx: DaemonContext) -> bool:
 
 def loop_tick(ctx: DaemonContext) -> None:
     """One iteration of the daemon main loop, extracted for testability (TEST-3)."""
-    schedule.run_pending()
     run_now = sync_scraping_schedule(ctx)
+    schedule.run_pending()
     # Heartbeat every tick (Wave 5-A); a transition above changes the state
     # reported by _current_state(), which forces an immediate beat — so the UI
     # reflects an enable/disable before any (blocking) job below runs.
@@ -192,8 +192,9 @@ def loop_tick(ctx: DaemonContext) -> None:
     if os.path.exists(ctx.trigger_file):
         try:
             os.remove(ctx.trigger_file)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("Could not consume manual trigger: %s", exc)
+            return
         logger.info("Manual trigger detected — running job immediately")
         ctx.run_job()
 
@@ -286,7 +287,18 @@ def daemon(interval: int | None, db_path: str) -> None:
         )
         _last_future["future"] = future
         try:
-            new_count = future.result(timeout=job_timeout)
+            deadline = t0 + job_timeout
+            while True:
+                _maybe_beat()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise concurrent.futures.TimeoutError
+                try:
+                    new_count = future.result(timeout=min(remaining, HEARTBEAT_INTERVAL_S))
+                    break
+                except concurrent.futures.TimeoutError:
+                    if future.done() or time.monotonic() >= deadline:
+                        raise
             items_new = new_count or 0
             run_result = "success" if items_new > 0 else "empty"
         except concurrent.futures.TimeoutError:
@@ -301,14 +313,6 @@ def daemon(interval: int | None, db_path: str) -> None:
             logger.error(f"Job raised unexpected exception: {e}")
         finally:
             store.record_scrape_run(run_result, items_new, time.monotonic() - t0)
-
-    probe_result = scraper.probe_target()
-    if probe_result in ("unreachable", "wrong_content"):
-        logger.warning(
-            "Target domain probe returned '%s'. Check ABB_URL config. Current: %s",
-            probe_result,
-            scraper.base_url,
-        )
 
     HEARTBEAT_INTERVAL_S = 30
     _last_beat: dict[str, Any] = {"at": 0.0, "state": None}
@@ -348,6 +352,13 @@ def daemon(interval: int | None, db_path: str) -> None:
     run_now = sync_scraping_schedule(ctx)
     _maybe_beat(force=True)  # flip UI status promptly, before the first (blocking) job
     if run_now:
+        probe_result = scraper.probe_target()
+        if probe_result in ("unreachable", "wrong_content"):
+            logger.warning(
+                "Target domain probe returned '%s'. Check ABB_URL config. Current: %s",
+                probe_result,
+                scraper.base_url,
+            )
         run_job_with_timeout()
     else:
         logger.info(

@@ -112,8 +112,15 @@ class MagnetStore:
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
         self._conn = _probe(db_path)
-        self._init_schema()
-        _upgrade_schema(self._conn)
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._init_schema()
+            _upgrade_schema(self._conn)
+            self._conn.commit()
+        except BaseException:
+            # Closing the connection rolls back every DDL and data change.
+            self._conn.close()
+            raise
         logger.info(f"MagnetStore ready at {db_path}")
 
     def _init_schema(self) -> None:
@@ -206,12 +213,10 @@ class MagnetStore:
             (today,),
         ).fetchone()[0]
         last_7 = self._conn.execute(
-            "SELECT COUNT(*) FROM magnets"
-            " WHERE date(collected_date) >= date(datetime('now', 'localtime'), '-6 days')"
+            "SELECT COUNT(*) FROM magnets WHERE date(collected_date) >= date('now', '-6 days')"
         ).fetchone()[0]
         last_30 = self._conn.execute(
-            "SELECT COUNT(*) FROM magnets"
-            " WHERE date(collected_date) >= date(datetime('now', 'localtime'), '-29 days')"
+            "SELECT COUNT(*) FROM magnets WHERE date(collected_date) >= date('now', '-29 days')"
         ).fetchone()[0]
         last_row = self._conn.execute(
             "SELECT collected_date FROM magnets ORDER BY collected_date DESC, id DESC LIMIT 1"
