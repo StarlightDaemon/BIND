@@ -1,15 +1,51 @@
 #!/bin/bash
 # Update the standard systemd installation in /opt/bind.
 set -eu
-cd /opt/bind
-if [[ $(git rev-parse --show-toplevel) != "$PWD" || $(git branch --show-current) != main || ! -f src/bind.py ]]; then
-    echo "Expected a BIND checkout on the main branch in /opt/bind." >&2
+umask 022
+[[ $EUID == 0 ]] || { echo "Run as root to update the systemd installation." >&2; exit 1; }
+INSTALL_DIR=/opt/bind
+REPO_URL="https://github.com/StarlightDaemon/BIND.git"
+if ! command -v npm >/dev/null || ! node -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(((major === 22 && minor >= 12) || major === 24 || major === 26) ? 0 : 1);
+' 2>/dev/null; then
+    echo "Install Node.js 22.12+ (22.x), 24.x or 26.x and npm to build the BIND web UI." >&2
     exit 1
 fi
-if ! git diff --quiet HEAD --; then
-    echo "The checkout has local changes. Preserve them before updating." >&2
-    exit 1
+
+# Standalone installer preflight. Do not invoke Git or source helpers from
+# the existing checkout until the application and its metadata are trusted.
+ancestor=$INSTALL_DIR
+while [[ $ancestor != / ]]; do
+    if [[ -L "$ancestor" ]] || { [[ -e "$ancestor" ]] && [[ $(stat -c '%u' "$ancestor") != 0 || $(find "$ancestor" -maxdepth 0 -perm /022 -print) ]]; }; then
+        echo "Install under root-owned directories writable only by root." >&2
+        exit 1
+    fi
+    ancestor=$(dirname -- "$ancestor")
+done
+if [[ -e "$INSTALL_DIR" ]]; then
+    if [[ ! -d "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/data" || -L "$INSTALL_DIR/logs" ]]; then
+        echo "Expected a standalone BIND checkout with local data and log directories." >&2
+        exit 1
+    fi
+    # The service owns only data and logs. Also inspect ignored executables
+    # (including the virtualenv), Git hooks, and package build directories.
+    unsafe=$(find "$INSTALL_DIR" \
+        \( -path "$INSTALL_DIR/data" -o -path "$INSTALL_DIR/logs" \) -prune -o \
+        \( ! -uid 0 -o \( ! -type l -perm /022 \) \) -print -quit)
+    if [[ -n "$unsafe" ]]; then
+        echo "Found a checkout path outside data/logs that is writable by others or not root-owned." >&2
+        exit 1
+    fi
+    if [[ $(git -C "$INSTALL_DIR" rev-parse --show-toplevel) != "$INSTALL_DIR" ||
+          $(git -C "$INSTALL_DIR" remote get-url origin) != "$REPO_URL" ||
+          $(git -C "$INSTALL_DIR" branch --show-current) != main ]] ||
+          ! git -C "$INSTALL_DIR" diff --quiet HEAD --; then
+        echo "Expected a clean BIND main branch tracking the official HTTPS origin." >&2
+        exit 1
+    fi
 fi
+cd "$INSTALL_DIR"
 
 git fetch origin main
 target=$(git rev-parse FETCH_HEAD)

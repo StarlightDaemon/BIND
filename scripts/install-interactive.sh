@@ -3,6 +3,7 @@
 # Usage: bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-interactive.sh)
 
 set -e
+umask 022
 
 # Colors
 GREEN='\033[0;32m'
@@ -82,17 +83,60 @@ if [[ $PROCEED =~ ^[Nn]$ ]]; then
     exit 0
 fi
 
+REPO_URL="https://github.com/StarlightDaemon/BIND.git"
+if ! command -v npm >/dev/null || ! node -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(((major === 22 && minor >= 12) || major === 24 || major === 26) ? 0 : 1);
+' 2>/dev/null; then
+    echo "Install Node.js 22.12+ (22.x), 24.x or 26.x and npm to build the BIND web UI." >&2
+    exit 1
+fi
+
+# Standalone installer preflight. Do not invoke Git or source helpers from
+# the existing checkout until the application and its metadata are trusted.
+ancestor=$INSTALL_DIR
+while [[ $ancestor != / ]]; do
+    if [[ -L "$ancestor" ]] || { [[ -e "$ancestor" ]] && [[ $(stat -c '%u' "$ancestor") != 0 || $(find "$ancestor" -maxdepth 0 -perm /022 -print) ]]; }; then
+        echo "Install under root-owned directories writable only by root." >&2
+        exit 1
+    fi
+    ancestor=$(dirname -- "$ancestor")
+done
+if [[ -e "$INSTALL_DIR" ]]; then
+    if [[ ! -d "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/.git" || -L "$INSTALL_DIR/data" || -L "$INSTALL_DIR/logs" ]]; then
+        echo "Expected a standalone BIND checkout with local data and log directories." >&2
+        exit 1
+    fi
+    # The service owns only data and logs. Also inspect ignored executables
+    # (including the virtualenv), Git hooks, and package build directories.
+    unsafe=$(find "$INSTALL_DIR" \
+        \( -path "$INSTALL_DIR/data" -o -path "$INSTALL_DIR/logs" \) -prune -o \
+        \( ! -uid 0 -o \( ! -type l -perm /022 \) \) -print -quit)
+    if [[ -n "$unsafe" ]]; then
+        echo "Found a checkout path outside data/logs that is writable by others or not root-owned." >&2
+        exit 1
+    fi
+    if [[ $(git -C "$INSTALL_DIR" rev-parse --show-toplevel) != "$INSTALL_DIR" ||
+          $(git -C "$INSTALL_DIR" remote get-url origin) != "$REPO_URL" ||
+          $(git -C "$INSTALL_DIR" branch --show-current) != main ]] ||
+          ! git -C "$INSTALL_DIR" diff --quiet HEAD --; then
+        echo "Expected a clean BIND main branch tracking the official HTTPS origin." >&2
+        exit 1
+    fi
+fi
+
 # 1. Install System Dependencies
 log "Installing system dependencies..."
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip git curl
 
 # 2. Clone/Update Repository
-REPO_URL="https://github.com/StarlightDaemon/BIND.git"
 if [ -d "$INSTALL_DIR" ]; then
     log "Updating existing installation in $INSTALL_DIR..."
     cd "$INSTALL_DIR"
-    git pull --ff-only
+    git fetch origin main
+    git merge-base --is-ancestor HEAD FETCH_HEAD || error "Local main has commits outside upstream main"
+    git merge --ff-only FETCH_HEAD
 else
     log "Cloning repository to $INSTALL_DIR..."
     git clone -b main "$REPO_URL" "$INSTALL_DIR"
