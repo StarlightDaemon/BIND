@@ -12,6 +12,7 @@ without updating this file causes a loud failure.
 """
 
 import pytest
+from src.security import session_version
 
 # ---------------------------------------------------------------------------
 # Route catalogue
@@ -90,10 +91,14 @@ def test_returns_401_when_unauthenticated(method, path, needs_json_body, client,
 
 
 @pytest.mark.parametrize("method,path,needs_json_body", PROTECTED_ROUTES)
-def test_auth_guard_passes_when_authenticated(method, path, needs_json_body, client, set_live_flag):
+def test_auth_guard_passes_when_authenticated(
+    method, path, needs_json_body, client, set_live_flag, monkeypatch
+):
     """Each protected route must not return 401 when auth is enabled + session authenticated."""
     set_live_flag("BIND_AUTH_ENABLED", "true")
+    monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
     with client.session_transaction() as sess:
+        sess["credential_version"] = session_version({"password_hash": "test"})
         sess["csrf_token"] = "test-csrf-token"
         sess["authenticated"] = True
     resp = _make_request(client, method, path, needs_json_body)
