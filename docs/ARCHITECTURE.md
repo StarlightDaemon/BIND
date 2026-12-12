@@ -211,9 +211,9 @@ Reads the last 30 rows from `scrape_runs` and computes:
 │  Proxmox Host                        │
 │  ┌────────────────────────────────┐  │
 │  │ LXC Container (bind)           │  │
-│  │ Debian 12, 4 GB disk           │  │
+│  │ Ubuntu 24.04, 4 GB disk        │  │
 │  │                                │  │
-│  │  Python 3.11 + venv (~150 MB)  │  │
+│  │  Python 3.11.5+ venv (~150 MB) │  │
 │  │  ├─ bind.service               │  │
 │  │  └─ bind-rss.service           │  │
 │  └──────────────┬─────────────────┘  │

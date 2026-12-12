@@ -18,7 +18,7 @@ Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_au
 
 ## Layout
 
-- `src/`: the daemon (`bind.py`), RSS and web server (`rss_server.py`), config, security, health check; `src/core/` holds scraping, storage, retry and egress
+- `src/`: the daemon (`bind.py`), RSS and web server (`rss_server.py`), config (`config_manager.py`), security, health check; `src/core/` holds scraping, storage, retry and egress
 - `tests/`: the pytest suite
 - `frontend/`: the TypeScript/Vite frontend (no tests yet; see F6)
 - `docker/`, `Dockerfile`, `docker-compose.yml`, `deployment/`, `unraid/`: container and deployment files. Root `Dockerfile` is the two-service compose image; `docker/Dockerfile.single` is the single-container production image (D-004)

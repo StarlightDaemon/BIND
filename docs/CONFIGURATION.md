@@ -135,9 +135,11 @@ A malformed XFF entry encountered during the walk is returned verbatim and fails
 the allowlist (fail-closed), so the request is denied and the audit log records
 exactly what the upstream sent.
 
-`BIND_TRUSTED_PROXIES` is an admin-managed environment variable: set it in
-`config.env` or the systemd unit. It is read from the environment at request time
-and is intentionally **not** editable from the Settings UI.
+`BIND_TRUSTED_PROXIES` is an admin-managed environment variable. It is read only
+from the process environment at request time, never from `config.env` in the data
+folder: set it in the systemd units (`systemctl edit bind-rss`) on a native
+install, or as a container environment variable in Docker. The same applies to
+`BIND_ALLOWED_IPS`. It is intentionally **not** editable from the Settings UI.
 
 ### Secure Session Cookie (`BIND_COOKIE_SECURE`)
 
@@ -154,8 +156,8 @@ session cookie must be sent over plain HTTP.
 **Set `true`** if you front BIND with TLS — e.g. a Cloudflare Tunnel, an HTTPS
 reverse proxy, or any setup where the browser reaches BIND over `https://`.
 Without it, the session cookie can leak over an accidental plain-HTTP hop. Like
-`BIND_TRUSTED_PROXIES`, this key is admin-managed (set it in `config.env` or the
-unit) and is intentionally **not** editable from the Settings UI; a UI save
+`BIND_TRUSTED_PROXIES`, this key is admin-managed (set it in `config.env` in the
+data folder, or in the environment) and is intentionally **not** editable from the Settings UI; a UI save
 preserves whatever value is already on disk.
 
 ## See Current Configuration

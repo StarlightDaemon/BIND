@@ -204,11 +204,11 @@ cd BIND
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-python -m src.bind daemon --interval 60
+python -m src.bind daemon   # interval comes from SCRAPE_INTERVAL
 ```
 
 ### Can I add features?
-Yes! See `FUTURE_ENHANCEMENTS.md` for planned features.
+Yes! See `docs/ROADMAP.md` for planned features.
 
 ---
 

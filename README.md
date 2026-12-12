@@ -126,11 +126,11 @@ python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 bash scripts/build-frontend.sh  # requires Node.js 24 and npm
 
-# Run daemon (collects magnets every 60 minutes)
-python -m src.bind daemon --interval 60
+# Run daemon (interval comes from SCRAPE_INTERVAL; default 60 minutes)
+python -m src.bind daemon
 
-# Run RSS server (separate terminal)
-python -m src.rss_server
+# Run web UI and RSS server (separate terminal)
+gunicorn --workers 2 --bind 0.0.0.0:5050 --timeout 30 src.rss_server:app
 ```
 
 </details>
@@ -252,7 +252,7 @@ BIND/
 <details>
 <summary><b>Configuration (Environment Variables)</b></summary>
 
-BIND is configured via environment variables in systemd service files. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for complete guide.
+Most settings are saved by the Settings page to `config.env` in the data folder (`/opt/bind/data/config.env` native, `/app/data/config.env` in Docker); environment variables override them. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for complete guide.
 
 **Common settings:**
 - `ABB_URL` - Target domain (default: `http://audiobookbay.lu`)
@@ -264,13 +264,16 @@ BIND is configured via environment variables in systemd service files. See [`doc
 
 **Configuration Sources (Precedence Order):**
 1. **CLI Flags** (e.g. `--interval 120` manually) - Highest priority
-2. **Environment Variables** (from `config.env` or systemd)
-3. **Defaults** (Hardcoded fallback)
+2. **Environment Variables** (systemd unit, Docker `environment:`)
+3. **`config.env`** in the data folder (written by the Settings page)
+4. **Defaults** (Hardcoded fallback)
 
 **To change configuration:**
 - **Web UI**: Go to `http://YOUR-IP:5050/settings` (Recommended)
-- **File**: Edit `/opt/bind/config.env` and run `systemctl restart bind`
-- **Systemd**: Override via `systemctl edit bind` (Advanced)
+- **Systemd**: Override via `systemctl edit bind` and `systemctl edit bind-rss` (Advanced)
+- Don't create `/opt/bind/config.env` on a native install: the Settings page would switch to that file, which the services can't write.
+
+`BIND_ALLOWED_IPS`, `BIND_TRUSTED_PROXIES`, `BIND_PROXY_COOLDOWN` and `FLASK_SECRET_KEY` are read only from the process environment, never from `config.env`: set them in the systemd units or as Docker environment variables.
 
 **Environment Variables (Reference)**
 
@@ -280,9 +283,10 @@ BIND is configured via environment variables in systemd service files. See [`doc
 | `ABB_URL` | `http://audiobookbay.lu` | Target domain (change if site moves) |
 | `BASE_URL` | Auto-detected | Override RSS feed base URL |
 | `BIND_DB_PATH` | `data/bind.db` | Path to SQLite database (Packaged: `/opt/bind/data/bind.db`) |
-| `PORT` | `5050` | Web UI and RSS feed port (change if conflicting) |
 | `CIRCUIT_BREAKER_THRESHOLD` | `3` | Failures before scraper pauses |
 | `CIRCUIT_BREAKER_COOLDOWN` | `300` | Seconds to wait after pausing |
+
+The port (5050) is not a setting: change Gunicorn's `--bind` in `bind-rss.service` (native) or the host-side port mapping (Docker). See `docs/CONFIGURATION.md`.
 
 > **Security**: `credentials.json` and logs are ignored by git. Do not commit secrets.
 
@@ -322,16 +326,16 @@ Ensure compliance with copyright laws in your jurisdiction. BIND archives metada
 # Setup
 git clone https://github.com/StarlightDaemon/BIND.git && cd BIND
 python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-pip install pytest pytest-cov pytest-mock ruff
+pip install -r requirements.txt -r requirements-dev.txt   # or: uv sync --locked --extra dev
 
-# Run Tests
-pytest -v                    # All tests
-pytest --cov=src             # With coverage
+# Run Tests (coverage gate is set in pyproject.toml)
+python -m pytest
 
-# Linting
-ruff check src/ tests/       # Check issues
-ruff format src/ tests/      # Auto-format
+# Checks CI runs
+ruff check src/ tests/
+ruff format --check src/ tests/
+mypy src/
+pip-audit -r requirements.txt
 ```
 
 ---
