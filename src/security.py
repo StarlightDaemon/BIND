@@ -656,12 +656,14 @@ DEFAULT_ALLOWED_NETWORKS = [
 
 def get_allowed_networks() -> list[str]:
     """
-    Get list of allowed IP networks from environment or defaults.
+    Get list of allowed IP networks.
 
-    Environment variable BIND_ALLOWED_IPS accepts comma-separated CIDR notation.
-    Example: "192.168.1.0/24,10.0.0.0/8"
+    BIND_ALLOWED_IPS accepts comma-separated CIDR notation, for example
+    "192.168.1.0/24,10.0.0.0/8". It is read from the process environment first,
+    then from config.env in the data folder, else the private-network defaults
+    apply (see LiveConfig.get_admin).
     """
-    env_networks = os.getenv("BIND_ALLOWED_IPS", "")
+    env_networks = live_config.get_admin("BIND_ALLOWED_IPS")
 
     if env_networks:
         return [n.strip() for n in env_networks.split(",") if n.strip()]
@@ -707,9 +709,10 @@ _TRUSTED_PROXY_NETS: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
 
 def get_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     """
-    Parse the trusted-proxy CIDR set from the environment.
+    Parse the trusted-proxy CIDR set.
 
-    Read from BIND_TRUSTED_PROXIES (comma-separated CIDRs) at request time,
+    Read from BIND_TRUSTED_PROXIES (comma-separated CIDRs) at request time:
+    process environment first, then config.env (see LiveConfig.get_admin),
     mirroring how BIND_ALLOWED_IPS is read. Default
     "127.0.0.1/32,::1/128" exactly preserves the historical loopback-only
     trust behaviour when the variable is unset. Unparseable entries are
@@ -718,7 +721,7 @@ def get_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6N
     """
     global _TRUSTED_PROXY_CACHE_KEY, _TRUSTED_PROXY_NETS
 
-    raw = os.getenv("BIND_TRUSTED_PROXIES", "") or DEFAULT_TRUSTED_PROXIES
+    raw = live_config.get_admin("BIND_TRUSTED_PROXIES") or DEFAULT_TRUSTED_PROXIES
     if raw == _TRUSTED_PROXY_CACHE_KEY:
         return _TRUSTED_PROXY_NETS
 

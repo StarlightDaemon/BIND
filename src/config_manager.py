@@ -73,6 +73,11 @@ class ConfigManager:
             base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self.config_path = os.path.join(base_dir, "config.env")
 
+    # Admin-managed keys: honoured from config.env but deliberately absent from
+    # DEFAULTS, so the Settings UI neither shows nor rewrites them (a UI save
+    # preserves their on-disk values). See LiveConfig.get_admin().
+    ADMIN_KEYS = ("BIND_ALLOWED_IPS", "BIND_TRUSTED_PROXIES")
+
     def read_config(self) -> dict[str, str]:
         """
         Read configuration from config.env file.
@@ -80,8 +85,14 @@ class ConfigManager:
         Returns:
             Dict of configuration values with defaults for missing keys.
         """
-        config = self.DEFAULTS.copy()
+        return self._read_file(self.DEFAULTS.copy(), self.DEFAULTS)
 
+    def read_admin_config(self) -> dict[str, str]:
+        """Return the admin-managed keys (ADMIN_KEYS) present in config.env."""
+        return self._read_file({}, self.ADMIN_KEYS)
+
+    def _read_file(self, config: dict[str, str], keys: Any) -> dict[str, str]:
+        """Parse KEY=VALUE lines of config.env into ``config`` for ``keys``."""
         if not os.path.exists(self.config_path):
             return config
 
@@ -99,7 +110,7 @@ class ConfigManager:
                             key, value = line.split("=", 1)
                             key = key.strip()
                             value = value.strip()
-                            if key in self.DEFAULTS:
+                            if key in keys:
                                 config[key] = value
                 finally:
                     fcntl.flock(f.fileno(), fcntl.LOCK_UN)
@@ -345,6 +356,7 @@ class LiveConfig:
         self._lock = threading.Lock()
         self._cache_sig: Any = _UNREAD
         self._cache: dict[str, str] = dict(ConfigManager.DEFAULTS)
+        self._admin_cache: dict[str, str] = {}
 
     @property
     def config_path(self) -> str:
@@ -373,6 +385,28 @@ class LiveConfig:
             logger.warning("Invalid integer for %s — using default %s", key, default)
             return int(default)
 
+    def get_admin(self, key: str) -> str:
+        """Effective value of an admin-managed key (``ConfigManager.ADMIN_KEYS``).
+
+        Precedence, highest first:
+
+        1. **Process environment**, read at call time (a non-empty value set by
+           Docker ``environment:``, a systemd ``Environment=``/``EnvironmentFile=``
+           line or the shell). This keeps every existing deployment unchanged.
+        2. **config.env** in the data folder (a non-empty value), re-read when
+           the file changes. Nothing seeds config.env into ``os.environ``, so the
+           environment only ever holds operator-set values.
+        3. ``""`` — the caller applies its built-in default.
+
+        The Settings UI cannot change these keys: they are not in DEFAULTS, and
+        a UI save preserves their on-disk values.
+        """
+        env_value = os.environ.get(key, "")
+        if env_value.strip():
+            return env_value
+        self._file_config()
+        return self._admin_cache.get(key, "").strip()
+
     def _file_config(self) -> dict[str, str]:
         """Parsed config.env merged over DEFAULTS, re-read on file change."""
         try:
@@ -383,5 +417,6 @@ class LiveConfig:
         with self._lock:
             if sig != self._cache_sig:
                 self._cache = self._manager.read_config()
+                self._admin_cache = self._manager.read_admin_config()
                 self._cache_sig = sig
             return self._cache

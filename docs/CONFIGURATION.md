@@ -135,11 +135,20 @@ A malformed XFF entry encountered during the walk is returned verbatim and fails
 the allowlist (fail-closed), so the request is denied and the audit log records
 exactly what the upstream sent.
 
-`BIND_TRUSTED_PROXIES` is an admin-managed environment variable. It is read only
-from the process environment at request time, never from `config.env` in the data
-folder: set it in the systemd units (`systemctl edit bind-rss`) on a native
-install, or as a container environment variable in Docker. The same applies to
-`BIND_ALLOWED_IPS`. It is intentionally **not** editable from the Settings UI.
+`BIND_TRUSTED_PROXIES` and `BIND_ALLOWED_IPS` are admin-managed keys, read at
+request time in this order:
+
+1. The process environment (Docker `environment:`, a systemd `Environment=` or
+   `EnvironmentFile=` line), when set to a non-empty value.
+2. `config.env` in the data folder (`/app/data/config.env` in Docker,
+   `/opt/bind/data/config.env` native). Edits apply within seconds, no restart.
+3. The built-in default.
+
+The environment wins so that existing deployments behave exactly as before and an
+operator-pinned value can't be overridden by a file in the data volume. They are
+intentionally **not** editable from the Settings UI: a UI save keeps their values
+on disk. An entry that isn't a valid address or CIDR is skipped; if no
+`BIND_ALLOWED_IPS` entry is valid, no client is allowed (fail closed).
 
 ### Secure Session Cookie (`BIND_COOKIE_SECURE`)
 

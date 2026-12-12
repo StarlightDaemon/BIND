@@ -273,7 +273,7 @@ Most settings are saved by the Settings page to `config.env` in the data folder 
 - **Systemd**: Override via `systemctl edit bind` and `systemctl edit bind-rss` (Advanced)
 - Don't create `/opt/bind/config.env` on a native install: the Settings page would switch to that file, which the services can't write.
 
-`BIND_ALLOWED_IPS`, `BIND_TRUSTED_PROXIES`, `BIND_PROXY_COOLDOWN` and `FLASK_SECRET_KEY` are read only from the process environment, never from `config.env`: set them in the systemd units or as Docker environment variables.
+`BIND_ALLOWED_IPS` and `BIND_TRUSTED_PROXIES` can go in `config.env` in the data folder (an environment variable with the same name wins; the Settings page never changes them). `BIND_PROXY_COOLDOWN` and `FLASK_SECRET_KEY` are read only from the process environment: set them in the systemd units or as Docker environment variables.
 
 **Environment Variables (Reference)**
 

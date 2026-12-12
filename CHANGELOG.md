@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - After a per-IP login lockout expired, one wrong password locked the address again for 15 minutes, and entries for once-locked addresses were never pruned from `credentials.json`. An expired lockout now gives a fresh set of attempts. Clearing an expired account-wide lockout no longer erases a new one set by another worker.
-- Corrected the docs: the manual-install web server command, the non-functional `PORT` and `MAGNETS_DIR` settings, and which security settings are read only from the environment (`BIND_ALLOWED_IPS`, `BIND_TRUSTED_PROXIES`, `BIND_PROXY_COOLDOWN`, `FLASK_SECRET_KEY`).
+- `BIND_ALLOWED_IPS` and `BIND_TRUSTED_PROXIES` in `config.env` were silently ignored (only the process environment was read), so an allowlist or proxy set there as documented had no effect. They are now read from `config.env` in the data folder when the environment doesn't set them; the environment still wins. See `docs/CONFIGURATION.md`.
+- Corrected the docs: the manual-install web server command, the non-functional `PORT` and `MAGNETS_DIR` settings, and which settings are read only from the environment (`BIND_PROXY_COOLDOWN`, `FLASK_SECRET_KEY`).
 - Resolved ruff format CI failure in `rss_server.py` and `test_auth_matrix.py` (F1).
 - Bumped all GitHub Actions to node24-targeting major versions to resolve node20 deprecation (F7).
 - Added missing config keys to `config.env.example`: `SCRAPING_ENABLED`, `BIND_PROXY_COOLDOWN`, `BIND_TRUSTED_PROXIES`, `BIND_COOKIE_SECURE` (F10).
