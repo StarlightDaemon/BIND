@@ -292,16 +292,20 @@ def _is_locked_until(locked_until: Any) -> bool:
 
 def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
     """
-    Drop per-IP entries that are both expired (no active lockout) and have a
-    zero count, so the file does not grow unboundedly. Kept entries are those
-    still counting toward a lockout or currently locked.
+    Drop per-IP entries that no longer count toward a lockout: entries with a
+    zero count, and entries whose lockout has expired (an expired lockout resets
+    that IP to a fresh set of attempts). Kept entries are those still counting
+    toward a lockout or currently locked.
     """
     pruned: dict[str, Any] = {}
     for ip, entry in failed_by_ip.items():
         if not isinstance(entry, dict):
             continue
+        locked_until = entry.get("locked_until")
+        if locked_until and not _is_locked_until(locked_until):
+            continue
         count = int(entry.get("count", 0) or 0)
-        if count > 0 or _is_locked_until(entry.get("locked_until")):
+        if count > 0 or _is_locked_until(locked_until):
             pruned[ip] = entry
     return pruned
 
@@ -464,12 +468,20 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
 
         # Global lockout expired — clear it (and reset the global counter) under
         # the lock, preserving the ACCOUNT_UNLOCKED audit event.
+        cleared: dict[str, bool] = {}
+
         def _clear_global(c: dict[str, Any]) -> dict[str, Any]:
+            # Re-check under the lock: another worker may have set a fresh
+            # lockout since the unlocked read above.
+            if _is_locked_until(c.get("locked_until")):
+                return c
+            if c.get("locked_until"):
+                cleared["global"] = True
             c["locked_until"] = None
             c["failed_attempts"] = 0
             return c
 
-        if _locked_update(_clear_global):
+        if _locked_update(_clear_global) and cleared.get("global"):
             try:
                 client_ip = get_client_ip(request)
             except RuntimeError:
@@ -514,6 +526,9 @@ def record_failed_login(ip: str) -> None:
         if not isinstance(failed_by_ip, dict):
             failed_by_ip = {}
         entry = failed_by_ip.get(ip) or {"count": 0, "locked_until": None}
+        if entry.get("locked_until") and not _is_locked_until(entry.get("locked_until")):
+            # The previous lockout has expired: start a fresh set of attempts.
+            entry = {"count": 0, "locked_until": None}
         entry["count"] = int(entry.get("count", 0)) + 1
         events["ip_attempts"] = entry["count"]
 

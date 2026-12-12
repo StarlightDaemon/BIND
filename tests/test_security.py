@@ -920,6 +920,59 @@ class TestPerIpLockout:
         assert "8.8.8.8" not in creds["failed_by_ip"]
         assert creds["failed_by_ip"]["1.1.1.1"]["count"] == 1
 
+    @staticmethod
+    def _expire_ip_lock(creds_file, ip):
+        creds = json.loads(creds_file.read_text())
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        creds["failed_by_ip"][ip]["locked_until"] = past
+        creds_file.write_text(json.dumps(creds))
+
+    def test_expired_ip_lock_gives_fresh_attempts(self, tmp_path, monkeypatch):
+        _sec, creds_file = self._setup(tmp_path, monkeypatch)
+        with patch("src.security.log_security_event"):
+            for _ in range(MAX_FAILED_ATTEMPTS):
+                _sec.record_failed_login("1.1.1.1")
+            self._expire_ip_lock(creds_file, "1.1.1.1")
+            assert _sec.is_account_locked(ip="1.1.1.1")[0] is False
+            # One mistyped password after the lockout ends must not re-lock.
+            _sec.record_failed_login("1.1.1.1")
+        assert _sec.is_account_locked(ip="1.1.1.1")[0] is False
+        creds = json.loads(creds_file.read_text())
+        assert creds["failed_by_ip"]["1.1.1.1"] == {"count": 1, "locked_until": None}
+
+    def test_expired_ip_lock_entries_pruned(self, tmp_path, monkeypatch):
+        _sec, creds_file = self._setup(tmp_path, monkeypatch)
+        with patch("src.security.log_security_event"):
+            for _ in range(MAX_FAILED_ATTEMPTS):
+                _sec.record_failed_login("1.1.1.1")
+            self._expire_ip_lock(creds_file, "1.1.1.1")
+            _sec.record_failed_login("2.2.2.2")
+        creds = json.loads(creds_file.read_text())
+        assert "1.1.1.1" not in creds["failed_by_ip"]
+        assert creds["failed_by_ip"]["2.2.2.2"]["count"] == 1
+
+    def test_expired_global_check_keeps_fresh_lock(self, tmp_path, monkeypatch):
+        """A worker that saw an expired global lock must not erase a new one set meanwhile."""
+        _sec, creds_file = self._setup(tmp_path, monkeypatch)
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        future = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+        stale = json.loads(creds_file.read_text())
+        stale["locked_until"] = past
+        stale["failed_attempts"] = 25
+        fresh = dict(stale, locked_until=future, failed_attempts=26)
+        creds_file.write_text(json.dumps(fresh))
+        # The unlocked read returns the stale (expired) view; the locked
+        # read-modify-write sees the fresh lock on disk.
+        with (
+            patch.object(_sec, "load_credentials", return_value=stale),
+            patch("src.security.log_security_event") as mock_log,
+        ):
+            _sec.is_account_locked()
+        creds = json.loads(creds_file.read_text())
+        assert creds["locked_until"] == future
+        assert creds["failed_attempts"] == 26
+        assert not any(c.args and c.args[0] == "ACCOUNT_UNLOCKED" for c in mock_log.call_args_list)
+
 
 class TestCredentialMigrationV3:
     def test_v2_active_lockout_migrates_to_v3_still_locked(self, tmp_path, monkeypatch):
