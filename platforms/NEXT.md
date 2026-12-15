@@ -1,6 +1,6 @@
 # Next platforms
 
-Status: planning note, 2026-12-14, from the platform survey. No packages exist for these yet. The popularity evidence is weak (GitHub stars and market-share snippets that disagree). Effort: S is a Compose file plus a short guide, M is a store or template format that needs hosting and testing.
+Status: planning note, 2026-12-14, from the platform survey. First drafts of the three recommended packages exist since 2026-12-15 (`casaos/`, `qnap/`, `ugreen/`), all preliminary. The popularity evidence is weak (GitHub stars and market-share snippets that disagree). Effort: S is a Compose file plus a short guide, M is a store or template format that needs hosting and testing.
 
 ## Recommended order
 
@@ -16,9 +16,22 @@ Status: planning note, 2026-12-14, from the platform survey. No packages exist f
 - **Rockstor, Runtipi, Cosmos Cloud** (M each, small user bases).
 - **HexOS** needs no work of its own: it runs TrueNAS apps.
 
+## Getting listed in app stores
+
+A package in this folder lets someone install BIND by hand. Being listed in a platform's own store is a further step. What each one needs, from reading the stores' repositories and rules in December 2026 (nothing has been submitted anywhere):
+
+| Store | Who approves | What it needs first |
+| --- | --- | --- |
+| Unraid Community Applications | Unraid's moderators, through a submission portal | A test on real hardware, an icon, a `ca_profile.xml`, a repository layout the portal accepts (possibly a small repository of its own), `latest` meaning "last release" |
+| TrueNAS apps catalog | The catalog maintainers, by pull request | A fixed version tag (the catalog pins a tag and its digest), a test run of the catalog's own checks |
+| OpenMediaVault Compose examples | The plugin maintainers, by pull request | A test on OpenMediaVault, a small icon |
+| MOS Hub | Nobody: users add a repository address | A small repository of its own with the templates at its root |
+| CasaOS and ZimaOS store | The store maintainers, by pull request; or nobody for a self-hosted store | A fixed version tag and arm64 for the official store; a repository of its own for a self-hosted store |
+| QNAP, UGREEN, Synology | No store route for container apps | A tested guide and Compose file is the whole job |
+
 ## What helps every platform
 
-Run-as support (`PUID`/`PGID` and `--user`) is done in the image. The arm64 build is still missing, and it blocks Synology Value and J models, Raspberry Pi owners on OpenMediaVault and umbrelOS, and ARM MOS.
+Run-as support (`PUID`/`PGID` and `--user`) is done in the image. Fixed version tags do not exist yet for the Docker-first image (3.0.0 is planned); the TrueNAS catalog and the CasaOS store want one. The arm64 build is still missing, and it blocks Synology Value and J models, Raspberry Pi owners on OpenMediaVault and umbrelOS, and ARM MOS.
 
 ## Not verified
 

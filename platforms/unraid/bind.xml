@@ -13,6 +13,8 @@
   <WebUI>http://[IP]:[PORT:5050]</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/bind.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png</Icon>
+  <License>MIT</License>
+  <ExtraSearchTerms>audiobook audiobooks rss indexer feed podcast</ExtraSearchTerms>
   <ReadMe>https://github.com/StarlightDaemon/BIND/blob/main/platforms/unraid/README.md</ReadMe>
   <Config Name="WebUI Port" Target="5050" Default="5050" Mode="tcp" Description="Port for the web page and the RSS feed." Type="Port" Display="always" Required="true" Mask="false">5050</Config>
   <Config Name="Data Folder" Target="/app/data" Default="/mnt/user/appdata/bind" Mode="rw" Description="Database, settings, credentials and logs. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/bind</Config>

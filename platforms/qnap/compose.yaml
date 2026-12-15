@@ -1,0 +1,17 @@
+# BIND for QNAP Container Station 3 (Applications > Create).
+# PRELIMINARY: written from documentation, never run on a QNAP.
+# Kept simple for an older Compose: no name:, no version:, no healthcheck, no .env file.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      # 5050 is not in QNAP's port list. 5000 and 5001 (WebDAV) and 8080 (NAS web) are taken.
+      - "5050:5050"
+    # environment:
+    #   # Optional. Default is 1001:1001. See the README before changing it.
+    #   TZ: "Europe/London"
+    volumes:
+      # Create the shared folder "Container" first (Control Panel > Shared Folders).
+      - /share/Container/bind/data:/app/data

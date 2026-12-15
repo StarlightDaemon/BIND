@@ -1,0 +1,17 @@
+# BIND for UGREEN UGOS Pro (Docker app > Project > Create).
+# PRELIMINARY: written from documentation, never run on a UGREEN NAS.
+# No healthcheck override, no app settings.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      # 9999 and 9443 are UGOS Pro's own web ports; 80, 443 and 53 are used too.
+      - "5050:5050"
+    # environment:
+    #   TZ: "Europe/London"
+    volumes:
+      # Create the folder first. Check the real path of the Docker shared folder:
+      # the number after /volume can differ.
+      - /volume1/docker/bind/data:/app/data

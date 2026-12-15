@@ -16,9 +16,16 @@ The image is amd64 only today. arm64 is planned.
 | Synology DSM | [`synology-dsm/`](synology-dsm/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
 | OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `bind.env`, `README.md`) | Preliminary: written from documentation, never run on the platform |
 | MOS | [`mos/`](mos/) (`docker/BIND.json`, `compose/bind/`, `maintainer.json`, `README.md`) | Preliminary: written from documentation, never run on the platform |
+| CasaOS and ZimaOS | [`casaos/`](casaos/) (`docker-compose.yml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
+| QNAP Container Station | [`qnap/`](qnap/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
+| UGREEN UGOS Pro | [`ugreen/`](ugreen/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
 
 **Preliminary** stays on a package until someone confirms it on real hardware. Each guide says what was not verified.
 
 The old template `unraid/bind.xml` in the repository root is superseded by `platforms/unraid/bind.xml`. It will be removed once the new template has been tested.
+
+The shared icon is [`unraid/icon.png`](unraid/icon.png) (drawn from `unraid/icon.svg`). It is a first draft; replace both files to change it everywhere.
+
+Getting listed in a platform's app store is a separate step from having a package here, and several stores want things the project does not have yet (a fixed version tag, an arm64 image, a repository of their own). [`NEXT.md`](NEXT.md) has the short version.
 
 What to build next is in [`NEXT.md`](NEXT.md). The overall plan is in the roadmap, [`docs/ROADMAP.md`](../docs/ROADMAP.md).

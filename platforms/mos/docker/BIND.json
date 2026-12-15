@@ -9,7 +9,7 @@
   "extra_parameters": "--restart=unless-stopped",
   "post_parameters": null,
   "web_ui_url": "http://[IP]:[PORT:5050]/",
-  "icon": "https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/mos/images/bind.png",
+  "icon": "https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png",
   "category": "Utilities",
   "project": "https://github.com/StarlightDaemon/BIND",
   "support": "https://github.com/StarlightDaemon/BIND/issues",

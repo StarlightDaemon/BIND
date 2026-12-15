@@ -75,7 +75,9 @@ One platform at a time, each in its own `platforms/<name>/` folder with its pack
 | OpenMediaVault | Compose file for the Compose plugin | Preliminary | Research: plugin conventions for shared folders and user IDs. |
 | Synology DSM | Container Manager project (Compose) | Preliminary | Research: DSM version floor, folder permissions under `/volume1/docker`, ARM models. |
 | MOS | MOS Hub template | Preliminary | Research: the Hub's template format and how third-party templates are submitted. MOS is young and still changing. |
-| Candidates for later | QNAP Container Station, CasaOS/ZimaOS, a generic Portainer and Compose guide (covers ASUSTOR, UGREEN, TerraMaster and others) | Not started | Pick two or three by how many people use them. |
+| CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro | Compose file (with an `x-casaos` block for CasaOS/ZimaOS) | Preliminary | First drafts exist. Other candidates (umbrelOS, TerraMaster, ASUSTOR) are in `platforms/NEXT.md`. |
+
+A package here is separate from a listing in a platform's app store. What each store needs first (a fixed version tag, arm64, a repository of its own, a test on real hardware) is summarised in `platforms/NEXT.md`; every submission is the owner's step.
 
 **Preliminary** means built from the platform's documentation and not yet run on that platform. A preliminary package says so at the top of its guide and stays that way until someone confirms it on real hardware.
 

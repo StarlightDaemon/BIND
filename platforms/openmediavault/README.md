@@ -34,11 +34,12 @@ Use **Services > Compose > Schedule** with the Update action, or **Pull** then *
 
 ## Submitting an example upstream (later)
 
-Not started. The plugin's "Add from example" list is downloaded from `OpenMediaVault-Plugin-Developers/packages`, folder `compose-files/`. What it would take:
+Not started. The plugin's "Add from example" list is downloaded from `OpenMediaVault-Plugin-Developers/packages`, folder `compose-files/`. What it would take, as read from that repository on 2026-12-15:
 
-- A folder `compose-files/bind/` with `bind` (a PNG icon with no extension, 256x256 or smaller), `bind.yml` (starting with `---` and a `# Date:` line, with comment links to the GitHub and Docker Hub pages), `bind.env` (may be empty) and `readme` (a short description). The icon does not exist yet.
-- An entry in `compose-files/list.json`. Whether a pull request has to edit it by hand is UNVERIFIED.
-- The README there says not to run any `.sh` files when submitting. Open a thread on the omv-extras forum first. Acceptance rules for third-party apps are UNVERIFIED.
+- A pull request that adds one folder `compose-files/bind/` with four files: `bind` (a PNG icon with no extension, 256x256 or smaller), `bind.yml` (starting with `---` and a `# Date:` line, with comment links to the GitHub and Docker Hub pages), `bind.env` (may be empty) and `readme` (a short description). The icon does not exist yet.
+- The recent merged SolidPing pull request added only those four files. A maintainer added the `list.json` entry in a separate commit, so a pull request does not need to edit `list.json`. This is observed from the history, not a written rule.
+- The README there says not to run any `.sh` files when submitting.
+- There is no contribution guide and no written acceptance rule. Small and little-known apps have been merged within hours when the author was the app's own author. A maintainer hesitated over a closed-source, paid app, so keep the example free of that kind of doubt.
 - Until then, users can use **Add from URL** with a raw link, or paste the text.
 
 ## Sources
@@ -48,6 +49,7 @@ Not started. The plugin's "Add from example" list is downloaded from `OpenMediaV
 - https://wiki.omv-extras.org/doku.php?id=omv7:docker_in_omv
 - https://github.com/OpenMediaVault-Plugin-Developers/openmediavault-compose (`compose.inc`, `omv-compose-run`, `omv-compose-backup`, `omv-compose-update`, read on the `main` branch)
 - https://github.com/OpenMediaVault-Plugin-Developers/packages (installer, `compose-files/` and its README)
+- https://github.com/OpenMediaVault-Plugin-Developers/packages/pulls (pull requests 57, 58, 61, read 2026-12-15)
 - https://www.cnx-software.com/2025/12/26/openmediavault-8-omv8-synchrony-released-for-64-bit-x86-amd64-and-arm-arm64-platforms-only/
 
 ## Not verified
@@ -56,6 +58,6 @@ Not started. The plugin's "Add from example" list is downloaded from `OpenMediaV
 - The plugin source was read on `main`, which may be newer than the build you have. The `${{ uid:"..." }}` and `${{ tz }}` tokens are in that source but not on the wiki. They are not used here.
 - The OMV wiki's user ID 1002 is an example, not a rule.
 - Whether UID 1001 already belongs to another OMV user.
-- Whether `list.json` must be edited by hand, who reviews, and whether a third-party app is accepted.
+- Whether the maintainers accept this particular app. No written criteria exist; only the merge history was read.
 - The exact OMV 7 support for 32-bit ARM.
 - Whether later `--env-file` entries override earlier ones, as assumed for Compose.

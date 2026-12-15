@@ -1,7 +1,7 @@
 {
   "name": "BIND",
   "description": "Self-hosted audiobook RSS indexer. Web page and RSS feed on port 5050. Settings are managed in the app.",
-  "icon": "https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/mos/images/bind.png",
+  "icon": "https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png",
   "category": ["Utilities"],
   "website": "https://github.com/StarlightDaemon/BIND",
   "repository": "https://github.com/StarlightDaemon/BIND",

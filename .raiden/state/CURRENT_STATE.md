@@ -11,10 +11,11 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-593 tests passed locally on Python 3.13 (2026-12-14, after the image changes). Branch coverage measurement was enabled. Total coverage was 94.45%. `docker/smoke-test.sh` passed against a local amd64 build of the image.
+599 tests passed locally on Python 3.13 (2026-12-15). Branch coverage measurement was enabled. Total coverage was 94.45%. `docker/smoke-test.sh` passed against a local amd64 build of the image.
 
 ## Recent Work
 
+- 2026-12-15: P1, P2 and the first platform drafts merged to `main`. Then, on a branch: one Dockerfile (D-007; the Compose file builds and runs the published image's recipe), container-set settings shown as locked on the Settings page, drafts for CasaOS/ZimaOS, QNAP and UGREEN, a first-draft icon, store submission routes researched. The Docker Hub repository was found to refuse anonymous pulls (owner action, see P3).
 - 2026-12-14 P2: the image honours `PUID`/`PGID` and `--user`, keeps everything under `/app/data`, ignores blank variables and is 297 MB (was 698 MB). Smoke test script added. P4: platform research done, draft packages in `platforms/`.
 - 2026-12-14 P1: native install tree removed (installers, update and cleanup scripts, systemd units, `/opt/bind` code paths; closes F-M2). The daemon applies a saved scrape interval and saved scraper settings without a restart. User docs rewritten for Docker; `docs/MIGRATION.md` added.
 - 2026-12-14 Docker-first decision recorded (D-006). Roadmap rewritten as the pivot plan, README given a pivot banner and Docker-only install text, loops P0 to P5 opened. Native install paths are retired and await removal (P1).

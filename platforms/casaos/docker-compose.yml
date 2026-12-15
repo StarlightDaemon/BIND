@@ -1,0 +1,45 @@
+# BIND for CasaOS and ZimaOS (custom install / import, or a store later).
+# PRELIMINARY: written from documentation, never run on CasaOS or ZimaOS.
+name: bind
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    environment:
+      # CasaOS and ZimaOS fill these three in. A value that comes out blank
+      # counts as not set, and BIND then uses its defaults (1001:1001, UTC).
+      PUID: $PUID
+      PGID: $PGID
+      TZ: $TZ
+    volumes:
+      # Fixed path on purpose: custom import is not known to fill in $AppID.
+      # In a store, use /DATA/AppData/$AppID/data instead.
+      - /DATA/AppData/bind/data:/app/data
+x-casaos:
+  id: io.github.starlightdaemon.bind
+  main: bind
+  index: /
+  port_map: "5050"
+  scheme: http
+  # A first-draft icon, shared with the other platform packages.
+  icon: https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png
+  title:
+    en_US: BIND
+  tagline:
+    en_US: Self-hosted audiobook RSS indexer
+  description:
+    en_US: BIND is a self-hosted audiobook RSS indexer with a web page and an RSS feed. On the first visit it asks you to create a login. All settings are on its Settings page.
+  author: StarlightDaemon
+  developer: StarlightDaemon
+  category: Media
+  architectures:
+    - amd64
+  # Replace with the release number (3.0.0 is planned) once fixed tags exist.
+  version: "latest"
+  website: https://github.com/StarlightDaemon/BIND
+  repo: https://github.com/StarlightDaemon/BIND
+  support: https://github.com/StarlightDaemon/BIND/issues
+  docs: https://github.com/StarlightDaemon/BIND#readme

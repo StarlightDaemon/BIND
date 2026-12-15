@@ -4,7 +4,7 @@ Status: preliminary and untested, 2026-12-14. This template has not been run on 
 
 This is a Docker template for the single generic image `starlightdaemon/bind`. It does not install anything else. The image is amd64 only today, which matches Unraid.
 
-The icon file `platforms/unraid/icon.png` does not exist yet. The template points at it, so Unraid shows a default icon until the file is added.
+The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and can be replaced by the owner's own artwork under the same file name. The template points at its address on the `main` branch, so Unraid shows a default icon until this folder is on `main`. The other platform packages use the same file.
 
 ## What the template sets
 
@@ -55,7 +55,7 @@ Not started. Do this only after the private test passes. Points from the researc
 - A `ca_profile.xml` in the repository root with a non-empty `<Profile>`, and a real icon (a placeholder is rejected).
 - One XML file per template, with `TemplateURL` set to its raw GitHub URL. The portal may expect templates in a `templates/` folder. Whether it scans another folder, and whether one repository can serve several products, is UNVERIFIED. A separate small repository for the template may be needed.
 - Run Validate and Scan on `https://ca.unraid.net/submit` after each change, then submit for review.
-- The `Category` value in this template (`MediaApp:Books Tools:`) is a guess. Check it with the Application Categorizer plugin. UNVERIFIED.
+- The `Category` tokens in this template (`MediaApp:Books` and `Tools:`) both appear in the category list of Unraid's own Add Container page (webgui source, read 2026-12-15), so they are valid values. Whether they are the best fit is a judgement call. `Downloaders:` is another candidate. The Application Categorizer plugin's own list was not readable (the page shows only "Other" and "Plugins").
 - Icon size, format and rules are not stated anywhere the research found. Use a square, static image. Animated icons are not allowed. UNVERIFIED.
 - Whether a GitHub issues link is accepted as `Support`, or whether reviewers expect an Unraid forum thread, is UNVERIFIED. A forum thread is the safer choice.
 - Old policy (a locked forum thread): two-factor authentication on the GitHub and Docker Hub accounts, no closed-source apps, no duplicate Docker Hub repositories. Whether the new portal still applies this is UNVERIFIED.

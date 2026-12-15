@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>BIND</title>
+  <rect width="512" height="512" rx="96" fill="#1e293b"/>
+  <!-- open book -->
+  <path d="M256 168c-34-26-82-36-140-34v212c58-2 106 8 140 34z" fill="#f8fafc"/>
+  <path d="M256 168c34-26 82-36 140-34v212c-58-2-106 8-140 34z" fill="#e2e8f0"/>
+  <path d="M256 168v212" stroke="#1e293b" stroke-width="10" stroke-linecap="round"/>
+  <!-- feed mark on the right page -->
+  <g fill="none" stroke="#f97316" stroke-width="20" stroke-linecap="round">
+    <path d="M300 256a56 56 0 0 1 56 56"/>
+    <path d="M300 212a100 100 0 0 1 86 52"/>
+  </g>
+  <circle cx="306" cy="310" r="14" fill="#f97316"/>
+  <!-- text lines on the left page -->
+  <g stroke="#94a3b8" stroke-width="12" stroke-linecap="round">
+    <path d="M150 190h72"/>
+    <path d="M150 232h72"/>
+    <path d="M150 274h72"/>
+    <path d="M150 316h48"/>
+  </g>
+</svg>

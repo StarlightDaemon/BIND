@@ -10,7 +10,7 @@ MOS is young (public alpha in 2025, version 0.6.4-stable on 2026-12-05) and stil
 - `compose/bind/`: a Compose template (`compose.yaml`, `.env`, `template.json`) as an alternative.
 - `maintainer.json`: required by MOS Hub in a template repository.
 
-The icon file `images/bind.png` does not exist yet. Both templates point at its future address.
+Both templates point at the shared icon, `platforms/unraid/icon.png` (a first draft), at its address on the `main` branch.
 
 ## Layout MOS Hub expects
 
