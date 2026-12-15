@@ -38,12 +38,13 @@ const HELPER: React.CSSProperties = {
   color:      'var(--fujin-text-muted)',
 };
 
-function Field({ label, helper, children }: { label: string; helper?: string; children: React.ReactNode }) {
+function Field({ label, helper, pinnedNote, children }: { label: string; helper?: string; pinnedNote?: string; children: React.ReactNode }) {
   return (
     <div>
       <label style={LABEL}>{label}</label>
       {children}
       {helper && <span style={HELPER}>{helper}</span>}
+      {pinnedNote && <span style={HELPER}>{pinnedNote}</span>}
     </div>
   );
 }
@@ -69,11 +70,17 @@ export default function SettingsPage() {
     });
   }, [toast]);
 
+  const pinned = data?.pinned ?? [];
+  const isPinned = (key: keyof SettingsConfig) => pinned.includes(key);
+
   const handleConfig = async (e: FormEvent) => {
     e.preventDefault();
     setSavingCfg(true);
     try {
-      const res = await settings.save(cfg);
+      const toSave = Object.fromEntries(
+        Object.entries(cfg).filter(([key]) => !pinned.includes(key)),
+      );
+      const res = await settings.save(toSave);
       toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
     } catch (err) {
       toast.show({ status: 'danger', message: err instanceof Error ? err.message : 'Save failed.' });
@@ -114,6 +121,8 @@ export default function SettingsPage() {
   };
 
   const c = (key: keyof SettingsConfig) => cfg[key] ?? data?.config[key] ?? '';
+  const PINNED_NOTE =
+    "Set on the container. Change it in the container's variables, then recreate the container.";
   const set = (key: keyof SettingsConfig) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setCfg((prev) => ({ ...prev, [key]: e.target.value }));
 
@@ -133,17 +142,17 @@ export default function SettingsPage() {
           {/* ── Scraping ─────────────────────────────────────────────────── */}
           <Tabs.Panel value="scraping" pt="md">
             <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
-              <Field label="Target URL" helper="AudioBookBay domain (e.g., http://audiobookbay.lu)">
-                <input type="url" style={INPUT} value={c('ABB_URL')} onChange={set('ABB_URL')} required />
+              <Field pinnedNote={isPinned('ABB_URL') ? PINNED_NOTE : undefined} label="Target URL" helper="AudioBookBay domain (e.g., http://audiobookbay.lu)">
+                <input type="url" style={INPUT} disabled={isPinned('ABB_URL')} value={c('ABB_URL')} onChange={set('ABB_URL')} required />
               </Field>
-              <Field label="Scraping Interval (minutes)" helper="How often to check for new content (15–1440 min)">
-                <input type="number" style={INPUT} value={c('SCRAPE_INTERVAL')} onChange={set('SCRAPE_INTERVAL')} min={15} max={1440} required />
+              <Field pinnedNote={isPinned('SCRAPE_INTERVAL') ? PINNED_NOTE : undefined} label="Scraping Interval (minutes)" helper="How often to check for new content (15–1440 min)">
+                <input type="number" style={INPUT} disabled={isPinned('SCRAPE_INTERVAL')} value={c('SCRAPE_INTERVAL')} onChange={set('SCRAPE_INTERVAL')} min={15} max={1440} required />
               </Field>
-              <Field label="RSS Base URL Override (optional)" helper="Override auto-detected RSS feed URL">
-                <input type="text" style={INPUT} value={c('BASE_URL')} onChange={set('BASE_URL')} placeholder="http://bind.mydomain.com" />
+              <Field pinnedNote={isPinned('BASE_URL') ? PINNED_NOTE : undefined} label="RSS Base URL Override (optional)" helper="Override auto-detected RSS feed URL">
+                <input type="text" style={INPUT} disabled={isPinned('BASE_URL')} value={c('BASE_URL')} onChange={set('BASE_URL')} placeholder="http://bind.mydomain.com" />
               </Field>
-              <Field label="Job Timeout (seconds)" helper="Maximum scrape job duration (60–86400). Default: 3600.">
-                <input type="number" style={INPUT} value={c('BIND_JOB_TIMEOUT')} onChange={set('BIND_JOB_TIMEOUT')} min={60} max={86400} required />
+              <Field pinnedNote={isPinned('BIND_JOB_TIMEOUT') ? PINNED_NOTE : undefined} label="Job Timeout (seconds)" helper="Maximum scrape job duration (60–86400). Default: 3600.">
+                <input type="number" style={INPUT} disabled={isPinned('BIND_JOB_TIMEOUT')} value={c('BIND_JOB_TIMEOUT')} onChange={set('BIND_JOB_TIMEOUT')} min={60} max={86400} required />
               </Field>
             </FormShell>
           </Tabs.Panel>
@@ -151,17 +160,17 @@ export default function SettingsPage() {
           {/* ── Network ──────────────────────────────────────────────────── */}
           <Tabs.Panel value="network" pt="md">
             <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
-              <Field label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
-                <input type="text" style={INPUT} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />
+              <Field pinnedNote={isPinned('BIND_PROXY') ? PINNED_NOTE : undefined} label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
+                <input type="text" style={INPUT} disabled={isPinned('BIND_PROXY')} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />
               </Field>
-              <Field label="Proxy List (optional)" helper="Comma-separated proxy URLs. Overrides single proxy above.">
-                <input type="text" style={INPUT} value={c('BIND_PROXIES')} onChange={set('BIND_PROXIES')} placeholder="socks5://..., http://..." />
+              <Field pinnedNote={isPinned('BIND_PROXIES') ? PINNED_NOTE : undefined} label="Proxy List (optional)" helper="Comma-separated proxy URLs. Overrides single proxy above.">
+                <input type="text" style={INPUT} disabled={isPinned('BIND_PROXIES')} value={c('BIND_PROXIES')} onChange={set('BIND_PROXIES')} placeholder="socks5://..., http://..." />
               </Field>
-              <Field label="Circuit Breaker — Failure Threshold" helper="Failures before cooldown (1–10)">
-                <input type="number" style={INPUT} value={c('CIRCUIT_BREAKER_THRESHOLD')} onChange={set('CIRCUIT_BREAKER_THRESHOLD')} min={1} max={10} required />
+              <Field pinnedNote={isPinned('CIRCUIT_BREAKER_THRESHOLD') ? PINNED_NOTE : undefined} label="Circuit Breaker — Failure Threshold" helper="Failures before cooldown (1–10)">
+                <input type="number" style={INPUT} disabled={isPinned('CIRCUIT_BREAKER_THRESHOLD')} value={c('CIRCUIT_BREAKER_THRESHOLD')} onChange={set('CIRCUIT_BREAKER_THRESHOLD')} min={1} max={10} required />
               </Field>
-              <Field label="Circuit Breaker — Cooldown (seconds)" helper="Wait time after failures (60–3600)">
-                <input type="number" style={INPUT} value={c('CIRCUIT_BREAKER_COOLDOWN')} onChange={set('CIRCUIT_BREAKER_COOLDOWN')} min={60} max={3600} required />
+              <Field pinnedNote={isPinned('CIRCUIT_BREAKER_COOLDOWN') ? PINNED_NOTE : undefined} label="Circuit Breaker — Cooldown (seconds)" helper="Wait time after failures (60–3600)">
+                <input type="number" style={INPUT} disabled={isPinned('CIRCUIT_BREAKER_COOLDOWN')} value={c('CIRCUIT_BREAKER_COOLDOWN')} onChange={set('CIRCUIT_BREAKER_COOLDOWN')} min={60} max={3600} required />
               </Field>
             </FormShell>
           </Tabs.Panel>
@@ -183,14 +192,14 @@ export default function SettingsPage() {
           {/* ── Access & Security ────────────────────────────────────────── */}
           <Tabs.Panel value="access" pt="md">
             <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
-              <Field label="IP Filter" helper="Disabling removes IP-based access control. Only for isolated networks.">
-                <select style={INPUT} value={c('BIND_IP_FILTER')} onChange={set('BIND_IP_FILTER')}>
+              <Field pinnedNote={isPinned('BIND_IP_FILTER') ? PINNED_NOTE : undefined} label="IP Filter" helper="Disabling removes IP-based access control. Only for isolated networks.">
+                <select style={INPUT} disabled={isPinned('BIND_IP_FILTER')} value={c('BIND_IP_FILTER')} onChange={set('BIND_IP_FILTER')}>
                   <option value="true">Enabled (true)</option>
                   <option value="false">Disabled (false)</option>
                 </select>
               </Field>
-              <Field label="Authentication" helper="⛔ Disabling removes all login requirements. Do NOT disable on internet-facing servers.">
-                <select style={INPUT} value={c('BIND_AUTH_ENABLED')} onChange={set('BIND_AUTH_ENABLED')}>
+              <Field pinnedNote={isPinned('BIND_AUTH_ENABLED') ? PINNED_NOTE : undefined} label="Authentication" helper="⛔ Disabling removes all login requirements. Do NOT disable on internet-facing servers.">
+                <select style={INPUT} disabled={isPinned('BIND_AUTH_ENABLED')} value={c('BIND_AUTH_ENABLED')} onChange={set('BIND_AUTH_ENABLED')}>
                   <option value="true">Enabled (true)</option>
                   <option value="false">Disabled (false)</option>
                 </select>

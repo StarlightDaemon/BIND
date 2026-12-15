@@ -339,6 +339,15 @@ class LiveConfig:
             return self.env_snapshot[key]
         return self._file_config().get(key, ConfigManager.DEFAULTS.get(key, ""))
 
+    def pinned_keys(self) -> list[str]:
+        """Sorted managed keys pinned by a non-blank process-start variable.
+
+        Their effective value comes from the environment and cannot be changed
+        from the Settings page; changing one means changing the container's
+        variables and recreating the container.
+        """
+        return sorted(self.env_snapshot)
+
     def get_bool(self, key: str) -> bool:
         """True unless the effective value is the string ``"false"``.
 

@@ -196,6 +196,66 @@ class TestSettingsRoute:
         assert "write err" in response.get_json()["message"]
 
 
+class TestSettingsPinned:
+    @pytest.fixture
+    def pinned_cfg(self, client, monkeypatch, tmp_path):
+        cfg_path = tmp_path / "config.env"
+        cfg_path.write_text("SCRAPE_INTERVAL=60\nABB_URL=http://file.example\n")
+        from src.config_manager import ConfigManager
+
+        monkeypatch.setattr("src.rss_server.config_manager", ConfigManager(str(cfg_path)))
+        monkeypatch.setitem(
+            __import__("src.rss_server", fromlist=["live_config"]).live_config.env_snapshot,
+            "SCRAPE_INTERVAL",
+            "30",
+        )
+        with client.session_transaction() as sess:
+            sess["csrf_token"] = "test-token"
+        return cfg_path
+
+    def _post(self, client, payload):
+        return client.post("/api/settings", json=payload, headers={"X-CSRF-Token": "test-token"})
+
+    def test_get_lists_pinned_and_shows_effective_value(self, client, pinned_cfg):
+        body = client.get("/api/settings").get_json()
+        assert "SCRAPE_INTERVAL" in body["pinned"]
+        assert "ABB_URL" not in body["pinned"]
+        assert body["config"]["SCRAPE_INTERVAL"] == "30"
+        assert body["config"]["ABB_URL"] == "http://file.example"
+
+    def test_post_skips_pinned_key_and_says_so(self, client, pinned_cfg):
+        response = self._post(client, {"SCRAPE_INTERVAL": "99", "ABB_URL": "http://new.example"})
+        body = response.get_json()
+        assert response.status_code == 200
+        assert body["ok"] is True
+        assert body["message"].startswith("Configuration saved.")
+        assert (
+            "Not changed, because they are set on the container: SCRAPE_INTERVAL."
+            in (body["message"])
+        )
+        text = pinned_cfg.read_text()
+        assert "SCRAPE_INTERVAL=60" in text
+        assert "SCRAPE_INTERVAL=99" not in text
+        assert "ABB_URL=http://new.example" in text
+
+    def test_post_with_only_pinned_keys_changes_nothing(self, client, pinned_cfg):
+        before = pinned_cfg.read_text()
+        response = self._post(client, {"SCRAPE_INTERVAL": "99"})
+        body = response.get_json()
+        assert response.status_code == 200
+        assert body["ok"] is True
+        assert body["message"].startswith("Nothing was changed")
+        assert "SCRAPE_INTERVAL" in body["message"]
+        assert pinned_cfg.read_text() == before
+
+    def test_unpinned_post_message_unchanged(self, client, pinned_cfg):
+        body = self._post(client, {"ABB_URL": "http://new.example"}).get_json()
+        assert body["message"] == (
+            "Configuration saved. Changes apply within seconds; "
+            "a scrape that is already running finishes with the old settings."
+        )
+
+
 class TestSettingsTrackersRoute:
     def test_settings_trackers_post_success(self, client, monkeypatch):
         def mock_set(text):

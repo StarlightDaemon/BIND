@@ -71,6 +71,7 @@ export interface SettingsConfig {
 
 export interface SettingsData {
   config:        SettingsConfig;
+  pinned?:       string[];
   trackers_text: string;
 }
 

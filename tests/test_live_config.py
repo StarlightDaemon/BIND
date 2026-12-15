@@ -123,3 +123,14 @@ class TestTypedAccessors:
     def test_config_path_property(self, tmp_path):
         path = str(tmp_path / "config.env")
         assert LiveConfig(path, env={}).config_path == path
+
+
+class TestPinnedKeys:
+    def test_pinned_keys_sorted_and_only_managed(self, tmp_path):
+        env = {"SCRAPE_INTERVAL": "30", "ABB_URL": "http://a", "PATH": "/bin"}
+        cfg = LiveConfig(str(tmp_path / "config.env"), env=env)
+        assert cfg.pinned_keys() == ["ABB_URL", "SCRAPE_INTERVAL"]
+
+    def test_blank_values_are_not_pinned(self, tmp_path):
+        cfg = LiveConfig(str(tmp_path / "config.env"), env={"SCRAPE_INTERVAL": "", "ABB_URL": " "})
+        assert cfg.pinned_keys() == []
