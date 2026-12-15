@@ -1,9 +1,65 @@
 #!/bin/bash
-# Single-container supervisor: run the daemon and gunicorn together. If either
-# exits, stop the other and exit non-zero so Docker's restart policy recycles
-# the pair (DEP-6). The scrape interval comes from SCRAPE_INTERVAL (env/config),
-# not a hardcoded flag (ARCH-6). tini is PID 1 and forwards signals to this
-# script; the trap re-forwards them to both children for a graceful drain.
+# Entrypoint of the published image. Two jobs:
+#
+# 1. User and storage. Started as root (the default), hand the data folder to
+#    PUID:PGID and re-run this script as that user. Started as any other user
+#    (--user, Compose `user:`, or a platform that picks the user itself), skip
+#    that and only check that the data folder is writable.
+# 2. Supervision. Run the daemon and gunicorn together. If either exits, stop
+#    the other and exit non-zero so Docker's restart policy recycles the pair
+#    (DEP-6). The scrape interval comes from SCRAPE_INTERVAL (env/config), not a
+#    hardcoded flag (ARCH-6). tini is PID 1 and forwards signals to this
+#    script; the trap re-forwards them to both children for a graceful drain.
+
+DATA_DIR=/app/data
+
+fail() {
+    echo "BIND: $*" >&2
+    exit 1
+}
+
+if [[ -n ${UMASK:-} ]]; then
+    [[ $UMASK =~ ^[0-7]{3,4}$ ]] || fail "UMASK must be an octal number such as 022 (got '$UMASK')."
+    umask "$UMASK"
+fi
+
+if [[ $(id -u) == 0 ]]; then
+    # An empty value counts as not set: template systems pass blank fields as NAME=.
+    puid=${PUID:-1001}
+    pgid=${PGID:-1001}
+    [[ $puid =~ ^[0-9]+$ && $pgid =~ ^[0-9]+$ ]] \
+        || fail "PUID and PGID must be numbers (got PUID='$puid' PGID='$pgid')."
+    if [[ $puid == 0 ]]; then
+        echo "BIND: PUID=0 requested: running as root. This is not recommended." >&2
+    else
+        mkdir -p "$DATA_DIR" || fail "Cannot create $DATA_DIR."
+        # Change ownership only when it is wrong, so a large folder is not
+        # walked on every start. Some hosts refuse it (ACL-managed shares,
+        # some network mounts): that is fine as long as the folder is writable,
+        # which is checked after the switch of user below.
+        if [[ $(stat -c '%u:%g' "$DATA_DIR") != "$puid:$pgid" ]]; then
+            echo "BIND: giving $DATA_DIR to $puid:$pgid" >&2
+            chown -R "$puid:$pgid" "$DATA_DIR" 2>/dev/null \
+                || echo "BIND: could not change the owner of $DATA_DIR; continuing." >&2
+        fi
+        export HOME=/tmp
+        exec setpriv --reuid "$puid" --regid "$pgid" --clear-groups "$0" "$@"
+    fi
+fi
+
+# From here on: the user BIND runs as.
+if ! mkdir -p "$DATA_DIR/logs" 2>/dev/null || ! [[ -w $DATA_DIR && -w $DATA_DIR/logs ]]; then
+    fail "the data folder $DATA_DIR is not writable by user $(id -u):$(id -g).
+      Fix it on the host, for example:  chown -R $(id -u):$(id -g) <your data folder>
+      or set PUID and PGID to the owner of that folder."
+fi
+[[ -w ${HOME:-/nonexistent} ]] || export HOME=/tmp
+
+# A command given to the container replaces the normal start, for example
+# `docker run --rm IMAGE python -m src.healthcheck`.
+if [[ $# -gt 0 ]]; then
+    exec "$@"
+fi
 
 stopping=false
 trap 'stopping=true' TERM INT

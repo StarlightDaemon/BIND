@@ -319,8 +319,10 @@ class LiveConfig:
         source: dict[str, str] = dict(os.environ) if env is None else env
         # Public on purpose: tests may monkeypatch.setitem()/delitem() entries
         # to simulate operator-pinned environment variables.
+        # An empty variable counts as not set: NAS template systems pass every
+        # field of a template, blank ones included, as ``NAME=``.
         self.env_snapshot: dict[str, str] = {
-            key: source[key] for key in ConfigManager.DEFAULTS if key in source
+            key: source[key] for key in ConfigManager.DEFAULTS if source.get(key, "").strip()
         }
         self._lock = threading.Lock()
         self._cache_sig: Any = _UNREAD

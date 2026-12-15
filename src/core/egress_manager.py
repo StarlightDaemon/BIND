@@ -36,7 +36,7 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 TIMEOUT = 30
 MAX_RETRIES = 3
 # Seconds a failed proxy is kept out of rotation before being re-admitted.
-PROXY_COOLDOWN_S: float = float(os.environ.get("BIND_PROXY_COOLDOWN", "1800"))
+PROXY_COOLDOWN_S: float = float(os.environ.get("BIND_PROXY_COOLDOWN") or "1800")
 
 
 def source_url(base: str, reference: str) -> str:

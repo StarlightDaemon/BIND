@@ -72,8 +72,8 @@ def get_data_dir() -> str:
 
 
 def get_logs_dir() -> str:
-    """Get writable logs directory."""
-    path = os.path.join(get_base_dir(), "logs")
+    """Get writable logs directory (``BIND_LOG_DIR``, else ``logs/`` beside ``src/``)."""
+    path = os.environ.get("BIND_LOG_DIR") or os.path.join(get_base_dir(), "logs")
     os.makedirs(path, exist_ok=True)
     return path
 

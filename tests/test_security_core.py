@@ -7,6 +7,7 @@ is touched.
 """
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -210,3 +211,20 @@ def test_blocked_ip_cache_is_bounded(monkeypatch):
     assert security._should_log_blocked_ip("second")
     assert security._should_log_blocked_ip("x" * 500)
     assert list(cache) == ["second", "x" * 128]
+
+
+def test_logs_dir_honours_bind_log_dir(monkeypatch, tmp_path):
+    from src.security import get_logs_dir, get_security_log_path
+
+    target = tmp_path / "data" / "logs"
+    monkeypatch.setenv("BIND_LOG_DIR", str(target))
+    assert get_logs_dir() == str(target)
+    assert target.is_dir()
+    assert get_security_log_path() == str(target / "security.log")
+
+
+def test_empty_bind_log_dir_falls_back_to_default(monkeypatch):
+    from src.security import get_base_dir, get_logs_dir
+
+    monkeypatch.setenv("BIND_LOG_DIR", "")
+    assert get_logs_dir() == os.path.join(get_base_dir(), "logs")

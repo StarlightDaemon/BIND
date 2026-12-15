@@ -1,0 +1,162 @@
+#!/bin/bash
+# Smoke test for the published image (docker/Dockerfile.single).
+#
+#   docker build -f docker/Dockerfile.single -t bind:local-test .
+#   docker/smoke-test.sh bind:local-test
+#
+# Starts throwaway containers with scraping switched off, so nothing outside
+# this machine is contacted, and publishes no ports. Everything it creates is
+# named bind-smoke-<pid>-* and removed on exit.
+set -euo pipefail
+
+image=${1:?usage: docker/smoke-test.sh IMAGE}
+prefix="bind-smoke-$$"
+containers=()
+volumes=()
+
+cleanup() {
+    set +e
+    ((${#containers[@]})) && docker rm -f "${containers[@]}" >/dev/null 2>&1
+    ((${#volumes[@]})) && docker volume rm -f "${volumes[@]}" >/dev/null 2>&1
+    return 0
+}
+trap cleanup EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+ok() { printf '   ok: %s\n' "$*"; }
+die() {
+    printf '   FAILED: %s\n' "$*" >&2
+    exit 1
+}
+
+# new_volume NAME [OWNER]: creates a volume and leaves its name in $vol. With
+# OWNER, the volume is handed to that user. The marker file matters: Docker
+# resets an empty volume to the image folder's owner each time it is mounted.
+new_volume() {
+    vol="$prefix-$1"
+    docker volume create "$vol" >/dev/null
+    volumes+=("$vol")
+    if [[ -n ${2:-} ]]; then
+        docker run --rm --user 0:0 -v "$vol:/app/data" --entrypoint sh "$image" \
+            -c "touch /app/data/.smoke && chown -R $2 /app/data"
+    fi
+}
+
+# start NAME VOLUME [docker run options...]
+start() {
+    local name="$prefix-$1" volume=$2
+    shift 2
+    docker run -d --name "$name" -e SCRAPING_ENABLED=false -v "$volume:/app/data" "$@" "$image" >/dev/null
+    containers+=("$name")
+}
+
+wait_healthy() {
+    local name="$prefix-$1" state
+    for _ in $(seq 1 90); do
+        state=$(docker inspect --format '{{.State.Status}}/{{.State.Health.Status}}' "$name")
+        case $state in
+            running/healthy) return 0 ;;
+            exited/* | dead/*)
+                docker logs "$name" 2>&1 | tail -20 >&2
+                die "$name exited before becoming healthy"
+                ;;
+        esac
+        sleep 1
+    done
+    docker logs "$name" 2>&1 | tail -20 >&2
+    die "$name did not become healthy in 90 s (last state: $state)"
+}
+
+in_container() {
+    local name="$prefix-$1"
+    shift
+    docker exec "$name" "$@"
+}
+
+health() {
+    in_container "$1" python -c \
+        "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=5).read().decode())"
+}
+
+# User IDs of the daemon and the web server processes, for example "1001".
+process_uids() {
+    in_container "$1" python -c "
+import glob, os
+uids = set()
+for p in glob.glob('/proc/[0-9]*'):
+    if p == '/proc/%d' % os.getpid():
+        continue  # this checker's own command line contains the names below
+    try:
+        cmd = open(p + '/cmdline', 'rb').read()
+        if b'src.bind' in cmd or b'gunicorn' in cmd:
+            uids.add(open(p + '/status').read().split('Uid:')[1].split()[0])
+    except OSError:
+        pass
+print(' '.join(sorted(uids)))"
+}
+
+expect() { # expect DESCRIPTION ACTUAL EXPECTED
+    [[ $2 == "$3" ]] || die "$1: expected '$3', got '$2'"
+    ok "$1: $2"
+}
+
+step "1. default start: fresh volume, no settings"
+new_volume a
+vol_a=$vol
+start default "$vol_a"
+wait_healthy default
+[[ $(health default) == *'"status":"ok"'* ]] || die "/health did not report ok: $(health default)"
+ok "/health reports ok"
+expect "processes run as" "$(process_uids default)" "1001"
+expect "database owner" "$(in_container default stat -c '%u:%g' /app/data/bind.db)" "1001:1001"
+in_container default test -f /app/data/logs/bind.log || die "no log file in /app/data/logs"
+ok "logs are written inside the data folder"
+
+step "2. data survives a restart; a stop is clean"
+key_before=$(in_container default sha256sum /app/data/.secret_key)
+docker restart -t 20 "$prefix-default" >/dev/null
+wait_healthy default
+expect "session key unchanged" "$(in_container default sha256sum /app/data/.secret_key)" "$key_before"
+docker stop -t 20 "$prefix-default" >/dev/null
+expect "exit code after stop" "$(docker inspect --format '{{.State.ExitCode}}' "$prefix-default")" "0"
+
+step "3. PUID/PGID on the same volume (owner changes from 1001 to 99:100), with TZ"
+start puid "$vol_a" -e PUID=99 -e PGID=100 -e UMASK=022 -e TZ=America/Chicago
+wait_healthy puid
+expect "processes run as" "$(process_uids puid)" "99"
+expect "database owner" "$(in_container puid stat -c '%u:%g' /app/data/bind.db)" "99:100"
+expect "session key unchanged" "$(in_container puid sha256sum /app/data/.secret_key)" "$key_before"
+tz=$(in_container puid date +%Z)
+[[ $tz == CST || $tz == CDT ]] || die "TZ not applied (date says $tz)"
+ok "TZ applied: $tz"
+docker rm -f "$prefix-puid" >/dev/null
+
+step "4. platform-chosen user (--user) and blank variables"
+new_volume b 12345:12345
+vol_b=$vol
+start user "$vol_b" --user 12345:12345 \
+    -e PUID= -e PGID= -e SCRAPE_INTERVAL= -e FLASK_SECRET_KEY= -e BIND_PROXY_COOLDOWN= -e BASE_URL=
+wait_healthy user
+expect "processes run as" "$(process_uids user)" "12345"
+expect "database owner" "$(in_container user stat -c '%u:%g' /app/data/bind.db)" "12345:12345"
+docker rm -f "$prefix-user" >/dev/null
+
+step "5. --user without write access fails with a clear message"
+new_volume c 1001:1001
+vol_c=$vol
+start denied "$vol_c" --user 12345:12345
+for _ in $(seq 1 20); do
+    [[ $(docker inspect --format '{{.State.Status}}' "$prefix-denied") == exited ]] && break
+    sleep 1
+done
+expect "container state" "$(docker inspect --format '{{.State.Status}}' "$prefix-denied")" "exited"
+[[ $(docker inspect --format '{{.State.ExitCode}}' "$prefix-denied") != 0 ]] || die "exit code was 0"
+docker logs "$prefix-denied" 2>&1 | grep -q "not writable by user 12345:12345" \
+    || die "no 'not writable' message in the log"
+ok "refused to start and said why"
+
+step "6. a command replaces the normal start"
+out=$(docker run --rm -v "$vol_a:/app/data" "$image" id -u)
+expect "one-off command runs as" "$out" "1001"
+
+printf '\nAll smoke tests passed for %s\n' "$image"

@@ -49,6 +49,14 @@ class TestPrecedence:
         cfg = LiveConfig(str(tmp_path / "config.env"), env={"PATH": "/bin", "ABB_URL": "http://a"})
         assert set(cfg.env_snapshot) == {"ABB_URL"}
 
+    def test_empty_environment_value_counts_as_not_set(self, tmp_path):
+        """A blank template field arrives as NAME= and must not pin the key."""
+        config_file = tmp_path / "config.env"
+        _write(config_file, SCRAPE_INTERVAL="30")
+        cfg = LiveConfig(str(config_file), env={"SCRAPE_INTERVAL": "", "ABB_URL": "  "})
+        assert cfg.env_snapshot == {}
+        assert cfg.get("SCRAPE_INTERVAL") == "30"
+
     def test_unknown_key_returns_empty_string(self, tmp_path):
         cfg = LiveConfig(str(tmp_path / "config.env"), env={})
         assert cfg.get("NOT_A_MANAGED_KEY") == ""
