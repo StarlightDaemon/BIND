@@ -132,7 +132,7 @@ export default function SettingsPage() {
 
           {/* ── Scraping ─────────────────────────────────────────────────── */}
           <Tabs.Panel value="scraping" pt="md">
-            <FormShell onSubmit={handleConfig} submitLabel="Save & Restart" loading={savingCfg}>
+            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
               <Field label="Target URL" helper="AudioBookBay domain (e.g., http://audiobookbay.lu)">
                 <input type="url" style={INPUT} value={c('ABB_URL')} onChange={set('ABB_URL')} required />
               </Field>
@@ -150,7 +150,7 @@ export default function SettingsPage() {
 
           {/* ── Network ──────────────────────────────────────────────────── */}
           <Tabs.Panel value="network" pt="md">
-            <FormShell onSubmit={handleConfig} submitLabel="Save & Restart" loading={savingCfg}>
+            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
               <Field label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
                 <input type="text" style={INPUT} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />
               </Field>
@@ -182,7 +182,7 @@ export default function SettingsPage() {
 
           {/* ── Access & Security ────────────────────────────────────────── */}
           <Tabs.Panel value="access" pt="md">
-            <FormShell onSubmit={handleConfig} submitLabel="Save & Restart" loading={savingCfg}>
+            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
               <Field label="IP Filter" helper="Disabling removes IP-based access control. Only for isolated networks.">
                 <select style={INPUT} value={c('BIND_IP_FILTER')} onChange={set('BIND_IP_FILTER')}>
                   <option value="true">Enabled (true)</option>

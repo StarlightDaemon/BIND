@@ -128,6 +128,13 @@ class DaemonContext:
     # True iff the scrape job is currently on the scheduler. Reconciled against
     # the live SCRAPING_ENABLED value every tick by sync_scraping_schedule().
     scraping_enabled: bool = False
+    # False when the interval was given on the command line: that value stays.
+    interval_live: bool = False
+    # Builds a fresh scraper from the current settings. Returns False when it
+    # cannot do so yet (a job is running); the caller retries on the next tick.
+    rebuild_scraper: Callable[[], bool] | None = None
+    # Scraper settings the current scraper was built from (see SCRAPER_KEYS).
+    scraper_sig: tuple[str, ...] | None = None
 
     @property
     def trigger_file(self) -> str:
@@ -179,8 +186,51 @@ def sync_scraping_schedule(ctx: DaemonContext) -> bool:
     return False
 
 
+# Settings a scraper reads when it is built. A change to any of them makes the
+# daemon build a fresh scraper, so the next scrape uses the new values.
+SCRAPER_KEYS = (
+    "ABB_URL",
+    "BIND_PROXY",
+    "BIND_PROXIES",
+    "CIRCUIT_BREAKER_THRESHOLD",
+    "CIRCUIT_BREAKER_COOLDOWN",
+)
+
+
+def scraper_signature(live_config: LiveConfig) -> tuple[str, ...]:
+    return tuple(live_config.get(key) for key in SCRAPER_KEYS)
+
+
+def sync_runtime_settings(ctx: DaemonContext) -> None:
+    """Apply interval and scraper settings changed while the daemon runs.
+
+    The container has no service manager to restart the daemon, so a change
+    saved on the Settings page (or made in config.env) is applied here instead.
+    A new interval re-schedules the job, counting from now. New scraper
+    settings take effect from the next scrape; a running job keeps the scraper
+    it started with.
+    """
+    if ctx.interval_live:
+        interval = ctx.live_config.get_int("SCRAPE_INTERVAL")
+        # A hand-edited value below one minute cannot be scheduled: keep the old one.
+        if interval != ctx.interval and interval >= 1:
+            logger.info("SCRAPE_INTERVAL changed: %dm -> %dm.", ctx.interval, interval)
+            ctx.interval = interval
+            if ctx.scraping_enabled:
+                schedule.clear()
+                schedule.every(interval).minutes.do(ctx.run_job)
+            ctx.maybe_beat(force=True)
+
+    if ctx.rebuild_scraper is not None:
+        sig = scraper_signature(ctx.live_config)
+        if sig != ctx.scraper_sig and ctx.rebuild_scraper():
+            ctx.scraper_sig = sig
+            logger.info("Scraper settings changed — used from the next scrape.")
+
+
 def loop_tick(ctx: DaemonContext) -> None:
     """One iteration of the daemon main loop, extracted for testability (TEST-3)."""
+    sync_runtime_settings(ctx)
     run_now = sync_scraping_schedule(ctx)
     schedule.run_pending()
     # Heartbeat every tick (Wave 5-A); a transition above changes the state
@@ -227,9 +277,10 @@ def daemon(interval: int | None, db_path: str) -> None:
     # win permanently (LiveConfig snapshot).
     live_config = LiveConfig()
 
+    # Without --interval the daemon follows SCRAPE_INTERVAL live (see
+    # sync_runtime_settings); an explicit --interval stays fixed.
+    interval_live = interval is None
     if interval is None:
-        # SCRAPE_INTERVAL is intentionally start-time-only: re-scheduling a
-        # live interval change is out of scope (Wave 5-B). Restart to apply.
         interval = live_config.get_int("SCRAPE_INTERVAL")
 
     logger.info(f"Starting BIND Daemon (Interval: {interval}m)")
@@ -251,7 +302,8 @@ def daemon(interval: int | None, db_path: str) -> None:
         logger.critical(f"FATAL: {e}")
         sys.exit(1)
 
-    scraper = BindScraper()
+    # Held in a dict so a settings change can swap in a fresh scraper.
+    scraper_ref = {"scraper": BindScraper()}
     tracker_manager = TrackerManager(data_dir)
 
     shutdown_requested = {"flag": False}
@@ -283,7 +335,7 @@ def daemon(interval: int | None, db_path: str) -> None:
         items_new = 0
         _saved_counter: list[int] = [0]
         future = _job_executor.submit(
-            run_job, data_dir, scraper, store, tracker_manager, _saved_counter
+            run_job, data_dir, scraper_ref["scraper"], store, tracker_manager, _saved_counter
         )
         _last_future["future"] = future
         try:
@@ -331,11 +383,21 @@ def daemon(interval: int | None, db_path: str) -> None:
         now = time.monotonic()
         if force or state != _last_beat["state"] or now - _last_beat["at"] >= HEARTBEAT_INTERVAL_S:
             try:
-                store.beat(state, interval)
+                store.beat(state, ctx.interval)
             except Exception as e:  # heartbeat is best-effort, never fatal
                 logger.debug(f"Heartbeat write failed: {e}")
             _last_beat["at"] = now
             _last_beat["state"] = state
+
+    def _rebuild_scraper() -> bool:
+        prev = _last_future["future"]
+        if prev is not None and not prev.done():
+            return False  # the running job owns the current scraper; retry next tick
+        try:
+            scraper_ref["scraper"] = BindScraper()
+        except Exception as e:
+            logger.error("Could not apply new scraper settings (%s); keeping the old ones.", e)
+        return True
 
     ctx = DaemonContext(
         data_dir=data_dir,
@@ -343,6 +405,9 @@ def daemon(interval: int | None, db_path: str) -> None:
         live_config=live_config,
         run_job=run_job_with_timeout,
         maybe_beat=_maybe_beat,
+        interval_live=interval_live,
+        rebuild_scraper=_rebuild_scraper,
+        scraper_sig=scraper_signature(live_config),
     )
 
     # Kill any stale .enable-scraping / .trigger before the first scheduled run
@@ -352,12 +417,12 @@ def daemon(interval: int | None, db_path: str) -> None:
     run_now = sync_scraping_schedule(ctx)
     _maybe_beat(force=True)  # flip UI status promptly, before the first (blocking) job
     if run_now:
-        probe_result = scraper.probe_target()
+        probe_result = scraper_ref["scraper"].probe_target()
         if probe_result in ("unreachable", "wrong_content"):
             logger.warning(
                 "Target domain probe returned '%s'. Check ABB_URL config. Current: %s",
                 probe_result,
-                scraper.base_url,
+                scraper_ref["scraper"].base_url,
             )
         run_job_with_timeout()
     else:

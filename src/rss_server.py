@@ -636,15 +636,15 @@ def api_settings_post() -> Any:
     write_success, write_message = config_manager.write_config(new_config)
     if not write_success:
         return jsonify({"ok": False, "message": write_message}), 400
-    # Scraping/auth/IP-filter flags are read live. Keys the daemon reads at
-    # startup (ABB_URL, SCRAPE_INTERVAL, proxy and circuit-breaker settings)
-    # apply the next time the container starts.
+    # Nothing is restarted: the web process reads scraping/auth/IP-filter
+    # settings live, and the daemon picks up the interval and the scraper
+    # settings on its next loop tick (sync_runtime_settings in src/bind.py).
     return jsonify(
         {
             "ok": True,
             "message": (
-                "Configuration saved. Scraping, auth, and IP-filter changes apply "
-                "within seconds; other settings apply after the container restarts."
+                "Configuration saved. Changes apply within seconds; "
+                "a scrape that is already running finishes with the old settings."
             ),
         }
     )

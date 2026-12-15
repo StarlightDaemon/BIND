@@ -365,3 +365,179 @@ class TestRunJobWithTimeout:
             self._invoke_capturing_rjwt(tmp_path, mock_executor, mock_scraper, mock_store)
 
         assert any("unexpected exception" in r.message for r in caplog.records)
+
+
+class TestSyncRuntimeSettings:
+    """Settings saved while the daemon runs apply without a restart."""
+
+    def _ctx(self, tmp_path, **overrides):
+        from src.bind import DaemonContext
+
+        self.cfg = tmp_path / "config.env"
+        live = LiveConfig(config_path=str(self.cfg), env={})
+        kwargs = {
+            "data_dir": str(tmp_path),
+            "interval": 60,
+            "live_config": live,
+            "run_job": MagicMock(),
+            "maybe_beat": MagicMock(),
+            "interval_live": True,
+        }
+        kwargs.update(overrides)
+        return DaemonContext(**kwargs)
+
+    def test_interval_change_reschedules_enabled_job(self, tmp_path):
+        from src.bind import sync_runtime_settings
+
+        ctx = self._ctx(tmp_path, scraping_enabled=True)
+        self.cfg.write_text("SCRAPE_INTERVAL=30\n")
+        with patch("src.bind.schedule") as sched:
+            sync_runtime_settings(ctx)
+        assert ctx.interval == 30
+        sched.clear.assert_called_once()
+        sched.every.assert_called_once_with(30)
+        sched.every.return_value.minutes.do.assert_called_once_with(ctx.run_job)
+        ctx.maybe_beat.assert_called_once_with(force=True)
+
+    def test_interval_change_while_disabled_schedules_nothing(self, tmp_path):
+        from src.bind import sync_runtime_settings
+
+        ctx = self._ctx(tmp_path, scraping_enabled=False)
+        self.cfg.write_text("SCRAPE_INTERVAL=30\n")
+        with patch("src.bind.schedule") as sched:
+            sync_runtime_settings(ctx)
+        assert ctx.interval == 30
+        sched.clear.assert_not_called()
+        sched.every.assert_not_called()
+
+    def test_unchanged_interval_does_nothing(self, tmp_path):
+        from src.bind import sync_runtime_settings
+
+        ctx = self._ctx(tmp_path, scraping_enabled=True)
+        with patch("src.bind.schedule") as sched:
+            sync_runtime_settings(ctx)
+        assert ctx.interval == 60
+        sched.clear.assert_not_called()
+        ctx.maybe_beat.assert_not_called()
+
+    def test_command_line_interval_is_not_overridden(self, tmp_path):
+        from src.bind import sync_runtime_settings
+
+        ctx = self._ctx(tmp_path, scraping_enabled=True, interval_live=False)
+        self.cfg.write_text("SCRAPE_INTERVAL=30\n")
+        with patch("src.bind.schedule") as sched:
+            sync_runtime_settings(ctx)
+        assert ctx.interval == 60
+        sched.clear.assert_not_called()
+
+    def test_interval_below_one_minute_is_ignored(self, tmp_path):
+        from src.bind import sync_runtime_settings
+
+        ctx = self._ctx(tmp_path, scraping_enabled=True)
+        self.cfg.write_text("SCRAPE_INTERVAL=0\n")
+        with patch("src.bind.schedule") as sched:
+            sync_runtime_settings(ctx)
+        assert ctx.interval == 60
+        sched.clear.assert_not_called()
+
+    def test_scraper_setting_change_rebuilds_once(self, tmp_path):
+        from src.bind import scraper_signature, sync_runtime_settings
+
+        rebuild = MagicMock(return_value=True)
+        ctx = self._ctx(tmp_path, rebuild_scraper=rebuild)
+        ctx.scraper_sig = scraper_signature(ctx.live_config)
+
+        sync_runtime_settings(ctx)
+        rebuild.assert_not_called()
+
+        self.cfg.write_text("ABB_URL=http://new.example\n")
+        sync_runtime_settings(ctx)
+        sync_runtime_settings(ctx)
+        rebuild.assert_called_once()
+        assert ctx.scraper_sig == scraper_signature(ctx.live_config)
+        assert "http://new.example" in ctx.scraper_sig
+
+    def test_rebuild_is_retried_while_a_job_runs(self, tmp_path):
+        from src.bind import scraper_signature, sync_runtime_settings
+
+        rebuild = MagicMock(side_effect=[False, True])
+        ctx = self._ctx(tmp_path, rebuild_scraper=rebuild)
+        old_sig = scraper_signature(ctx.live_config)
+        ctx.scraper_sig = old_sig
+        self.cfg.write_text("BIND_PROXY=socks5://proxy.example:1080\n")
+
+        sync_runtime_settings(ctx)
+        assert ctx.scraper_sig == old_sig  # not applied yet
+        sync_runtime_settings(ctx)
+        assert ctx.scraper_sig != old_sig
+        assert rebuild.call_count == 2
+
+
+class TestDaemonRebuildsScraper:
+    """The daemon swaps in a fresh scraper, but never under a running job."""
+
+    def _run(self, tmp_path, mock_executor, scrapers, mock_store):
+        captured = {}
+
+        def capture_tick(ctx):
+            captured["ctx"] = ctx
+
+        with (
+            patch("src.bind.MagnetStore", return_value=mock_store),
+            patch("src.bind.BindScraper", side_effect=scrapers),
+            patch("src.bind.TrackerManager"),
+            patch("concurrent.futures.ThreadPoolExecutor", return_value=mock_executor),
+            patch("src.bind.schedule"),
+            patch("src.bind.loop_tick", side_effect=capture_tick),
+            patch("time.sleep", side_effect=SystemExit(0)),
+        ):
+            CliRunner().invoke(cli, ["daemon", "--db-path", str(tmp_path / "bind.db")])
+        return captured["ctx"]
+
+    def test_idle_daemon_builds_a_new_scraper_for_the_next_job(self, tmp_path):
+        mock_executor, _, first, mock_store = _make_daemon_mocks()
+        second = MagicMock()
+        ctx = self._run(tmp_path, mock_executor, [first], mock_store)
+        assert ctx.interval_live is True
+        with patch("src.bind.BindScraper", return_value=second):
+            assert ctx.rebuild_scraper() is True
+        ctx.run_job()
+        assert mock_executor.submit.call_args.args[2] is second
+
+    def test_running_job_defers_the_rebuild(self, tmp_path):
+        mock_executor, mock_future, first, mock_store = _make_daemon_mocks()
+        mock_future.done.return_value = False
+        ctx = self._run(tmp_path, mock_executor, [first], mock_store)
+        with patch("src.bind.BindScraper") as scraper_cls:
+            assert ctx.rebuild_scraper() is False
+        scraper_cls.assert_not_called()
+
+    def test_failed_rebuild_keeps_the_old_scraper(self, tmp_path, caplog):
+        mock_executor, _, first, mock_store = _make_daemon_mocks()
+        ctx = self._run(tmp_path, mock_executor, [first], mock_store)
+        with (
+            patch("src.bind.BindScraper", side_effect=ValueError("bad url")),
+            caplog.at_level(logging.ERROR, logger="BIND"),
+        ):
+            assert ctx.rebuild_scraper() is True
+        assert any("keeping the old ones" in r.message for r in caplog.records)
+        ctx.run_job()
+        assert mock_executor.submit.call_args.args[2] is first
+
+    def test_explicit_interval_is_fixed(self, tmp_path):
+        mock_executor, _, first, mock_store = _make_daemon_mocks()
+        captured = {}
+        with (
+            patch("src.bind.MagnetStore", return_value=mock_store),
+            patch("src.bind.BindScraper", return_value=first),
+            patch("src.bind.TrackerManager"),
+            patch("concurrent.futures.ThreadPoolExecutor", return_value=mock_executor),
+            patch("src.bind.schedule"),
+            patch("src.bind.loop_tick", side_effect=lambda ctx: captured.update(ctx=ctx)),
+            patch("time.sleep", side_effect=SystemExit(0)),
+        ):
+            CliRunner().invoke(
+                cli, ["daemon", "--interval", "45", "--db-path", str(tmp_path / "bind.db")]
+            )
+        assert captured["ctx"].interval == 45
+        assert captured["ctx"].interval_live is False
