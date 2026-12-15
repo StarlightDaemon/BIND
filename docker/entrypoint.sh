@@ -39,7 +39,7 @@ if [[ $(id -u) == 0 ]]; then
         # which is checked after the switch of user below.
         if [[ $(stat -c '%u:%g' "$DATA_DIR") != "$puid:$pgid" ]]; then
             echo "BIND: giving $DATA_DIR to $puid:$pgid" >&2
-            chown -R "$puid:$pgid" "$DATA_DIR" 2>/dev/null \
+            chown -R -h "$puid:$pgid" "$DATA_DIR" 2>/dev/null \
                 || echo "BIND: could not change the owner of $DATA_DIR; continuing." >&2
         fi
         export HOME=/tmp
