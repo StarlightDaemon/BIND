@@ -2,7 +2,7 @@
 
 ## Status
 
-Pivoting to a Docker-first project (D-006, 2026-12-14). Planning stage: no code has changed for the pivot yet.
+Pivoting to a Docker-first project (D-006, 2026-12-14). The native install tree is removed (P1); the foundational image work (P2) is next.
 Version v2.2.0 shipped 2026-06-21 and is the last native-install release; the first Docker-first release is proposed as 3.0.0.
 
 ## Branch
@@ -11,10 +11,11 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-588 tests passed locally on Python 3.13 with the compiled frontend (2026-12-12, after the maintenance audit fixes). Branch coverage measurement was enabled. Total coverage was 94.38%.
+590 tests passed locally on Python 3.13 (2026-12-14, after the native install tree was removed). Branch coverage measurement was enabled. Total coverage was 94.57%.
 
 ## Recent Work
 
+- 2026-12-14 P1: native install tree removed (installers, update and cleanup scripts, systemd units, `/opt/bind` code paths; closes F-M2). The daemon applies a saved scrape interval and saved scraper settings without a restart. User docs rewritten for Docker; `docs/MIGRATION.md` added.
 - 2026-12-14 Docker-first decision recorded (D-006). Roadmap rewritten as the pivot plan, README given a pivot banner and Docker-only install text, loops P0 to P5 opened. Native install paths are retired and await removal (P1).
 - 2026-12-11 maintenance audit: per-IP lockout fix, `config.env` security keys honoured, doc corrections (F-M1 to F-M3). 588 tests passed locally.
 

@@ -4,13 +4,10 @@
 
 ## Active
 
-- **P0 · open · gate: owner (merging publishes the image)** · Docker-first pivot, planning stage: D-006, the roadmap, the README banner and Docker-only install text, these loops. Next step: owner reviews and merges the branch. Details in the Docker-first pivot section below.
-- **P1 · open · gate: none (ordinary work; starts after P0 merges)** · Retire the native install tree: remove the installers, update script, systemd units and the `/opt/bind` handling in `src/`, rewrite the native-install docs, write a data migration note. Resolves F-M2.
 - **P2 · open · gate: none (ordinary work)** · Foundational image: amd64 and arm64, `PUID`/`PGID` and arbitrary-user support, one data mount, smaller image, one Dockerfile (revisits D-004), a pull-the-image `compose.yaml`, a container smoke test.
 - **P3 · open · gate: owner (CI workflow change)** · Release channels: `latest` only for tagged releases, `edge` for `main`, branch test tags, optional GitHub Container Registry mirror.
 - **P4 · open · gate: none per platform; real-hardware testing only on Unraid** · Platform packages: Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS, then two or three more. Each starts with research into the platform's current packaging rules.
 - **P5 · deferred · gate: owner** · Hand-off to a download client. Restarts when: the owner scopes it (which clients, what is sent, safety rules).
-- **F-M2 · open · gate: none (resolved by P1)** · A native install breaks if `/opt/bind/config.env` exists (Settings saves fail, values freeze). Docs corrected; the code goes away with P1. Details in the December 2026 maintenance audit section below.
 - **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. A third ignored validator under scripts/governance also reports zod (high) and diff (low). Include it when updating the local tooling. Details in the F-J3 entry below.
 - **F6 · deferred · gate: owner** · The frontend has no tests. Restarts when: the owner holds the scoping conversation (test runner, fixtures, CI). Details in the F6 entry below.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
@@ -396,17 +393,17 @@
 | ID | Status | Finding and resolution | Evidence |
 | --- | --- | --- | --- |
 | F-M1 | closed | `BIND_ALLOWED_IPS` and `BIND_TRUSTED_PROXIES` written to `config.env` were silently ignored, because only the process environment was read. They are now read from `config.env` in the data folder when the environment doesn't set them. | `dc2b0d5`, admin configuration tests |
-| F-M2 | open | `src/config_manager.py` prefers `/opt/bind/config.env` when it exists, and the systemd units load that file read-only. An operator who created it (as the old README advised) gets failing Settings saves and frozen values. Docs corrected in `2dd6e16`. Resolved by removing the native install code (P1, D-006). | `2dd6e16`; audit 2026-12-11 |
+| F-M2 | closed | `src/config_manager.py` preferred `/opt/bind/config.env` when it exists, and the systemd units load that file read-only. An operator who created it (as the old README advised) gets failing Settings saves and frozen values. Docs corrected in `2dd6e16`. Closed by removing the native install code and the `/opt/bind/config.env` lookup with it (P1, D-006). | `2dd6e16`, `644f6cf`; audit 2026-12-11 |
 | F-M3 | closed | After a per-IP login lockout expired, one wrong password locked the address again, and once-locked addresses were never pruned. Fixed together with a race when clearing the account-wide lock. | `d6c0cb8`, security tests |
 
 ## Docker-first pivot (D-006)
 
-Plan and phase detail: `docs/ROADMAP.md`. Status of each item is in Active above.
+Plan and phase detail: `docs/ROADMAP.md`. Open items are in Active above; P0 and P1 are closed.
 
 | ID | Scope | Notes |
 | --- | --- | --- |
-| P0 | Plan and records | Docs and records only; no code change. |
-| P1 | Retire the native install tree | Files: `scripts/install*.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh`, `deployment/*.service`; `/opt/bind` branches in `src/config_manager.py` and `src/security.py`; the systemd restart path in the settings code; related tests and docs. |
+| P0 | Plan and records | Closed 2026-12-14 (`0ff742d`). Docs and records only; no code change. |
+| P1 | Retire the native install tree | Files: `scripts/install*.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh`, `deployment/*.service`; `/opt/bind` branches in `src/config_manager.py` and `src/security.py`; the systemd restart path in the settings code; related tests and docs. Closed 2026-12-14: files and code paths removed (`644f6cf`); the daemon now applies a saved interval and saved scraper settings itself, since nothing restarts it in a container (`2c24a40`); user docs rewritten for Docker and `docs/MIGRATION.md` added. 590 tests passed locally, 94.57% coverage. |
 | P2 | Foundational image | Measured on the current build (2026-12-14): amd64 only, 698 MB, fixed user 1001, health check passes on a clean start. |
 | P3 | Release channels | Changes `.github/workflows/docker-publish.yml`, so it is gated. |
 | P4 | Platform packages | One `platforms/<name>/` folder per platform. Packages not run on real hardware are labelled preliminary. |

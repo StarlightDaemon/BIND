@@ -19,59 +19,56 @@ BIND archives publicly available metadata (magnet links), which is legal. Howeve
 ## Installation
 
 ### What are the system requirements?
-- **Minimum**: Linux with Python 3.11.5 or newer and SQLite FTS5 with the trigram tokenizer. Use a maintained Python release for new installations. Building the web UI requires Node.js 24 and npm.
-- **Recommended**: Proxmox LXC with 4GB disk, 512MB RAM, 1 CPU core
-- **Docker**: Docker + docker-compose
+- A machine that runs Docker (or a NAS operating system with Docker support) on an amd64 (Intel/AMD) processor. ARM builds are planned.
+- Roughly 700 MB of disk for the image, plus the data volume. About 150 MB of RAM in use.
+- Supported platforms are NAS operating systems (Unraid first; TrueNAS Community Edition, OpenMediaVault, Synology DSM and MOS are preliminary and untested). Anything else that runs Docker should work but is unsupported. See the [roadmap](ROADMAP.md).
 
 ### Can I run this on Windows/Mac?
-The Python runtime uses POSIX file locking. Use a Linux container on Windows. The systemd installers target Linux. On macOS, use Docker or install manually with a compatible Python and SQLite build.
+Yes, through Docker Desktop, which runs Linux containers. This is unsupported but should work.
+
+### Can I still use the Proxmox LXC installer?
+No. The LXC installer, shell installers and systemd units were retired in December 2026 (decision D-006). v2.2.0 is the last release that carries them. To move an existing install to Docker, see [Moving from a native install to Docker](MIGRATION.md).
 
 ### How long does installation take?
-~2 minutes on Proxmox LXC (automated installer).
-
-### Can I customize the container specs during install?
-Yes. The installer prompts for:
-- Container ID
-- Hostname
-- Disk size
-- RAM
-- Network (DHCP or static IP)
+About a minute: pull the image and start the container. See the [README](../README.md).
 
 ---
 
 ## Usage
 
 ### How often does BIND check for new audiobooks?
-Every 60 minutes by default. Set the interval in Settings and restart the daemon to apply it.
+Every 60 minutes by default. Set the interval on the Settings page; the daemon picks it up within seconds and uses it from its next scrape.
 
 ### Where are magnet links stored?
-BIND stores them in the SQLite database selected by `BIND_DB_PATH`, normally `data/bind.db`.
+BIND stores them in a SQLite database at `/app/data/bind.db` inside the container (the data volume you mounted).
 
 ### How do I access the RSS feed?
-Navigate to `http://YOUR-CONTAINER-IP:5050/feed.xml` in your torrent client's RSS reader.
+Navigate to `http://YOUR-HOST-IP:5050/feed.xml` in your torrent client's RSS reader.
 
 ### Can I change the RSS port?
-Yes. Edit `/etc/systemd/system/bind-rss.service` and change the port, then:
-```bash
-systemctl daemon-reload
-systemctl restart bind-rss.service
-```
+Yes, on the host side. The container always listens on 5050. Change the port mapping, for example `-p 8080:5050`, and recreate the container.
 
 ### How do I view collected magnets?
-- **Web UI**: http://YOUR-CONTAINER-IP:5050/
-- **RSS Feed**: http://YOUR-CONTAINER-IP:5050/feed.xml
+- **Web UI**: http://YOUR-HOST-IP:5050/
+- **RSS Feed**: http://YOUR-HOST-IP:5050/feed.xml
 
 ---
 
 ## Storage
 
 ### How much disk space do I need?
-- **Base install**: ~2GB (Debian + BIND + venv)
-- **Per 100k magnets**: ~35-40MB
-- **Recommended**: 4GB (provides safety margin)
+- **Image**: about 700 MB
+- **Per 100k magnets**: ~35-40MB of database
+- **Recommended**: a few GB free for the Docker storage and the data volume
 
 ### How do I back up BIND?
-For a filesystem backup, stop both services (or containers), copy the entire data directory to private backup storage, then restart both services. This preserves the SQLite database with any WAL files, credentials and session state. Include any separate configuration or non-default database path. For a database-only backup while running, use SQLite’s online backup facility.
+Stop the container, copy the whole data folder (or volume) to private backup storage, then start the container again. This preserves the SQLite database with its WAL files, credentials, settings and session key. For a named volume:
+```bash
+docker stop bind
+docker run --rm -v bind_data:/data -v "$PWD":/backup alpine tar czf /backup/bind-data.tar.gz -C /data .
+docker start bind
+```
+For a database-only backup while running, use SQLite's online backup facility.
 
 ---
 
@@ -79,51 +76,20 @@ For a filesystem backup, stop both services (or containers), copy the entire dat
 
 ### How do I update BIND?
 ```bash
-pct enter <container-id>
-cd /opt/bind
-bash scripts/update.sh
+docker pull starlightdaemon/bind:latest
+docker stop bind && docker rm bind
+# then run the same `docker run` command as before
 ```
-
-The script fast-forwards the source, refreshes Python dependencies and frontend assets, and checks both services. It attempts to rebuild and restart the previous tagged revision if the update fails. Take a data backup or snapshot first.
+With Compose: `docker compose pull && docker compose up -d`. Your data stays in the volume. Back it up first: database changes are not undone by going back to an older image. `latest` follows the `main` branch today; use a version tag to stay on a fixed release.
 
 ### Can I test updates before applying?
-Not currently. The update script updates in-place. Consider taking a container snapshot first:
-```bash
-pct snapshot <container-id> before-update
-```
+Not directly. Back up the data folder, then try the new image. To go back, recreate the container with the old tag and restore the backup.
 
 ---
 
 ## Troubleshooting
 
-### RSS feed shows no magnets
-1. Check if daemon is running: `systemctl status bind.service`
-2. Check the configured database path and that the daemon can write to its directory
-3. Check daemon logs: `journalctl -u bind.service -f`
-
-### Web UI not accessible
-1. Check RSS service: `systemctl status bind-rss.service`
-2. Check port is open: `ss -tulpn | grep 5050`
-3. Check firewall rules (if any)
-
-### Port 5050 already in use
-Find what's using it:
-```bash
-ss -tulpn | grep 5050
-```
-Either stop that service or change BIND's port.
-
-### Services won't start after reboot
-Check if services are enabled:
-```bash
-systemctl is-enabled bind.service
-systemctl is-enabled bind-rss.service
-```
-
-If not:
-```bash
-systemctl enable bind.service bind-rss.service
-```
+See the [Troubleshooting guide](TROUBLESHOOTING.md). Start with `docker logs bind`.
 
 ---
 
@@ -136,7 +102,7 @@ systemctl enable bind.service bind-rss.service
 ### How much RAM does BIND use?
 - Daemon: 50-100MB
 - RSS server: 30-50MB
-- Total: <150MB
+- Total: <150MB (both run in the one container)
 
 ### Does BIND slow down my system?
 No. BIND is very lightweight and only scrapes once per hour.
@@ -171,16 +137,16 @@ Yes, in your torrent client's RSS rules. BIND provides all magnets; your client 
 ## Advanced
 
 ### Can I change the scraping interval?
-Set the scrape interval in Settings and restart the daemon. An explicit CLI interval in a custom service takes precedence.
+Set it on the Settings page. The daemon picks it up within seconds; no restart is needed. A `SCRAPE_INTERVAL` variable set on the container takes precedence.
 
 ### Can I add other audiobook sources?
 Not without code changes. BIND is designed specifically for AudioBookBay. Adding other sources requires modifying the scraper.
 
 ### Can I run BIND on a different port?
-Yes. Edit `bind-rss.service` and change the port. Don't forget to update firewall rules.
+Yes. Change the host side of the port mapping (`-p 8080:5050`). Don't forget to update firewall rules.
 
 ### Is there a Docker Compose file?
-Yes! See `docker-compose.yml` in the repository.
+Yes. The README has a Compose example that pulls the published image. The `docker-compose.yml` in the repository builds from source and runs the daemon and web server as two containers.
 
 ### Can I expose BIND to the internet?
 Complete the initial administrator setup on a trusted network. The web UI has built-in authentication. Restrict network access to the feed and put public-facing deployments behind a TLS reverse proxy. See [Configuration](CONFIGURATION.md).
@@ -201,14 +167,12 @@ Yes! BIND is open source (MIT license). Pull requests welcome on GitHub.
 ```bash
 git clone https://github.com/StarlightDaemon/BIND.git
 cd BIND
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python -m src.bind daemon   # interval comes from SCRAPE_INTERVAL
+docker compose up -d --build
 ```
+For running tests and checks, see the Development section of the [README](../README.md).
 
 ### Can I add features?
-Yes! See `docs/ROADMAP.md` for planned features.
+Yes! See the [roadmap](ROADMAP.md) for planned features.
 
 ---
 

@@ -1,39 +1,27 @@
-# 🧹 BIND Cleanup & Reinstall Guide
+# Removing BIND
 
-## Problem
-You accidentally installed BIND on your Proxmox **host** instead of in an LXC container.
+## Docker
 
-## Solution (2 Steps)
+1. Stop and remove the container:
+   ```bash
+   docker stop bind
+   docker rm bind
+   ```
+   With Compose, run `docker compose down` in the folder that holds your Compose file.
 
-### Step 1: Clean Up Host Installation
-Run this on your Proxmox host:
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/cleanup-proxmox-host.sh)
-```
+2. Remove the image (optional):
+   ```bash
+   docker rmi starlightdaemon/bind
+   ```
 
-The script verifies the host installation and its local service definitions. After you type `RETIRE`, it stops and disables those services and moves the complete installation and unit files under a private directory named `/opt/bind-retired.XXXXXXXX`. Keep the recovery path printed by the script. Back up external mounts and any database configured outside the installation separately. Container management is a separate operation.
+3. Remove your data (optional). **This deletes the database, your settings and your login. It cannot be undone.** Copy the data somewhere first if you might want it back.
+   ```bash
+   docker volume rm bind_data
+   ```
+   If you mounted a host folder instead of a named volume, delete that folder with your usual tools.
 
-### Step 2: Install in LXC Container (Proper Way)
-Run this on your Proxmox host:
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-proxmox-lxc.sh)
-```
+With Compose, `docker compose down -v` removes the container and its named volumes in one step.
 
-This will:
-- Create a new LXC container
-- Prompt for configuration (ID, hostname, memory, disk, IP)
-- Install BIND inside the container automatically
-- Start everything and show you the access URL
+## Old native or LXC installs
 
----
-
-## What the New Script Does
-
-The `install-proxmox-lxc.sh` script:
-1. ✅ Creates an LXC container (Ubuntu-based)
-2. ✅ Configures networking (DHCP or static IP)
-3. ✅ Installs BIND inside the container
-4. ✅ Sets up systemd services
-5. ✅ Shows you the Web UI URL
-
-This is the proper way to deploy BIND on Proxmox!
+Proxmox LXC, shell-installer and systemd installs were retired in December 2026 (decision D-006). If you still have one, stop its services and remove it with your platform's tools (delete the container, or remove the service files and the install folder). Copy its `data/` folder out first if you want to keep anything. See [Moving from a native install to Docker](MIGRATION.md).

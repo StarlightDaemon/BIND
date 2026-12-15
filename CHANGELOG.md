@@ -9,14 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- Use Python 3.11.5 or later. Both Docker recipes now build the UI with Node 24. Native installers require a supported Node LTS and npm.
+- **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.
+- Building from source needs Python 3.11.5 or later. Both Docker recipes build the UI with Node 24.
 - Users sign in once after this update. Changing the administrator password signs out every existing session.
 - Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`. Compose logs now use a shared named volume.
-- If the old interactive installer was used with an authenticated proxy, rotate that proxy credential and replace the installed unit. New installations use a root-only environment file. Back up the SQLite archive separately before a native update.
+- If the old interactive installer was used with an authenticated proxy, rotate that proxy credential: the installed unit file held it in plain text.
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
 
+### Removed
+- The Proxmox LXC installer, the shell installers, the update script, the host cleanup script and the systemd units (`scripts/install*.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh`, `deployment/`), and the `/opt/bind` special cases in the code. `/opt/bind/config.env` is no longer looked for: settings live in `config.env` in the data folder.
+
 ### Changed
-- **BIND is now a Docker-first project (D-006).** The Proxmox LXC installer, the shell installers, the update script and the systemd units are retired: unmaintained from now on and due for removal. The README installs with Docker only, and `docs/ROADMAP.md` is the plan (foundational image, release channels, platform packages for NAS operating systems).
+- **BIND is now a Docker-first project (D-006).** The native install paths are retired and removed (see Removed). The README installs with Docker only, and `docs/ROADMAP.md` is the plan (foundational image, release channels, platform packages for NAS operating systems).
+- Settings saved on the Settings page apply without restarting anything. The daemon re-schedules itself when the scrape interval changes and uses a changed target URL, proxy or circuit-breaker setting from its next scrape. The button now reads "Save". Variables set on the container still win and need the container recreated.
+- User docs rewritten for Docker (`docs/CONFIGURATION.md`, `FAQ.md`, `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `USAGE.md`, `CLEANUP_GUIDE.md`); new `docs/MIGRATION.md`.
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
 

@@ -1,0 +1,83 @@
+# Moving from a native install to Docker
+
+The Proxmox LXC installer, the shell installers and the systemd units were retired in December 2026 (decision D-006). This page moves an existing native install to the Docker image. Your collected magnets, login and settings carry over.
+
+## What to carry over
+
+For the installers, everything lives under `/opt/bind` on the old system.
+
+| Old location | What it is | Carry over |
+| --- | --- | --- |
+| `/opt/bind/data/bind.db` | SQLite database (also copy `bind.db-wal` and `bind.db-shm` if present) | Yes |
+| `/opt/bind/data/credentials.json` | Your login (username and password hash) | Yes |
+| `/opt/bind/data/.secret_key` | Session signing key | Yes (keeps you logged in) |
+| `/opt/bind/data/trackers.json` | Your tracker list | Yes |
+| `/opt/bind/data/config.env` | Settings saved by the Settings page | Yes |
+| `/opt/bind/config.env` | Only exists if you created it by hand | See below |
+| `/opt/bind/logs/` | `bind.log`, `security.log` | No. Not needed; new logs start fresh. |
+
+The Settings page kept its file inside `data/`, so it comes along with the folder. If you also created `/opt/bind/config.env` by hand, the old install read that file instead: copy it over the one in the data folder (step 2). The container reads `/app/data/config.env`. A manual install in another folder uses that folder's `data/` in the same way.
+
+Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave them behind.
+
+## Steps
+
+1. **Stop the old services** so the database is not written while you copy it:
+   ```bash
+   sudo systemctl stop bind bind-rss
+   ```
+   For an LXC container, run this inside the container, or stop the container.
+
+2. **Make a copy of the data** on the machine that will run Docker. Pick a folder, for example `/srv/bind-data`:
+   ```bash
+   mkdir -p /srv/bind-data
+   cp -a /opt/bind/data/. /srv/bind-data/
+   ```
+   Only if you had a hand-made `/opt/bind/config.env`:
+   ```bash
+   cp -a /opt/bind/config.env /srv/bind-data/config.env
+   ```
+   If the old system is another machine, copy with `scp` or `rsync` instead. Keep the old data folder until the new one works.
+
+3. **Leave the settings file as it is.** It may hold a `BIND_DB_PATH` line from the old install. The container ignores that line: the image sets the variable itself, and a variable set on the container beats the file.
+
+4. **Make the folder writable by the container user.** The container runs as user ID 1001 today:
+   ```bash
+   sudo chown -R 1001:1001 /srv/bind-data
+   ```
+   Choosing the user ID is planned; see the [roadmap](ROADMAP.md).
+
+5. **Start the container** with the folder mounted at `/app/data`:
+   ```bash
+   docker run -d \
+     --name bind \
+     --restart unless-stopped \
+     -p 5050:5050 \
+     -v /srv/bind-data:/app/data \
+     starlightdaemon/bind:latest
+   ```
+   The image is amd64 only today.
+
+6. **Verify.**
+   ```bash
+   curl http://localhost:5050/health
+   docker logs --tail 50 bind
+   ```
+   `/health` should return `"status": "ok"` with your old `magnet_count`. Then open `http://YOUR-HOST:5050/` and log in with your old username and password. You should see the setup wizard only if `credentials.json` did not come across.
+
+7. **Update clients.** If the address or port changed, update the RSS feed URL (`/feed.xml`) in your torrent client.
+
+Once it works, keep the old folder as a backup for a while, then remove the old install with your platform's tools (see [Removing BIND](CLEANUP_GUIDE.md)).
+
+## Using a Docker volume instead of a folder
+
+Copy the files into a named volume with a throwaway container:
+```bash
+docker volume create bind_data
+docker run --rm -v bind_data:/data -v /srv/bind-data:/src:ro alpine sh -c 'cp -a /src/. /data/ && chown -R 1001:1001 /data'
+```
+Then start BIND with `-v bind_data:/app/data`.
+
+## If an older Docker container used `/opt/bind/data`
+
+Some earlier Docker setups mounted a volume at `/opt/bind/data`. Check both `/app/data` and `/opt/bind/data` in the old container for existing state before you remove it. The correct mount for the current image is `/app/data`.

@@ -10,7 +10,7 @@
          │ HTTPS
          ▼
 ┌────────────────────────────────────────┐
-│  BIND Daemon  (bind.service)           │
+│  BIND Daemon  (daemon process)        │
 │                                        │
 │  Scheduler ──► Scraper ──► EgressMgr  │
 │                   │             │      │
@@ -30,7 +30,7 @@
                         │ reads
                         ▼
 ┌──────────────────────────────┐      ┌────────────────┐
-│  RSS Server (bind-rss.service│─────►│ Web Browser    │
+│  RSS Server (gunicorn)       │─────►│ Web Browser    │
 │  gunicorn + Flask            │ HTTP │ (Web UI)       │
 │                              │      └────────────────┘
 │  • XML feed generator        │
@@ -89,7 +89,7 @@ egress_manager.py ────────────────────�
 
 ## Component Details
 
-### BIND Daemon (`bind.service`)
+### BIND Daemon
 **File**: `src/bind.py` (~220 lines)
 
 **Responsibilities**:
@@ -128,8 +128,8 @@ then pauses all outbound requests for a cooldown period (default 300s, `CIRCUIT_
 
 `probe_target()` performs a lightweight GET to the base URL outside the egress waterfall and circuit
 breaker, returning one of four string labels: `"reachable"`, `"cloudflare_block"`, `"wrong_content"`,
-or `"unreachable"`. The daemon calls this at startup; the result is cached for 5 minutes and exposed
-in the `/health` response.
+or `"unreachable"`. The daemon calls this at startup; the result is cached for 5 minutes and is available
+from the authenticated `/api/stats` endpoint.
 
 ### Schema Health Monitor
 **File**: `src/core/schema_monitor.py`
@@ -148,7 +148,7 @@ Defaults to three public trackers if `trackers.json` is absent.
 
 ### Storage Layer
 **File**: `src/core/storage.py` — `MagnetStore`
-**Location**: `data/bind.db` (SQLite, configured via `BIND_DB_PATH`)
+**Location**: `data/bind.db` (SQLite, configured via `BIND_DB_PATH`; `/app/data/bind.db` in the container)
 
 | Table | Purpose |
 |---|---|
@@ -158,14 +158,14 @@ Defaults to three public trackers if `trackers.json` is absent.
 Schema migrations run at startup via `src/core/migrate.py`. Tracker URLs are persisted
 separately to `data/trackers.json` (atomic fsync+replace; not in the database).
 
-### RSS Server (`bind-rss.service`)
+### RSS Server
 **File**: `src/rss_server.py` (~477 lines), served via gunicorn
 
 **Endpoints**:
 - `/` — Dashboard (HTML)
 - `/magnets` — Magnet browser (search, pagination)
 - `/feed.xml` — RSS 2.0 feed
-- `/health` — Status JSON (includes cached `target_probe` result)
+- `/health` — Status JSON (database and daemon status only, so the container health check does not depend on the target site)
 - `/metrics` — Metrics dashboard: color-coded scrape history, success rate, 7/30-day counts (auth required)
 - `/api/stats` — Real-time statistics JSON (auth required)
 - `/settings` — Configuration (auth required)
@@ -205,44 +205,43 @@ Reads the last 30 rows from `scrape_runs` and computes:
 
 ## Deployment
 
-### Proxmox LXC (recommended)
+### Docker (single container, the published image)
 ```
-┌──────────────────────────────────────┐
-│  Proxmox Host                        │
-│  ┌────────────────────────────────┐  │
-│  │ LXC Container (bind)           │  │
-│  │ Ubuntu 24.04, 4 GB disk        │  │
-│  │                                │  │
-│  │  Python 3.11.5+ venv (~150 MB) │  │
-│  │  ├─ bind.service               │  │
-│  │  └─ bind-rss.service           │  │
-│  └──────────────┬─────────────────┘  │
-│                 │ :5050              │
-└─────────────────┼────────────────────┘
-                  ▼
-           LAN Clients
+┌──────────────────────────────────────────┐
+│  Docker host                             │
+│  ┌────────────────────────────────────┐  │
+│  │ starlightdaemon/bind               │  │
+│  │ tini (PID 1) ► entrypoint.sh       │  │
+│  │   ├─ daemon (python -m src.bind)   │  │
+│  │   └─ gunicorn (2 workers, :5050)   │  │
+│  │ runs as UID 1001                   │  │
+│  └──────┬────────────────┬────────────┘  │
+│  /app/data (volume)   :5050              │
+└─────────┼────────────────┼───────────────┘
+          ▼                ▼
+   bind.db, config.env,  LAN clients
+   credentials, trackers
 ```
 
-### Docker
-```
-bind_daemon ──► data/magnets/ ◄── bind_rss
-                                      │ :5050
-                                      ▼
-                                 Network bridge
-```
+`docker/entrypoint.sh` starts both processes and stops the container if either exits, so Docker's restart policy restarts the pair. `tini` forwards stop signals so both shut down cleanly. The image has a health check on `/health`.
+
+### Docker Compose from source
+The repository's `docker-compose.yml` builds the root `Dockerfile` and runs the daemon (`bind-daemon`) and web server (`bind-rss`) as two containers that share a data volume and a logs volume.
+
+The native install (Proxmox LXC, shell installers, systemd) was retired in December 2026 (decision D-006). See [Moving from a native install to Docker](MIGRATION.md).
 
 ## Security Model
 
 | Control | Detail |
 |---|---|
-| Setup wizard | Creates `credentials.json` on first run |
+| Setup wizard | Creates `credentials.json` in the data folder on first run |
 | Basic Auth | Protects settings/logs routes (`BIND_AUTH_ENABLED`) |
 | IP allowlist | CIDR-based middleware (`BIND_ALLOWED_IPS`, `BIND_IP_FILTER`) |
 | CSRF tokens | Session-based; required for all POST routes (`FLASK_SECRET_KEY`) |
 | Audit log | All auth events written to `security.log` |
 | TLS | None native — use a reverse proxy (Nginx/Caddy) if exposing beyond LAN |
 
-Bind to localhost or a private management network. Do not expose port 5050 to the internet.
+Keep port 5050 on a private network. Do not expose it directly to the internet.
 
 ## Resource Usage
 
@@ -257,8 +256,7 @@ Bind to localhost or a private management network. Do not expose port 5050 to th
 ## Monitoring
 
 ```bash
-systemctl status bind.service
-systemctl status bind-rss.service
-journalctl -u bind.service -f
+docker ps --filter name=bind
+docker logs -f bind
 curl http://localhost:5050/health
 ```

@@ -1,68 +1,62 @@
 # Troubleshooting Guide
 
-## Installer Issues
+The commands below assume the container is named `bind`. Change the name if yours differs.
 
-### Script fails with "pct command not found"
-- You're not on a Proxmox host
-- Run this only on Proxmox VE servers
+## Container Issues
 
-### Script fails with "must be run as root"
+### Container exits or restarts in a loop
 ```bash
-sudo bash install.sh
+docker ps -a --filter name=bind
+docker logs --tail 100 bind
 ```
+One container runs two processes (the daemon and the web server). If either one stops, the container exits so Docker can restart it. The log shows which one failed.
 
-### Container creation fails
-- Check storage is available: `pvesm status`
-- Check network: `ping 8.8.8.8`
-
-### Template download fails
+### "Permission denied" or database errors on start
+The container runs as user ID 1001. A host folder mounted at `/app/data` must be writable by that user:
 ```bash
-pveam update  # Update template list
-# Then retry installation
+sudo chown -R 1001:1001 /path/to/bind-data
 ```
+Named volumes need no change. Choosing the user ID is planned; see the [roadmap](ROADMAP.md).
 
-### Installation fails inside container
-Inspect the container by its ID using `pct status <container-id>`. The installer leaves partially provisioned containers available for diagnosis.
+### "exec format error"
+The image is built for amd64 (Intel/AMD) only. ARM builds are planned.
+
+### Container shows "unhealthy"
+```bash
+docker inspect --format '{{json .State.Health}}' bind
+docker exec bind python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5050/health').read())"
+```
 
 ---
 
 ## Runtime Issues
 
-### RSS feed not accessible
+### RSS feed or web UI not accessible
 ```bash
-pct enter <container-id>
-systemctl status bind-rss.service
-ss -tulpn | grep 5050
+docker ps --filter name=bind          # is it running, and is 5050 published?
+curl http://localhost:5050/health     # run on the Docker host
 curl http://localhost:5050/feed.xml
 ```
+If these work on the host but not from another machine, check the port mapping (`-p 5050:5050`), your firewall and the IP allowlist (`BIND_ALLOWED_IPS`, see [Configuration](CONFIGURATION.md)). A request from an address outside the allowlist is refused.
 
 ### No magnets collected
 ```bash
-pct enter <container-id>
-journalctl -u bind.service -n 50
-# Or inspect the log file directly:
-tail -f /opt/bind/logs/bind.log
-ls -lh /opt/bind/data/bind.db
+docker logs --tail 100 bind
+docker exec bind ls -lh /app/data/bind.db
 ```
+Check that scraping is enabled on the Settings page, and that the target URL is reachable from the container. The log shows each scrape and its result.
 
-### Services won't start
-```bash
-systemctl status bind.service
-systemctl status bind-rss.service
-journalctl -xe
-```
-
-### Update failed / rollback needed
-Inspect the updater output and the two service logs. The updater attempts to restore the previous source revision and rebuild its dependencies and UI. For database or system recovery, use the backup taken before the update.
+### Settings changes do not seem to apply
+A variable set on the container (`docker run -e`, Compose `environment:`) beats the Settings page. Remove it from the container definition and recreate the container. See [Configuration](CONFIGURATION.md).
 
 ### Port 5050 already in use
-```bash
-# Find what's using it
-ss -tulpn | grep 5050
+Change the host side of the mapping, for example `-p 8080:5050`. The port inside the container stays 5050.
 
-# Change BIND's port (edit bind-rss.service)
-# Or stop the conflicting service
-```
+### Logged out after every restart
+Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
+
+### Update went wrong
+Go back to the previous image tag and recreate the container. Database changes are not undone by an older image, so restore your backup of the data folder if the database was changed. See the [FAQ](FAQ.md) for backups.
 
 ### BiglyBT XML parsing error
-Fixed in latest version (ampersands properly escaped - update to latest)
+Fixed in recent versions (ampersands are escaped). Update the image.

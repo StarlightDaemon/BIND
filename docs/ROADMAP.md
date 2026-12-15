@@ -26,12 +26,12 @@ What differs between NAS platforms is mostly how an app is described to the plat
 
 Each phase is one or more loops in `.raiden/state/OPEN_LOOPS.md` (IDs in brackets).
 
-### Phase 0: plan and records [P0] (this change)
+### Phase 0: plan and records [P0] (done, December 2026)
 
 - Record the decision (D-006), this roadmap and the loops.
 - README: pivot banner, Docker-only install instructions, native instructions removed.
 
-### Phase 1: retire the native install tree [P1]
+### Phase 1: retire the native install tree [P1] (done, December 2026)
 
 - Remove `scripts/install-proxmox-lxc.sh`, `scripts/install.sh`, `scripts/install-interactive.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh` and `deployment/*.service`.
 - Remove the `/opt/bind` special cases in `src/config_manager.py` and `src/security.py`, the systemd restart path in the settings code, and their tests. This also resolves audit finding F-M2 (the `/opt/bind/config.env` trap) by deleting the code it lives in.

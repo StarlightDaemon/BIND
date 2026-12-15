@@ -2,6 +2,8 @@
 
 ## RSS Feed Setup
 
+The feed is at `http://your-server:5050/feed.xml`.
+
 ### qBittorrent
 1. View → RSS Reader (Alt+S)
 2. Right-click → New subscription
@@ -20,11 +22,11 @@ Similar RSS subscription process - add feed URL in RSS settings.
 
 ## Storage
 
-BIND stores release metadata in SQLite. The database defaults to `data/bind.db`; the daemon and RSS server share it. For backup instructions, see the [FAQ](FAQ.md).
+BIND stores release metadata in SQLite at `/app/data/bind.db` inside the container. Mount a volume or host folder at `/app/data` so it survives updates. The daemon and the web server share it. The same folder holds your settings (`config.env`), credentials and tracker list. For backup instructions, see the [FAQ](FAQ.md).
 
 ## How It Works
 
-The daemon scrapes release metadata on a configurable interval (60 minutes by default). The RSS server reads the most recent 100 entries, generates magnet URIs with trackers, and serves them at `/feed.xml` on port 5050. Change the interval in Settings and restart the daemon.
+The daemon scrapes release metadata on a configurable interval (60 minutes by default). The RSS server reads the most recent 100 entries, generates magnet URIs with trackers, and serves them at `/feed.xml` on port 5050. Change the interval on the Settings page; the daemon picks it up within seconds and uses it from its next scrape. No restart is needed.
 
 ## Monitoring
 
@@ -45,9 +47,6 @@ curl http://localhost:5050/health
 
 **View Logs**:
 ```bash
-# Daemon logs
-journalctl -u bind.service -f
-
-# RSS server logs
-journalctl -u bind-rss.service -f
+docker logs -f bind
 ```
+Both the daemon and the web server write to the container log. The daemon and the security audit log are also kept as files in `/app/logs` and shown on the web UI's logs page.

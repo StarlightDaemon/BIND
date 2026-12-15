@@ -1,93 +1,66 @@
 # BIND Configuration Guide
 
-Use Settings to edit `config.env` for both services. Process environment variables and explicit command-line options override saved settings. For systemd overrides, use `systemctl edit bind` or `systemctl edit bind-rss`, then restart the affected service.
+BIND runs in a Docker container. Most settings are changed on the Settings page, which saves them to `/app/data/config.env` (in your data volume). Settings you do not change use built-in defaults.
+
+## Where settings come from
+
+Highest priority first:
+
+1. **Container environment variables** (`docker run -e`, Compose `environment:`). A variable set here is pinned for the life of the container. The Settings page cannot override it.
+2. **`/app/data/config.env`**, written by the Settings page.
+3. **Built-in defaults.**
+
+To change a pinned variable, edit the container definition and recreate the container:
+```bash
+docker stop bind && docker rm bind
+# run the same `docker run` command again, with the new -e value
+```
+With Compose: edit the file, then `docker compose up -d`.
+
+## What applies without a restart
+
+Values saved on the Settings page take effect without restarting anything:
+
+- Scraping on/off, authentication and IP-filter settings apply within seconds.
+- The target URL, scrape interval, proxy and circuit-breaker settings are picked up by the daemon within seconds and used from its next scrape.
+
+These need the container restarted or recreated:
+
+- `BIND_DB_PATH`
+- `FLASK_SECRET_KEY`
+- `BIND_COOKIE_SECURE`
+- `BIND_PROXY_COOLDOWN` (read only from the container environment)
 
 ## Available Settings
 
-### Target Domain
-Change the audiobook site URL (if it moves domains):
-```ini
-# Edit /etc/systemd/system/bind.service
-Environment="ABB_URL=http://audiobookbay.new-domain"
+### Target Domain (`ABB_URL`)
+Change the audiobook site URL if it moves domains. Use the Settings page, or pin it:
+```bash
+docker run -d --name bind -e ABB_URL=http://audiobookbay.new-domain ... starlightdaemon/bind:latest
 ```
 
 ### Proxy Settings
-Store proxy credentials in Settings or use a root-readable systemd `EnvironmentFile`. Unit files are generally world-readable. Set `BIND_PROXY` for one URL, or set `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence.
+Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence. Proxy credentials saved on the Settings page are stored in `config.env` in the data folder; keep that folder private. `BIND_PROXY_COOLDOWN` (seconds a failed proxy stays out of rotation, default 1800) is read only from the container environment.
 
-### RSS Server Base URL
-Override auto-detected RSS feed URLs:
-```ini
-# Edit /etc/systemd/system/bind-rss.service
-Environment="BASE_URL=http://bind.mydomain.com"
-```
+### RSS Server Base URL (`BASE_URL`)
+Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`.
 
 ### Web UI / RSS Port
-For a native installation, change the Gunicorn `--bind` address in `bind-rss.service`. For containers, change the host-side port mapping while keeping container port 5050.
+The port is not a setting. The container always listens on 5050. Change the host side of the port mapping, for example `-p 8080:5050`.
 
-### Database path
-
-The daemon and RSS server must share the same `BIND_DB_PATH`. Use a local, writable SQLite-compatible filesystem and mount persistent data at `/app/data` in Docker.
+### Database path (`BIND_DB_PATH`)
+The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage at `/app/data`. The folder must be local and writable by user ID 1001, on a filesystem that supports SQLite locking.
 
 ### Circuit Breaker Settings
 Fine-tune Cloudflare resilience:
-```ini
-# Edit /etc/systemd/system/bind.service
-Environment="CIRCUIT_BREAKER_THRESHOLD=5"      # Failures before tripping
-Environment="CIRCUIT_BREAKER_COOLDOWN=600"     # Seconds to wait
-```
+- `CIRCUIT_BREAKER_THRESHOLD` (default 3): failures before scraping pauses.
+- `CIRCUIT_BREAKER_COOLDOWN` (default 300): seconds to wait.
 
-### Job Timeout
-Prevent a hung scrape job from blocking the scheduler indefinitely:
-```ini
-# Edit /etc/systemd/system/bind.service
-Environment="BIND_JOB_TIMEOUT=3600"    # Seconds before the scheduler moves on
-```
-Default is 3600 seconds (1 hour). After a timeout the scheduler continues
-normally; the timed-out job finishes in the background.
+### Job Timeout (`BIND_JOB_TIMEOUT`)
+Prevents a hung scrape job from blocking the scheduler. Default is 3600 seconds (1 hour). After a timeout the scheduler continues normally; the timed-out job finishes in the background.
 
-## How to Apply Changes
-
-1. **Edit the service file:**
-   ```bash
-   pct enter <CTID>
-   nano /etc/systemd/system/bind.service
-   ```
-
-2. **Reload systemd:**
-   ```bash
-   systemctl daemon-reload
-   ```
-
-3. **Restart the service:**
-   ```bash
-   systemctl restart bind
-   # or for RSS changes:
-   systemctl restart bind-rss
-   ```
-
-4. **Verify:**
-   ```bash
-   systemctl status bind
-   journalctl -u bind -f
-   ```
-
-## Quick Examples
-
-### Change Scraping Interval
-Set `SCRAPE_INTERVAL` in Settings and restart the daemon. A custom service with an explicit `--interval` argument overrides this value.
-
-### Change Target Site
-```bash
-pct enter <CTID>
-nano /etc/systemd/system/bind.service
-
-# Add this line under [Service]:
-Environment="ABB_URL=http://new-audiobook-site.com"
-
-# Reload and restart:
-systemctl daemon-reload
-systemctl restart bind
-```
+### Scrape Interval (`SCRAPE_INTERVAL`)
+Minutes between scrapes, 15 to 1440. Default 60.
 
 ## RSS Feed Authentication
 
@@ -138,10 +111,10 @@ exactly what the upstream sent.
 `BIND_TRUSTED_PROXIES` and `BIND_ALLOWED_IPS` are admin-managed keys, read at
 request time in this order:
 
-1. The process environment (Docker `environment:`, a systemd `Environment=` or
-   `EnvironmentFile=` line), when set to a non-empty value.
-2. `config.env` in the data folder (`/app/data/config.env` in Docker,
-   `/opt/bind/data/config.env` native). Edits apply within seconds, no restart.
+1. The container environment (`docker run -e`, Compose `environment:`), when set
+   to a non-empty value.
+2. `config.env` in the data folder (`/app/data/config.env`). Edits apply within
+   seconds, no restart.
 3. The built-in default.
 
 The environment wins so that existing deployments behave exactly as before and an
@@ -166,21 +139,20 @@ session cookie must be sent over plain HTTP.
 reverse proxy, or any setup where the browser reaches BIND over `https://`.
 Without it, the session cookie can leak over an accidental plain-HTTP hop. Like
 `BIND_TRUSTED_PROXIES`, this key is admin-managed (set it in `config.env` in the
-data folder, or in the environment) and is intentionally **not** editable from the Settings UI; a UI save
+data folder, or in the container environment) and is intentionally **not** editable from the Settings UI; a UI save
 preserves whatever value is already on disk.
 
 ## See Current Configuration
 
-View active environment variables:
+The saved settings file:
 ```bash
-systemctl show bind --property=Environment
+docker exec bind cat /app/data/config.env
 ```
 
-View complete service file:
+Variables set on the container:
 ```bash
-systemctl cat bind
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bind
 ```
+(Do not paste this output publicly: it can include proxy passwords and `FLASK_SECRET_KEY`.)
 
----
-
-**Note**: All changes require systemd reload + service restart to take effect. Configuration is persistent across reboots.
+A sample file with every key is in the repository as `config.env.example`.
