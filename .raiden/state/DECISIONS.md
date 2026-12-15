@@ -38,3 +38,13 @@
 - Context: finding F-J2. Both copies are gitignored and untracked, share one manifest and identical source, and differed only in their lockfiles (68,970 vs 62,953 bytes). Re-audited 2026-11-24, both carried advisories (the working copy 1 critical, 7 high, 1 moderate; the kit copy 4 high, 3 moderate), because new advisories had been published since 2026-07.
 - Result: `npm audit` on the reconciled lockfile reports 0 critical and 1 high (zod, tracked as F-J3). `npm ci` and `npm run validate` pass on the working copy (all three token files). The previous lockfiles are backed up outside the repo; the kit copy's `node_modules` was not reinstalled.
 - Rationale: reconciling needs no deletion and removes the divergence, which was the actual risk. Retiring one copy would have removed a reference kit nobody asked to remove.
+
+## D-006
+
+- Date: 2026-12-14
+- Status: Active
+- Decision: BIND is a Docker-first project. The product is one foundational Docker image, released continuously, with platform packages (template, app definition or Compose file, plus a guide) for NAS operating systems: Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM and MOS first, two or three more later. The native install tree (Proxmox LXC installer, shell installers, update script, systemd units, manual Python setup) is retired and will be removed.
+- Support policy: first-line support only for operating systems that are primarily NAS systems. The image may run anywhere Docker runs, including hypervisors such as Proxmox, but those are not supported platforms.
+- Rationale: the owner's research concluded that a Docker image reaches the NAS systems people run, and a host-specific installer does not. One image with per-platform packaging keeps development deviation small: one codebase, one build, one thing to test. A platform gets its own image variant only if it needs different image contents.
+- Testing: only Unraid can be tested on real hardware for now. Other platform packages are built from documentation and marked preliminary until confirmed.
+- Consequences: D-004 (two Dockerfiles) is to be revisited in the foundational image work. Audit finding F-M2 is resolved by removing the native code. The first Docker-first release is proposed as 3.0.0. Plan and phases: `docs/ROADMAP.md`; loops P0 to P5 in `OPEN_LOOPS.md`.

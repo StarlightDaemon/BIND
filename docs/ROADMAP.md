@@ -1,120 +1,121 @@
 # BIND Roadmap
 
-## Project Philosophy
+> **Status, December 2026: BIND is pivoting to a Docker-first project.** This page is the plan. Nothing below is released yet unless it says so. Decision record: D-006 in `.raiden/state/DECISIONS.md`.
 
-**BIND is designed to stay slim, focused, and maintainable.**
+## Direction
 
-We prioritize:
-- 📦 **Simplicity** - Do one thing well
-- 🎯 **Focus** - Archive metadata, nothing more
-- 🧹 **Minimal** - Keep codebase small and clean
-- 📚 **Documentation** - Over feature bloat
+BIND is developed and released as a Docker image. The pitch is short: pull the image, attach storage with whatever tooling your platform has, and it runs.
 
----
+- **One foundational image** is the product. It is built once, for the common processor types, and published under one name.
+- **Platform packages** sit on top of it for the NAS operating systems people actually run. A package is the small set of files a platform needs to offer BIND as an app (a template, an app definition or a Compose file) plus an install guide with that platform's defaults.
+- **The native install tree is retired.** The Proxmox LXC installer, the generic Linux installers, the update script and the systemd units are no longer developed and will be removed (phase 1). v2.2.0 is the last release that carries them.
 
-## v1.0 - Proxmox LXC Production Release ✅
+### Why one image and not one image per platform
 
-**Status**: Feature-complete and production-ready  
-**Focus**: Proxmox LXC deployment with one-line installer  
-**Goal**: Stable, well-documented, single-platform release
+What differs between NAS platforms is mostly how an app is described to the platform and which defaults it starts with (storage paths, user and group IDs), not what is inside the image. Keeping the differences in packaging means one codebase, one build and one thing to test. If a platform ever needs different image contents, it gets a tagged variant built from the same Dockerfile with a build argument. No such case is known yet.
 
-This release establishes BIND as a production-ready Proxmox application. No new features planned.
+## Support policy
 
----
+| Tier | What it covers | What it means |
+| --- | --- | --- |
+| Supported | NAS operating systems with a platform package below | Install guide, platform defaults, issues accepted |
+| Works, unsupported | Anything else that runs Docker, including hypervisors such as Proxmox, desktops and plain Linux servers | The generic image and Compose file should work; no platform-specific help |
+| Retired | Native installs (LXC installer, shell installers, systemd units, manual Python setup) | No fixes; removed in phase 1 |
 
-## v1.1 - Stability Overhaul ✅
+## Phases
 
-**Status**: Complete  
-**Focus**: Hybrid Cloudflare defense and reliability improvements
+Each phase is one or more loops in `.raiden/state/OPEN_LOOPS.md` (IDs in brackets).
 
-- ✅ Circuit breaker pattern for rate limiting
-- ✅ curl_cffi TLS masquerading
-- ✅ Global deduplication
-- ✅ Graceful shutdown handling
-- ✅ File retention policy (90-day auto-cleanup)
+### Phase 0: plan and records [P0] (this change)
 
----
+- Record the decision (D-006), this roadmap and the loops.
+- README: pivot banner, Docker-only install instructions, native instructions removed.
 
-## v1.2 - Long-Term Support (LTS) ✅
+### Phase 1: retire the native install tree [P1]
 
-**Status**: Current LTS Release  
-**Focus**: Hardening and cleanup for long-term maintenance
+- Remove `scripts/install-proxmox-lxc.sh`, `scripts/install.sh`, `scripts/install-interactive.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh` and `deployment/*.service`.
+- Remove the `/opt/bind` special cases in `src/config_manager.py` and `src/security.py`, the systemd restart path in the settings code, and their tests. This also resolves audit finding F-M2 (the `/opt/bind/config.env` trap) by deleting the code it lives in.
+- Rewrite the docs that assume a native install: `docs/TROUBLESHOOTING.md`, `docs/CLEANUP_GUIDE.md`, `docs/FAQ.md`, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/USAGE.md`.
+- Write a short migration note: how to carry an existing `data/` folder (database, credentials, settings) into the container's data volume.
 
-### Completed
-- ✅ Fixed Docker Compose (dual-service architecture)
-- ✅ Added missing `curl_cffi` dependency
-- ✅ Removed development artifacts
-- ✅ Source directory cleanup
+### Phase 2: the foundational image [P2]
 
-### Maintenance Mode
-BIND v1.x is now in **maintenance-only mode**:
-- ✅ Critical bug fixes only
-- ✅ Security patches as needed
-- ❌ No new features (deferred to v2.0)
+What the published image is today, measured on the current build: one processor type (amd64), 698 MB, runs as a fixed user 1001, two writable folders (`/app/data`, `/app/logs`), health check wired, both processes supervised under `tini`.
 
----
+Target:
 
-## v2.0 / v2.1 - Feature Expansion ✅
+- **Processor types:** amd64 and arm64 under one image name, so ARM-based NAS models work. 32-bit ARM is out of scope unless every dependency ships wheels for it.
+- **User and group IDs:** honour `PUID` and `PGID` (start as root, fix ownership of the data folder, drop privileges), and also run correctly when the platform sets the user itself (`--user`, Compose `user:`). This removes the "make the folder writable by user 1001" step.
+- **Storage:** one data mount is all a user must provide. Logs go to the container log by default, with file logs optional.
+- **Size and contents:** build compiled dependencies in a build stage and leave compilers out of the final image.
+- **One Dockerfile:** revisit D-004 and fold the two Dockerfiles into one, so the image people pull is the image the Compose file runs.
+- **A ready-to-use `compose.yaml`** that pulls the published image, next to the existing build-from-source one.
+- **Metadata:** standard OCI labels (source, version, licence), a documented port and volume list, and `TZ` support.
+- **Tests:** a container smoke test in CI (start, wait for healthy, check `/health`, check that data survives a restart, check both user-ID modes).
 
-**Status**: Complete (shipped June 2026)  
-**Focus**: Metrics visibility, operational health, and CI hardening
+### Phase 3: release channels [P3] (needs the owner's approval: CI workflow change)
 
-### Delivered
+Today `latest` is rebuilt on every push to `main`, so a NAS that auto-updates would pull unreleased work.
 
-#### 🎛️ Web UI Configuration Panel ✅
-- `/settings` route with Vesper UI styling
-- Change target URL, scraping interval, proxy settings, circuit breaker thresholds
-- `config.env` file-backed; no SSH required
+- `latest` and `X.Y.Z` / `X.Y`: tagged releases only.
+- `edge`: the current `main`.
+- Branch test tags (for example `test-<branch>`): for trying a change on a real NAS before it merges.
+- Consider mirroring to GitHub Container Registry so users aren't bound to Docker Hub pull limits.
 
-#### 🗄️ SQLite Storage (v1.7.0) ✅
-- `MagnetStore` with FTS5 full-text search replaced flat-file storage
-- Schema migrations via `migrate.py`
+### Phase 4: platform packages [P4]
 
-#### 🔒 Authentication (v1.3.0) ✅
-- Setup wizard, password protection, brute-force lockout
-- IP allowlist, CSRF protection, audit log
+One platform at a time, each in its own `platforms/<name>/` folder with its package files and guide.
 
-#### 📊 Metrics Dashboard (v2.0.0) ✅
-- Color-coded scrape history at `/metrics`
-- 7/30-day counts, success rate
-- `scrape_runs` table in SQLite
+| Platform | Package form | Status | Notes and research to do |
+| --- | --- | --- | --- |
+| Unraid | Community Applications XML template | Can be tested on real hardware | `unraid/bind.xml` exists. Needs an icon, Unraid's usual IDs (99/100) through `PUID`/`PGID`, appdata path defaults. Research: current Community Applications submission rules. |
+| TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Preliminary | Research: current custom-app format, the default apps user and dataset permissions, catalog contribution rules. |
+| OpenMediaVault | Compose file for the Compose plugin | Preliminary | Research: plugin conventions for shared folders and user IDs. |
+| Synology DSM | Container Manager project (Compose) | Preliminary | Research: DSM version floor, folder permissions under `/volume1/docker`, ARM models. |
+| MOS | MOS Hub template | Preliminary | Research: the Hub's template format and how third-party templates are submitted. MOS is young and still changing. |
+| Candidates for later | QNAP Container Station, CasaOS/ZimaOS, a generic Portainer and Compose guide (covers ASUSTOR, UGREEN, TerraMaster and others) | Not started | Pick two or three by how many people use them. |
 
-#### 🔍 Domain Resilience Probe (v2.0.0) ✅
-- `probe_target()` classifies target as reachable / cloudflare_block / wrong_content / unreachable
-- Cached result in `/health`; daemon warns at startup
+**Preliminary** means built from the platform's documentation and not yet run on that platform. A preliminary package says so at the top of its guide and stays that way until someone confirms it on real hardware.
 
-#### 📈 Codecov Integration (v2.1.0) ✅
-- Public coverage badge, per-PR delta reporting
-- Coverage gate at 75%
+### Phase 5: hand-off to a download client [P5] (later, not designed)
 
----
+Today BIND serves an RSS feed and the torrent client polls it. A later step is to hand releases to a client directly. Scope, clients and safety rules are undecided. Download management itself stays the client's job.
 
-## Rejected Ideas
+## Versioning
 
-These features were considered but rejected to keep BIND focused:
+Removing the native install is a breaking change for anyone who used it, so the first Docker-first release is proposed as **3.0.0**. Phases 1 to 3 land before it; platform packages can follow in 3.x releases.
 
-❌ **Keyword Filtering** - Use torrent client's RSS filters instead  
-❌ **RSS Pagination** - 100 items is sufficient  
-❌ **Multi-source Support** - Focused on AudioBookBay only  
-❌ **Download Management** - That's the torrent client's job  
+## Old releases
 
----
+v1.0 through v2.2.0 are the native-install era. Whether to withdraw them from the GitHub Releases page and Docker Hub, or keep them marked as legacy, is an open decision for the owner. Git history keeps them either way.
 
-## Design Principles
+## Open questions
 
-1. **No Feature Creep** - Reject features that add complexity
-2. **Delegate to Client** - Let torrent clients handle filtering/management
-3. **Documentation > Code** - Explain well rather than over-engineer
-4. **Stability > Features** - Don't fix what isn't broken
+1. Withdraw or keep the old releases (see above).
+2. Confirm 3.0.0 as the version for the first Docker-first release.
+3. Which two or three extra platforms to add after the first five.
+4. Whether to mirror the image to GitHub Container Registry.
+5. Frontend tests (F6) are still deferred; a container smoke test does not replace them.
 
----
+## Design principles
 
-## Contributing
+1. **No feature creep.** Reject features that add complexity.
+2. **Delegate to the client.** Let torrent clients handle filtering and download management.
+3. **One image.** Platform differences live in packaging, not in forks of the code.
+4. **Stability over features.** Don't fix what isn't broken.
 
-If you'd like to propose a feature:
-1. Open a GitHub issue first
-2. Explain the use case and why the torrent client can't handle it
+## Rejected ideas
 
----
+- **Keyword filtering:** use the torrent client's RSS filters.
+- **RSS pagination:** 100 items is sufficient.
+- **Multi-source support:** BIND is focused on one source.
+- **Download management:** the torrent client's job.
 
-**BIND v2.1 is feature-complete.**
+## History
+
+- **v1.0 to v1.2:** Proxmox LXC installer, stability work, long-term-support cleanup.
+- **v1.3 to v1.7:** authentication, SQLite storage with full-text search, settings page, Docker Hub publishing.
+- **v2.0 to v2.2 (June 2026):** metrics dashboard, domain resilience probe, coverage reporting. v2.2.0 is the last native-install release.
+- **December 2026:** repository-wide security review, maintenance audit, then the Docker-first decision (D-006).
+
+Release notes: `docs/RELEASES.md` and `CHANGELOG.md`.

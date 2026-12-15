@@ -1,5 +1,7 @@
 # BIND Installation Scripts
 
+> **Retired (December 2026).** BIND is now a Docker-first project (decision D-006). The native installers described here are unmaintained and will be removed; `build-frontend.sh` stays. Install with Docker: see the main [README](../README.md) and the [roadmap](../docs/ROADMAP.md).
+
 The native installers require Python 3.11.5 or newer. Existing installs reuse the interpreter in `venv/bin/python`; check its version before an upgrade. The Proxmox installer provisions Ubuntu 24.04.
 
 ## 🚀 Primary Installer (Recommended)

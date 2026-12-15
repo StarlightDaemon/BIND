@@ -1,9 +1,11 @@
 # Goals
 
-## Current Phase: Production Maintenance
+## Current Phase: Docker-first pivot (D-006)
 
-BIND is production-ready at v2.2.0. Active goals:
+BIND v2.2.0 is the last native-install release. Active goals:
 
+- Deliver one foundational Docker image and platform packages for NAS operating systems, following `docs/ROADMAP.md`.
+- Retire the native install tree.
 - Maintain SQLite backend stability; monitor for schema drift or FTS5 edge cases.
 - Keep Cloudflare-resistance layers current as upstream anti-bot measures evolve.
 - Maintain CI passing on all commits.

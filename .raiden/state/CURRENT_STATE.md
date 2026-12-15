@@ -2,8 +2,8 @@
 
 ## Status
 
-Production / Long-Term Maintenance.
-Version v2.2.0 shipped 2026-06-21.
+Pivoting to a Docker-first project (D-006, 2026-12-14). Planning stage: no code has changed for the pivot yet.
+Version v2.2.0 shipped 2026-06-21 and is the last native-install release; the first Docker-first release is proposed as 3.0.0.
 
 ## Branch
 
@@ -11,9 +11,12 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-573 tests passed locally on Python 3.13 with the compiled frontend. Branch coverage measurement was enabled. Total coverage was 94.39%.
+588 tests passed locally on Python 3.13 with the compiled frontend (2026-12-12, after the maintenance audit fixes). Branch coverage measurement was enabled. Total coverage was 94.38%.
 
 ## Recent Work
+
+- 2026-12-14 Docker-first decision recorded (D-006). Roadmap rewritten as the pivot plan, README given a pivot banner and Docker-only install text, loops P0 to P5 opened. Native install paths are retired and await removal (P1).
+- 2026-12-11 maintenance audit: per-IP lockout fix, `config.env` security keys honoured, doc corrections (F-M1 to F-M3). 588 tests passed locally.
 
 - 2026-12-03 repository review addressed authentication, scraper and configuration boundaries, SQLite upgrades, daemon liveness and deployment safety. See the December review entries in OPEN_LOOPS.md and the upgrade notes in CHANGELOG.md. The supported Python floor is 3.11.5.
 

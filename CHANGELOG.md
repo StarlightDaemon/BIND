@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
 
 ### Changed
+- **BIND is now a Docker-first project (D-006).** The Proxmox LXC installer, the shell installers, the update script and the systemd units are retired: unmaintained from now on and due for removal. The README installs with Docker only, and `docs/ROADMAP.md` is the plan (foundational image, release channels, platform packages for NAS operating systems).
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
 
