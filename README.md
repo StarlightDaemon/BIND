@@ -113,7 +113,7 @@ cd BIND
 docker compose up -d
 ```
 
-This builds a two-container variant (daemon and web server as separate services) from the repository's `docker-compose.yml`.
+This builds the same image as the published one (`docker/Dockerfile.single`) from your checkout and runs it as one container named `bind`. If you used the older two-container version of this Compose file, add `--build --remove-orphans` once; see [the migration notes](docs/MIGRATION.md#from-the-older-two-container-compose-file).
 
 </details>
 
@@ -217,7 +217,7 @@ BIND/
 │   ├── config_manager.py       # Environment / config.env loading
 │   └── security.py             # Auth, setup wizard, brute-force lockout
 ├── docker/
-│   ├── Dockerfile.single       # Single-container Docker image (the published one)
+│   ├── Dockerfile.single       # The one image recipe (published image and Compose build)
 │   └── entrypoint.sh           # Starts and supervises both processes
 ├── unraid/
 │   └── bind.xml                # Unraid template

@@ -1,55 +1,35 @@
-# Uses the dual-container Dockerfile at repo root.
-# bind-daemon and bind-rss run as separate supervised services.
+# Builds BIND from this checkout and runs it as one container.
+# The build uses docker/Dockerfile.single, the same recipe as the published
+# image, so what runs here is what people pull.
+#
+# To run the published image without building, use platforms/generic/compose.yaml.
+#
+# Upgrading from the older two-container version of this file
+# (bind-daemon and bind-rss)? Run:
+#   docker compose up -d --build --remove-orphans
+# Your data volume is reused. See docs/MIGRATION.md.
 services:
-  # Daemon: Scrapes AudioBookBay every 60 minutes
-  bind-daemon:
-    build: .
-    image: bind:latest
-    container_name: bind-daemon
+  bind:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.single
+    image: bind:local
+    container_name: bind
     restart: unless-stopped
-    environment:
-      - PYTHONUNBUFFERED=1
-      - BIND_DB_PATH=/app/data/bind.db
-    volumes:
-      - data:/app/data
-      - logs:/app/logs
-    # Interval comes from SCRAPE_INTERVAL (env or config.env), not a hardcoded
-    # flag — a CLI --interval would override config and the Settings UI (ARCH-6).
-    command: [ "python", "-m", "src.bind", "daemon" ]
-    healthcheck:
-      test: ["CMD", "python", "-m", "src.healthcheck"]
-      interval: 30s
-      timeout: 10s
-      start_period: 30s
-      retries: 3
-
-  # RSS Server: Serves Web UI and RSS feed on port 5050
-  bind-rss:
-    build: .
-    image: bind:latest
-    container_name: bind-rss
-    restart: unless-stopped
-    environment:
-      - PYTHONUNBUFFERED=1
-      - BIND_DB_PATH=/app/data/bind.db
-      # Optional: pin the Flask session key so sessions survive image rebuilds.
-      # If unset, a key is auto-generated and saved to /app/data/.secret_key.
-      # - FLASK_SECRET_KEY=your_key_here
     ports:
       - "5050:5050"
+    # Optional. The container starts as root, gives /app/data to PUID:PGID
+    # (default 1001:1001) and then runs as that user.
+    # App settings (target site, scrape interval, proxies, login) belong on the
+    # Settings page; a variable set here locks that setting.
+    # environment:
+    #   PUID: "1000"
+    #   PGID: "1000"
+    #   TZ: "Europe/London"
     volumes:
       - data:/app/data
-      - logs:/app/logs
-    command: ["gunicorn", "--workers", "2", "--bind", "0.0.0.0:5050", "--timeout", "30", "src.rss_server:app"]
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=5).status==200 else 1)"]
-      interval: 30s
-      timeout: 10s
-      start_period: 20s
-      retries: 3
-    depends_on:
-      - bind-daemon
+    # The daemon lets a running scrape finish before it stops.
+    stop_grace_period: 2m
 
 volumes:
-  data: # Shared volume for SQLite database and trackers between daemon and RSS server
-  logs: # Shared daemon and security logs
+  data: # Database, settings, credentials and logs

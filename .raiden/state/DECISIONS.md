@@ -25,7 +25,7 @@
 ## D-004
 
 - Date: 2026-06-22
-- Status: Deferred
+- Status: Superseded by D-007 (2026-12-15)
 - Decision: defer consolidation of the two Dockerfiles into a single canonical file.
 - Context: BIND maintains two Dockerfiles for two distinct deployment topologies. The root Dockerfile supports the dual-container docker-compose model, where bind-daemon and bind-rss run as separate services with CMD overridden per service. The docker/Dockerfile.single supports the single-container production model, where tini acts as PID 1 and docker/entrypoint.sh supervises both processes under a single container with HEALTHCHECK wired. The production image published to Docker Hub is always built from docker/Dockerfile.single via .github/workflows/docker-publish.yml. The root Dockerfile is used for local compose development only.
 - Rationale: consolidation would require docker/entrypoint.sh to become mode-aware, conditionally launching one or both processes based on an environment variable, and docker-compose.yml to be refactored accordingly. The production artifact is already hardened via docker/Dockerfile.single and the operational risk of consolidation does not justify the work at this time. Deferred pending an operator decision on whether parity between the local compose image and the published production image is a priority.
@@ -48,3 +48,12 @@
 - Rationale: the owner's research concluded that a Docker image reaches the NAS systems people run, and a host-specific installer does not. One image with per-platform packaging keeps development deviation small: one codebase, one build, one thing to test. A platform gets its own image variant only if it needs different image contents.
 - Testing: only Unraid can be tested on real hardware for now. Other platform packages are built from documentation and marked preliminary until confirmed.
 - Consequences: D-004 (two Dockerfiles) is to be revisited in the foundational image work. Audit finding F-M2 is resolved by removing the native code. The first Docker-first release is proposed as 3.0.0. Plan and phases: `docs/ROADMAP.md`; loops P0 to P5 in `OPEN_LOOPS.md`.
+
+## D-007
+
+- Date: 2026-12-15
+- Status: Active
+- Decision: one Dockerfile. `docker/Dockerfile.single` is the only image recipe. The repository's `docker-compose.yml` builds it from the checkout and runs one container (`bind`) with one data volume. The root `Dockerfile` and the two-container Compose setup (`bind-daemon`, `bind-rss`) are removed. This supersedes D-004.
+- Context: D-006 made the published image the product, and the roadmap's Phase 2 asked that the image people pull be the image the Compose file runs. The two-container variant had drifted: fixed user 1001, a second logs volume, no `PUID`/`PGID`, compilers in the image.
+- Rationale: D-004 deferred the work because one entrypoint would have had to serve both layouts. Dropping the two-container layout removes that need: nothing in the product depends on running the daemon and the web server in separate containers, and one recipe means one thing to build, test and document.
+- Consequences: people who run BIND from a checkout with Compose upgrade once with `docker compose up -d --build --remove-orphans`; the data volume is reused and the old logs volume is left unused (`docs/MIGRATION.md`). The file keeps its path, so the publish workflow needs no change. Checked locally on 2026-12-15: an old two-container project upgraded in place kept its database and session key.

@@ -10,18 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 
 - **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.
-- Building from source needs Python 3.11.5 or later. Both Docker recipes build the UI with Node 24.
+- Building from source needs Python 3.11.5 or later. The image build uses Node 24 for the UI.
 - **The image starts differently.** It starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`, the user earlier images ran as) and drops to that user. Set `PUID`/`PGID` to the owner of your data folder instead of changing the folder's owner. Containers started with `--user` keep working.
+- **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Upgrade a checkout-based install with `docker compose up -d --build --remove-orphans`; the data volume is reused. See `docs/MIGRATION.md`.
 - **Logs moved into the data folder** (`/app/data/logs`). A volume mounted at `/app/logs` is no longer used by the published image and can be removed. Old log files are not carried over.
 - Users sign in once after this update. Changing the administrator password signs out every existing session.
-- Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`. Compose logs now use a shared named volume.
+- Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`.
 - If the old interactive installer was used with an authenticated proxy, rotate that proxy credential: the installed unit file held it in plain text.
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
 
 ### Removed
+- The root `Dockerfile` and the two-container Compose setup (D-007, replaces D-004). One recipe, `docker/Dockerfile.single`, builds everything.
 - The Proxmox LXC installer, the shell installers, the update script, the host cleanup script and the systemd units (`scripts/install*.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh`, `deployment/`), and the `/opt/bind` special cases in the code. `/opt/bind/config.env` is no longer looked for: settings live in `config.env` in the data folder.
 
 ### Added
+- The Settings page shows a setting that is set as a container variable as locked, with a note, and saving no longer claims to have changed it.
 - Image: `PUID`, `PGID` and `UMASK` support, `TZ` (time zone data is now in the image), `BIND_LOG_DIR`, OCI labels, and a clear start-up error when the data folder is not writable.
 - `docker/smoke-test.sh`: checks a built image (start, health, restart persistence, user-ID modes, blank variables).
 - `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far.

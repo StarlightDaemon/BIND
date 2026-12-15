@@ -42,7 +42,7 @@ Each phase is one or more loops in `.raiden/state/OPEN_LOOPS.md` (IDs in bracket
 
 Where it started (the image built from `main` on 2026-12-14, measured): one processor type (amd64), 698 MB, a fixed user 1001, two writable folders (`/app/data`, `/app/logs`), health check wired, both processes supervised under `tini`.
 
-Status (December 2026): the user-ID, storage, size, metadata and `TZ` items below are done, and `docker/smoke-test.sh` checks them against a built image. Still open: publishing arm64 and running the smoke test in CI (both are workflow changes and go with Phase 3), and folding the two Dockerfiles into one.
+Status (December 2026): the user-ID, storage, size, metadata and `TZ` items below are done, and `docker/smoke-test.sh` checks them against a built image. Still open: publishing arm64 and running the smoke test in CI (both are workflow changes and go with Phase 3). The two Dockerfiles were folded into one on 2026-12-15 (D-007), and the Settings page now shows container-set settings as locked.
 
 Target:
 
@@ -50,7 +50,7 @@ Target:
 - **User and group IDs:** honour `PUID` and `PGID` (start as root, fix ownership of the data folder, drop privileges), and also run correctly when the platform sets the user itself (`--user`, Compose `user:`). This removes the "make the folder writable by user 1001" step.
 - **Storage:** one data mount is all a user must provide. Logs go to the container log by default, with file logs optional.
 - **Size and contents:** build compiled dependencies in a build stage and leave compilers out of the final image.
-- **One Dockerfile:** revisit D-004 and fold the two Dockerfiles into one, so the image people pull is the image the Compose file runs.
+- **One Dockerfile (done, D-007):** the two Dockerfiles are folded into one, so the image people pull is the image the Compose file runs.
 - **A ready-to-use `compose.yaml`** that pulls the published image, next to the existing build-from-source one.
 - **Metadata:** standard OCI labels (source, version, licence), a documented port and volume list, and `TZ` support.
 - **Tests:** a container smoke test in CI (start, wait for healthy, check `/health`, check that data survives a restart, check both user-ID modes).

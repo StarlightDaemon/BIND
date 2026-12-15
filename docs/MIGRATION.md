@@ -74,6 +74,20 @@ docker run --rm -v bind_data:/data -v /srv/bind-data:/src:ro alpine sh -c 'cp -a
 ```
 Then start BIND with `-v bind_data:/app/data`. The container sets the ownership of the volume on start (see `PUID` and `PGID`).
 
+## From the older two-container Compose file
+
+Until December 2026 the repository's `docker-compose.yml` ran two containers, `bind-daemon` and `bind-rss`, with a `data` volume and a `logs` volume. It now builds the same image as the published one and runs one container named `bind` with the `data` volume only.
+
+In the folder with your checkout, after `git pull`:
+```bash
+docker compose up -d --build --remove-orphans
+```
+`--remove-orphans` stops and removes the two old containers. Without it the old web container keeps port 5050 and the new one cannot start.
+
+- Your data volume is reused as it is: the database, settings, login and session key carry over.
+- Logs now live in the data volume, under `logs/`. The old `logs` volume is no longer used. List it with `docker volume ls` (its name ends in `_logs`) and remove it with `docker volume rm` when you no longer want the old log files.
+- If your Compose project has a fixed name (a `name:` line or `-p`), keep using it, so Docker finds the same volume.
+
 ## If an older Docker container used `/opt/bind/data`
 
 Some earlier Docker setups mounted a volume at `/opt/bind/data`. Check both `/app/data` and `/opt/bind/data` in the old container for existing state before you remove it. The correct mount for the current image is `/app/data`.

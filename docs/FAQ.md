@@ -146,7 +146,7 @@ Not without code changes. BIND is designed specifically for AudioBookBay. Adding
 Yes. Change the host side of the port mapping (`-p 8080:5050`). Don't forget to update firewall rules.
 
 ### Is there a Docker Compose file?
-Yes. The README has a Compose example that pulls the published image. The `docker-compose.yml` in the repository builds from source and runs the daemon and web server as two containers.
+Yes. The README has a Compose example that pulls the published image. The `docker-compose.yml` in the repository builds the same image from source and runs it as one container.
 
 ### Can I expose BIND to the internet?
 Complete the initial administrator setup on a trusted network. The web UI has built-in authentication. Restrict network access to the feed and put public-facing deployments behind a TLS reverse proxy. See [Configuration](CONFIGURATION.md).

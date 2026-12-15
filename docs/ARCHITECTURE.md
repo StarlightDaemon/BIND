@@ -230,7 +230,7 @@ The container starts as root only long enough to give `/app/data` to `PUID:PGID`
 **Check a built image:** `docker/smoke-test.sh` runs a built image through these start-up cases (user switch, `--user`, unwritable folder, `UMASK`, `TZ`, blank variables).
 
 ### Docker Compose from source
-The repository's `docker-compose.yml` builds the root `Dockerfile` and runs the daemon (`bind-daemon`) and web server (`bind-rss`) as two containers that share a data volume and a logs volume. That variant is unchanged: fixed user 1001, logs in `/app/logs`.
+The repository's `docker-compose.yml` builds the same recipe (`docker/Dockerfile.single`) from the checkout and runs it as one container named `bind` with one data volume. There is no separate two-container variant any more (decision D-007).
 
 The native install (Proxmox LXC, shell installers, systemd) was retired in December 2026 (decision D-006). See [Moving from a native install to Docker](MIGRATION.md).
 
