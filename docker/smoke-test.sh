@@ -155,7 +155,17 @@ docker logs "$prefix-denied" 2>&1 | grep -q "not writable by user 12345:12345" \
     || die "no 'not writable' message in the log"
 ok "refused to start and said why"
 
-step "6. a command replaces the normal start"
+step "6. locked down as app catalogs do it: --user, no capabilities, no new privileges"
+new_volume d 568:568
+vol_d=$vol
+start locked "$vol_d" --user 568:568 --cap-drop ALL --security-opt no-new-privileges
+wait_healthy locked
+expect "processes run as" "$(process_uids locked)" "568"
+[[ $(health locked) == *'"status":"ok"'* ]] || die "/health did not report ok: $(health locked)"
+ok "/health reports ok"
+docker rm -f "$prefix-locked" >/dev/null
+
+step "7. a command replaces the normal start"
 out=$(docker run --rm -v "$vol_a:/app/data" "$image" id -u)
 expect "one-off command runs as" "$out" "1001"
 
