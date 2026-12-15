@@ -10,15 +10,17 @@ The image is amd64 only today. arm64 is planned.
 
 | Platform | Files | Status |
 | --- | --- | --- |
-| Any Docker host | [`generic/`](generic/) (`compose.yaml`, `README.md`) | The Compose file passes `docker compose config` but has not been run as written. The image itself is smoke-tested (`docker/smoke-test.sh`). |
-| Unraid | [`unraid/`](unraid/) (`bind.xml`, `README.md`) | Testable now (owner has hardware), not yet run with this template |
-| TrueNAS Community Edition | [`truenas-ce/`](truenas-ce/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| Synology DSM | [`synology-dsm/`](synology-dsm/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `bind.env`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| MOS | [`mos/`](mos/) (`docker/BIND.json`, `compose/bind/`, `maintainer.json`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| CasaOS and ZimaOS | [`casaos/`](casaos/) (`docker-compose.yml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| QNAP Container Station | [`qnap/`](qnap/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
-| UGREEN UGOS Pro | [`ugreen/`](ugreen/) (`compose.yaml`, `README.md`) | Preliminary: written from documentation, never run on the platform |
+| Any Docker host | [`generic/`](generic/) (`compose.yaml`, `README.md`) | Checked locally (2026-12-15). The image itself is smoke-tested (`docker/smoke-test.sh`). |
+| Unraid | [`unraid/`](unraid/) (`bind.xml`, `check-locally.sh`, `README.md`) | Preliminary: checked locally, not yet run on Unraid. Testable now (owner has hardware). |
+| TrueNAS Community Edition | [`truenas-ce/`](truenas-ce/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| Synology DSM | [`synology-dsm/`](synology-dsm/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `bind.env`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| MOS | [`mos/`](mos/) (`docker/BIND.json`, `compose/bind/`, `maintainer.json`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| CasaOS and ZimaOS | [`casaos/`](casaos/) (`docker-compose.yml`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| QNAP Container Station | [`qnap/`](qnap/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| UGREEN UGOS Pro | [`ugreen/`](ugreen/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
+
+**Checked locally** means the package's Compose file, or the `docker run` command its template describes, was started on a Linux test machine with a locally built image under that platform's usual conditions (its user and group IDs, the owner of its data folder), and the app came up healthy and kept its data across a restart. It says nothing about the platform's own screens, file systems or update handling. Each guide has a "Checked locally" section with the details and a checklist for a test on the real system.
 
 **Preliminary** stays on a package until someone confirms it on real hardware. Each guide says what was not verified.
 

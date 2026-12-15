@@ -1,6 +1,6 @@
 # BIND on CasaOS and ZimaOS
 
-Status: preliminary and untested, 2026-12-15. Written from documentation. Never run on CasaOS or ZimaOS.
+Status: preliminary and untested, 2026-12-15. Written from documentation. Never run on CasaOS or ZimaOS. The Compose file has since been started locally with a locally built image (see "Checked locally"); it has not run on CasaOS or ZimaOS.
 
 This package is one Compose file with an `x-casaos` block for the generic image `starlightdaemon/bind` (amd64 only today; arm64 is planned). You can paste it into the "customized app" screen. The same file is the starting point for a store entry later.
 
@@ -31,6 +31,26 @@ Then open `http://<device-ip>:5050`. BIND asks you to create a login on the firs
 BIND keeps everything in `/app/data`, which is `/DATA/AppData/bind/data` on the device. Back that folder up. The container starts as root, gives `/app/data` to `PUID:PGID` and then drops to that user, so a folder that Docker creates as root is fine.
 
 The file passes `$PUID`, `$PGID` and `$TZ`, the same way the official Jellyfin app does. If your version does not fill them in, the value is blank, which BIND treats as not set, and it runs as 1001:1001.
+
+## Checked locally
+
+On 2026-12-15 `docker-compose.yml` was run on a Linux machine with Docker, using a local build of the image, not the published image and not CasaOS or ZimaOS. Scraping was switched off, and the port was bound to 127.0.0.1 only. Changed for the test: image, container name, port and data path.
+
+- With `PUID=1000`, `PGID=1000` and `TZ` filled in (as the platforms typically do): healthy, `/health` answered, all processes ran as 1000:1000, files belonged to 1000:1000, the time zone applied, and the data and generated secret key survived `down` and `up`.
+- With all three left blank: also healthy, and BIND ran as its defaults, 1001:1001 and UTC, with the same data kept across `down` and `up`.
+- Nothing needed fixing. The Compose file passes `docker compose config -q`.
+
+What this proves: the container starts and keeps its data with the user IDs CasaOS and ZimaOS usually give, and blank values are harmless. What it does not prove: that custom import accepts the file, reads `x-casaos`, fills in `$PUID`, `$PGID` and `$TZ`, or shows the icon. The package stays preliminary.
+
+## Checklist for a test on ZimaOS or CasaOS (or a virtual machine)
+
+1. Use an x86-64 system. Open the custom install screen and import `docker-compose.yml`.
+2. Does it accept the file, including the top-level `name:` and `x-casaos` block? Are title, icon and port 5050 shown?
+3. Are `PUID`, `PGID` and `TZ` filled in? If not, does the app still start?
+4. Install. Is the app healthy, and does its tile open `http://<device-ip>:5050` and show the first-visit login page?
+5. Check the data folder `/DATA/AppData/bind/data`: owner (`ls -ln`) and the presence of `.secret_key`.
+6. Stop, remove and re-install with the same folder. Are the login and settings kept?
+7. Note which menu names you used and update this file.
 
 ## Settings
 

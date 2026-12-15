@@ -1,6 +1,6 @@
 # BIND on Synology DSM
 
-Status: preliminary and untested, 2026-12-14. Written from documentation and third-party guides. Never run on a Synology.
+Status: preliminary, 2026-12-14; checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and third-party guides. Never run on a Synology.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Container Manager Project.
 
@@ -21,7 +21,7 @@ The model lists in the research are third-party and partly from search snippets,
 
 ## Ports
 
-DSM uses 5000 (HTTP) and 5001 (HTTPS) for its own web interface. BIND uses 5050 and is not known to clash, but this is not checked against the full DSM port list. Do not change the port mapping to 5000 or 5001. If you turn on the DSM firewall, allow port 5050 from your network.
+DSM uses 5000 (HTTP) and 5001 (HTTPS) for its own web interface. BIND uses 5050 and is not known to clash, but this is not checked against the full DSM port list. If another service already uses 5050, the container is created but does not start ("port is already allocated" or "address already in use"); change only the left number, for example `"5051:5050"`. Do not change the port mapping to 5000 or 5001. If you turn on the DSM firewall, allow port 5050 from your network.
 
 ## Install
 
@@ -37,7 +37,7 @@ The file uses an absolute path on purpose. Reports say relative paths such as `.
 
 DSM shared folders carry Synology ACLs. Users report that a container then sees odd modes and cannot write, or that `chown` inside the container fails with "Operation not permitted".
 
-By default the container starts as root and tries to give the data folder to 1001:1001. If DSM refuses, BIND carries on as long as the folder is writable by the user it runs as. If it stops with a message that the data folder is not writable, use one of these:
+By default the container starts as root and tries to give the data folder to 1001:1001. If DSM refuses, BIND carries on as long as the folder is writable by the user it runs as. If it stops with a message that the data folder is not writable (the container then keeps restarting; the message is in the project's container log), use one of these:
 
 - Set the owner once over SSH, then restart the project:
 
@@ -68,6 +68,29 @@ sudo docker compose up -d
 ```
 
 Or in the UI: stop the project, use the action that cleans or rebuilds it, and start it again. The menu names are not verified. Back up `/volume1/docker/bind/` before updating. The data is a single SQLite file inside `data/`.
+
+## Checked locally (2026-12-15)
+
+On 2026-12-15 this Compose file was started on a Linux test machine with a rootless Docker, using a locally built image of the same code as the published one (the published image was not used). The image name, the port (bound to the test machine's own loopback address only), the container name and the host folder were changed for the test, and `SCRAPING_ENABLED=false` was added. DSM's refusal to change the owner was simulated by dropping the container's `CHOWN` capability (`cap_drop: [CHOWN]`), with a folder owned by another user (1026:100).
+
+What was run:
+
+- Folder owned by 1026:100, mode 777, default settings: BIND printed "could not change the owner ... continuing", ran as 1001:1001, was healthy, and `/health` answered.
+- Same folder, mode 755 (not writable for 1001): the container stopped at once with "the data folder /app/data is not writable by user 1001:1001" and the fix text, and the restart policy kept restarting it. The message is in the container log.
+- Fixes: `PUID: "1026"` and `PGID: "100"` (no ownership change needed; files were then 1026:100); `user: "1026:100"` (same result); and setting the owner to 1001:1001 on the folder, as the guide says (healthy, files 1001:1001). The key and database survived `down` and `up`.
+- The port clash was not run for this file; it behaved the same way for the other packages (see the QNAP and OpenMediaVault guides).
+
+What this does not prove: nothing ran on a Synology, on DSM's own ACL handling, in the Container Manager Project screen, or with its Docker and Compose versions. Whether a missing `data` folder stops the project is not shown here (the test Docker creates a missing folder by itself). Only an x86-64 machine was used.
+
+### Checklist for a test on a real Synology
+
+1. `uname -m` says `x86_64`; Container Manager is installed; note DSM and Container Manager versions.
+2. Create `/volume1/docker/bind/data` in File Station. Create the Project with the file and start it. Does it start with the folder missing (try once without it)?
+3. Open `http://<nas-ip>:5050`, create the login. `curl http://<nas-ip>:5050/health` answers.
+4. Over SSH: `ls -ln /volume1/docker/bind/data` and `docker top bind` (or `ps`) show which user the app runs as and which owner the files have.
+5. If it stops with "not writable", try `sudo chown -R 1001:1001 /volume1/docker/bind/data`, or `PUID` and `PGID` from `id <username>`; note which worked.
+6. Stop and start the Project: the login still works. Note whether port 5050 clashes with anything.
+7. Try the update steps and write down the real menu names.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # BIND on Unraid
 
-Status: preliminary and untested, 2026-12-14. This template has not been run on Unraid yet. The owner has Unraid hardware and will test it first. It is written from Unraid's documentation and source code.
+Status: preliminary, not run on Unraid, as of 2026-12-15. The template is written from Unraid's documentation and source code. Its values were checked against a locally built image on 2026-12-15 (see "Checked locally"), but the template has not been loaded into Unraid. The owner has Unraid hardware and will test it first.
 
 This is a Docker template for the single generic image `starlightdaemon/bind`. It does not install anything else. The image is amd64 only today, which matches Unraid.
 
@@ -35,17 +35,37 @@ The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and ca
 
 The "Template repositories" box in Docker settings no longer exists in current Unraid, so the flash-drive folder is the way to test a template that is not yet in Community Applications. To change the template, edit the file on the flash drive, reload **Add Container** and pick it again.
 
-## What to check afterwards
+## Checked locally
 
-- The Docker tab shows the container as started, then healthy (the image has a built-in health check).
-- The web page opens from another computer on your network, and the first-visit login screen appears.
-- The data folder holds files owned by `99:100`. In the terminal: `ls -ln /mnt/user/appdata/bind`.
-- Change a setting on the app's Settings page, restart the container and confirm the change is still there.
-- Remove and re-add the container from the saved template. The data and the login must survive.
-- Press **Check for updates** in the Docker tab. With the `latest` tag, Unraid shows "update ready" when a new image is published.
-- If the container stops at once, read its log. A message about the data folder not being writable means the folder belongs to another user. Fix it with `chown -R 99:100 /mnt/user/appdata/bind`.
+Date: 2026-12-15. Run with `check-locally.sh` in this folder, against a locally built image (not the published one), on a Linux machine with rootless Docker. The script reads `bind.xml` and builds the `docker run` command the way Unraid's Docker manager does (bridge network, `TZ`, `HOST_OS`, `HOST_HOSTNAME`, `HOST_CONTAINERNAME`, every Variable including the blank ones as `-e NAME=`, the port, the data path), with test-only changes: the local image, the port bound to `127.0.0.1`, a scratch folder made like a fresh Unraid appdata folder (owner 99:100, mode 0777) instead of `/mnt/user/appdata/bind`, and scraping switched off.
 
-Please report what you saw, including the Unraid version, in an issue on the project's GitHub page.
+Result: all checks passed.
+
+- The container became healthy and `/health` answered on the published port.
+- The app's processes ran as user 99 (the init process `tini` stays root by design). Files in the data folder were owned by `99:100`.
+- The blank optional fields locked nothing: no app setting was pinned by the container, the allowed-IP and proxy values read as unset, the web page was reachable from a private address, and the log showed the default scrape interval and an automatically created secret key.
+- Removing the container and creating it again from the same command kept the data and left the secret key file unchanged.
+- Starting with `PUID=1234`, `PGID=5678` re-owned the folder to that pair.
+- A data folder owned by root was handed back to `99:100` and started normally.
+
+What this proves: the template's values, run as Unraid would pass them, work with the image. What it does not prove: anything about Unraid itself. The template was not loaded into Unraid, the Docker tab, the WebUI link, the update indicator, the file system under `/mnt/user` and Unraid's real folder creation were not seen, and the published image and its tags were not used. The package stays preliminary until the checklist below is done on an Unraid server.
+
+## Test on your Unraid server (checklist)
+
+Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools > System), and the answer to each line.
+
+- [ ] Unraid version: ______
+- [ ] After **Apply**, the Docker tab shows the container started, then healthy. (Note the time it took.)
+- [ ] The data folder `/mnt/user/appdata/bind` was created by Unraid. Was it writable? In the terminal: `ls -ldn /mnt/user/appdata/bind` (expect owner `99 100`) and `ls -ln /mnt/user/appdata/bind` (files owned by `99 100`). Write down the folder's owner and mode before and after the first start, and any message in the container log about the data folder.
+- [ ] **WebUI** in the container menu opens the page, and so does `http://<unraid-ip>:5050` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.
+- [ ] Create the login, change one setting on the app's Settings page, restart the container: the login and the setting are still there.
+- [ ] Remove the container (keep the data folder), then add it again from the saved template (Add Container, User templates, `bind`). The data and the login survive. Write down yes or no.
+- [ ] Press **Check for updates** in the Docker tab. Write down what the container's update column says (up to date, update ready, or "not available"). Only the published `latest` image can give "update ready", and only after a new image is published.
+- [ ] Open the container log. Write down any warnings or errors. A message that the data folder is not writable means it belongs to another user: `chown -R 99:100 /mnt/user/appdata/bind`.
+- [ ] If the log shows "database is locked", note it and try `/mnt/cache/appdata/bind` instead (or a pool path) as the data folder.
+- [ ] Open the template's fields in Advanced View: do PUID, PGID, UMASK and the four optional fields show, with the optional ones empty and the secret key masked?
+
+Please report the written-down answers, including the Unraid version, in an issue on the project's GitHub page.
 
 ## Community Applications submission (later)
 
@@ -78,7 +98,7 @@ Not started. Do this only after the private test passes. Points from the researc
 
 ## Not verified
 
-- Nothing in this template has been run on Unraid.
+- Nothing in this template has been run on Unraid. The local check (2026-12-15) used Docker on Linux with a locally built image, not Unraid.
 - The Unraid behaviour above comes from the `master` (development) branch of Unraid's web interface source, not from a released 7.x or 6.12 build.
 - Whether the "Template" drop-down in current 7.x still lists files in `templates-user` was read from source, not seen on a screen.
 - Whether the file name must start with `my-` for editing and deleting in every version.

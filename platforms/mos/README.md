@@ -1,6 +1,6 @@
 # BIND on MOS
 
-Status: preliminary and untested, 2026-12-14. Written from MOS's documentation and the source of its API. Never run on MOS.
+Status: preliminary and untested, 2026-12-14. Written from MOS's documentation and the source of its API. Never run on MOS. The Compose file has since been started locally with a locally built image (see "Checked locally"); it has not run on MOS.
 
 MOS is young (public alpha in 2025, version 0.6.4-stable on 2026-12-05) and still changing, so the template format may change. This folder holds two drafts for the generic image `starlightdaemon/bind` (amd64 only today). MOS on ARM is experimental, and BIND has no arm64 image yet.
 
@@ -41,6 +41,27 @@ Do not add app settings (target URL, scrape interval, proxies, login) as variabl
 | `architecture` | Documented for plugin and compose templates, not seen in docker templates. It is set to `amd64` in the compose template only. |
 | Whether `.env` values are shown for editing at install time | UNVERIFIED. |
 | `maintainer.json` | Required by the docs. Its keys are from the docs. |
+
+## Checked locally
+
+On 2026-12-15 both templates were run on a Linux machine with Docker, using a local build of the image, not the published image and not MOS. Scraping was switched off, and ports were bound to 127.0.0.1 only.
+
+- **Compose template** (`compose/bind/compose.yaml` and `.env`): started with `docker compose`, with `PUID=500`, `PGID=500` and a data folder owned by 500:500. Healthy, `/health` answered, all processes ran as 500:500, files in the data folder belonged to 500:500, and the data and the generated secret key were the same after `down` and `up`.
+- **Docker template** (`docker/BIND.json`): the equivalent `docker run` (same port, path, `PUID`, `PGID`, `TZ`, and the two optional variables left blank). The data folder was owned by root to start with. Healthy, processes ran as 500:500, the folder was handed to 500:500, and the secret key survived removing and re-creating the container.
+- Nothing needed fixing. All JSON files parse and the Compose file passes `docker compose config -q`.
+
+What this proves: the container starts and keeps its data under MOS's conventions (500:500, a host folder, port 5050), and blank optional variables are harmless. What it does not prove: that MOS reads these files, shows the fields, rewrites the pool path, or installs and updates them. The format of the template itself is still unverified. The package stays preliminary.
+
+## Checklist for a test on MOS (or a MOS virtual machine)
+
+1. Enable Docker and set the AppData folder. Check the pool name, and change `/mnt/cache` in the template if needed.
+2. Add the template repository (or fill in **Add container** by hand) and refresh. Does BIND appear under **Docker > MOS Hub**, with its icon and category?
+3. Install. Are all fields shown (port, path, `PUID`, `PGID`, `TZ`, the two optional ones), and is the Compose `.env` shown?
+4. Is the container healthy? Does the Web UI button open `http://<mos-ip>:5050`? Does the first-visit login page appear?
+5. Which owner does the data folder have (`ls -ln`)? Is `.secret_key` there?
+6. Stop, remove and re-install with the same folder. Are the login and settings kept?
+7. Does the update check work with the `latest` tag?
+8. Write the result in the project's notes and update this file.
 
 ## Adding a repository to MOS Hub (later)
 

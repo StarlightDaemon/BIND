@@ -1,6 +1,6 @@
 # BIND on UGREEN UGOS Pro
 
-Status: preliminary and untested, 2026-12-15. Written from documentation, guides and forum posts. Never run on a UGREEN NAS.
+Status: preliminary, 2026-12-15; checked locally the same day (see "Checked locally"). Written from documentation, guides and forum posts. Never run on a UGREEN NAS.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Project in the UGOS Pro Docker app.
 
@@ -20,11 +20,11 @@ UGREEN's own article says relative paths such as `./data` are created inside the
 
 ## Ports
 
-UGOS Pro's own web interface uses 9999 (HTTP) and 9443 (HTTPS). Port 80 and 443 are taken by UGOS's web server, and 53 by its DNS service. Port 5050 is not named anywhere I found, so the file keeps it. UGREEN publishes no official port list; check with `ss -tlnp` over SSH if the project will not start.
+UGOS Pro's own web interface uses 9999 (HTTP) and 9443 (HTTPS). Port 80 and 443 are taken by UGOS's web server, and 53 by its DNS service. Port 5050 is not named anywhere I found, so the file keeps it. UGREEN publishes no official port list; check with `ss -tlnp` over SSH if the project will not start. If 5050 is taken, the container is created but does not start ("address already in use" or "port is already allocated"); change only the left number, for example `"5051:5050"`.
 
 ## Folder permissions and user IDs
 
-BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. The file leaves `PUID` and `PGID` alone because I found no UGREEN convention for them. Some users report that UGOS folders carry ACLs that block a container user, even when the screen shows the folder as accessible. If BIND stops with a message that the data folder is not writable, try one of these over SSH:
+BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. The file leaves `PUID` and `PGID` alone because I found no UGREEN convention for them. Some users report that UGOS folders carry ACLs that block a container user, even when the screen shows the folder as accessible. If BIND stops with a message that the data folder is not writable (the container keeps restarting and the message is in its log), try one of these over SSH:
 
 - `sudo setfacl -Rm u:1001:rwX /volume1/docker/bind/data`, then restart the project.
 - Or run as your own user: add `PUID` and `PGID` (find them with `id <username>`), and give that user write access.
@@ -47,6 +47,28 @@ Stop the project, pull the image again and deploy again (exact button names not 
 - The names of the buttons in the Project screen.
 - UID values of UGOS users, and how ACLs treat user 1001.
 - Whether a developer route into App Center exists for container apps. UGREEN's developer documentation could not be read.
+
+## Checked locally (2026-12-15)
+
+On 2026-12-15 this Compose file was started on a Linux test machine with a rootless Docker, using a locally built image of the same code as the published one (the published image was not used). The image name, the port (bound to the test machine's own loopback address only), the container name and the host folder were changed for the test, and `SCRAPING_ENABLED=false` was added. UGOS's ACL-managed folders were imitated with the container's `CHOWN` capability dropped.
+
+What was run:
+
+- Folder owned by another user (1000:10, mode 770), default settings: BIND gave the folder to 1001:1001, ran as 1001:1001, was healthy, `/health` answered, and the key and database survived `down` and `up`.
+- With the ownership change refused and the same folder: the container stopped with "the data folder /app/data is not writable by user 1001:1001" and kept restarting. Giving numeric user 1001 write access with an ACL (`setfacl -Rm u:1001:rwX`, the guide's first fix; applied on the test host to the user ID that 1001 has outside the container) made it start. Using `PUID: "1000"` and `PGID: "10"` on a folder owned by 1000:10 also worked, with no ownership change.
+- The relative `./data` alternative started and wrote its data next to the Compose file.
+
+What this does not prove: nothing ran on a UGREEN NAS or in the UGOS Pro Project screen; UGOS's real ACLs, user numbers and port use are unknown. The numbers 1000 and 10 are an example only. Only an x86-64 machine was used.
+
+### Checklist for a test on a real UGREEN NAS
+
+1. Model is an x86-64 DXP model; note the UGOS Pro and Docker app versions.
+2. Check where the Docker shared folder really is; create `bind/data` in it.
+3. **Docker > Project > Create**: paste the file, **Deploy**.
+4. `http://<nas-ip>:5050` opens; `/health` answers; create the login. Note whether 5050 is free (`ss -tlnp`).
+5. Over SSH: `ls -ln` and `getfacl` on the data folder, and `docker top bind`, show the owner, ACL and running user.
+6. If "not writable" appears, try the `setfacl` command from this guide and note whether it works; try `PUID` and `PGID` from `id <username>` as the other route.
+7. Stop and start the project: the login still works. Write down the real button names for update.
 
 ## Sources
 

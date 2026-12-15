@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Settings page shows a setting that is set as a container variable as locked, with a note, and saving no longer claims to have changed it.
 - Image: `PUID`, `PGID` and `UMASK` support, `TZ` (time zone data is now in the image), `BIND_LOG_DIR`, OCI labels, and a clear start-up error when the data folder is not writable.
 - `docker/smoke-test.sh`: checks a built image (start, health, restart persistence, user-ID modes, blank variables, a start with all capabilities dropped).
-- `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far. Later additions: drafts for CasaOS/ZimaOS, QNAP Container Station and UGREEN UGOS Pro, and a first-draft icon.
+- `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far. Later additions: drafts for CasaOS/ZimaOS, QNAP Container Station and UGREEN UGOS Pro, and a first-draft icon. Every package was started locally under its platform's usual user IDs and folder ownership (each guide has a "Checked locally" section and a checklist for a test on the real system); `platforms/unraid/check-locally.sh` repeats that check for the Unraid template.
 
 ### Changed
 - The published image is smaller (698 MB to 297 MB on amd64): compilers stay in a build stage. `/app/data` is the only mount it needs.

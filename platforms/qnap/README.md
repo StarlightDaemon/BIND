@@ -1,6 +1,6 @@
 # BIND on QNAP Container Station
 
-Status: preliminary and untested, 2026-12-15. Written from documentation and community posts. Never run on a QNAP.
+Status: preliminary, 2026-12-15; checked locally the same day (see "Checked locally"). Written from documentation and community posts. Never run on a QNAP.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Container Station 3 application on QTS or QuTS hero.
 
@@ -18,11 +18,11 @@ The image is **amd64 only today**. arm64 is planned. QNAP lists Docker support f
 
 ## Ports
 
-QNAP uses 8080 and 443 (NAS web), 80 (web server), 5000 and 5001 (WebDAV), 5002 to 5005 and 5100 (AMIZcloud), 5027 to 5029 (Qsirch), and 2376, 6443 and 61000 to 62000 for Container Station. 5050 is not in QNAP's published list, so the file keeps it. Other apps you installed may still use it. If `docker ps` shows a clash, change only the left number, for example `"5051:5050"`.
+QNAP uses 8080 and 443 (NAS web), 80 (web server), 5000 and 5001 (WebDAV), 5002 to 5005 and 5100 (AMIZcloud), 5027 to 5029 (Qsirch), and 2376, 6443 and 61000 to 62000 for Container Station. 5050 is not in QNAP's published list, so the file keeps it. Other apps you installed may still use it. If another service already uses it, the application is created but the container does not start (it stays in the "Created" state with "address already in use" or "port is already allocated" in its log or error message); change only the left number, for example `"5051:5050"`.
 
 ## Folder permissions and user IDs
 
-BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. This file leaves `PUID` and `PGID` alone because QNAP has no clear convention: community posts disagree (the `admin` account is reported as 0:0, linuxserver's QNAP guide uses a separate user such as 500:100). If the change of owner is refused and BIND stops with a message that the data folder is not writable, find a user's numbers with `id <username>` over SSH, then either set `PUID` and `PGID` in the file, or set the owner once with `chown -R 1001:1001 /share/Container/bind/data`.
+BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. This file leaves `PUID` and `PGID` alone because QNAP has no clear convention: community posts disagree (the `admin` account is reported as 0:0, linuxserver's QNAP guide uses a separate user such as 500:100). If the change of owner is refused and BIND stops with a message that the data folder is not writable, find a user's numbers with `id <username>` over SSH (the container keeps restarting and the message is in its log), then either set `PUID` and `PGID` in the file, or set the owner once with `chown -R 1001:1001 /share/Container/bind/data`.
 
 ## Settings, `.env` and volumes
 
@@ -46,6 +46,28 @@ Container Station can read a template list from a JSON file that you host (Prefe
 - Whether 5050 is free on a real system.
 - Which models are ARM, and which of those support Docker.
 - The Update steps in the UI.
+
+## Checked locally (2026-12-15)
+
+On 2026-12-15 this Compose file was started on a Linux test machine with a rootless Docker, using a locally built image of the same code as the published one (the published image was not used). The image name, the port (bound to the test machine's own loopback address only), the container name and the host folder were changed for the test, and `SCRAPING_ENABLED=false` was added.
+
+What was run:
+
+- Folder owned by root with mode 777, as an admin-made shared folder might be: healthy in about 6 seconds, `/health` answered, BIND gave the folder to 1001:1001 and ran as 1001:1001. The database and the secret key survived `down` and `up`. A missing `data` subfolder was also created, but only because the test Docker creates missing folders; QNAP's behaviour is not shown.
+- With the ownership change refused (the container's `CHOWN` capability dropped) and a root-owned folder with mode 755: the container stopped with "the data folder /app/data is not writable by user 1001:1001" and kept restarting. With the folder owned by 500:100 and `PUID: "500"`, `PGID: "100"` it ran without any ownership change. With a root-owned folder and those two values it gave the folder to 500:100.
+- A second copy on the same port failed to start ("address already in use"); the container stayed in the "Created" state, not running.
+
+What this does not prove: nothing ran on a QNAP, in Container Station's Create screen (its Compose version, validation, port list), or on QNAP's shared folders. The numbers 500 and 100 are an example only. Only an x86-64 machine was used.
+
+### Checklist for a test on a real QNAP
+
+1. `uname -m` says `x86_64`; note the QTS or QuTS hero and Container Station versions.
+2. Check the `Container` shared folder exists; create `bind/data` in it.
+3. **Applications > Create**: paste the file, **Validate**, **Create**. Does the web URL port setting work?
+4. `http://<nas-ip>:5050` opens; `/health` answers; create the login.
+5. Over SSH: `ls -ln /share/Container/bind/data` and `docker top bind` show owner and running user. If "not writable" appears, try `chown -R 1001:1001` and note whether it works.
+6. Stop and start the application: the login still works.
+7. Try re-creating the application after a pull, and note the real UI steps.
 
 ## Sources
 

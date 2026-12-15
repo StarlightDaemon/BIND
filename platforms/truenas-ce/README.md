@@ -27,6 +27,31 @@ There is no Web UI button for YAML apps. The unofficial `x-portals` key seen in 
 
 Apps, Discover Apps, **Custom App**. Image `starlightdaemon/bind`, tag `latest`. Environment variables `PUID=568` and `PGID=568`. Port: container 5050 to a free host port. Portal: HTTP, path `/`. Storage: Host Path, mounted at `/app/data`, with **Enable ACL** and an entry for 568. Leave the Custom User at its default. The form gives you the Web UI button.
 
+## Checked locally (2026-12-15)
+
+Run on a Linux machine with Docker, not on TrueNAS, using a locally built image. `compose.yaml` was started with only these test changes: local image, loopback port, a scratch folder owned by 568:568 standing in for the dataset, and the scraper switched off.
+
+- The app became healthy and `/health` answered. Its processes ran as 568:568 and everything in the data folder was owned by 568:568.
+- After `down` and `up` the data and the generated secret key were unchanged.
+- Dataset owned by root: the container gave the folder to 568:568 itself and started. When the ownership change is refused (simulated by dropping the CHOWN capability), the app starts only if 568 can already write to the folder (checked with a world-writable folder); otherwise it stops with a message naming the fix. That is why step 2 above asks you to grant 568 write access.
+- The catalog draft's restrictions (user 568, all capabilities dropped, no-new-privileges) were also run by hand: healthy. See the catalog draft's notes.
+
+This does not prove it works on TrueNAS. Not checked: the Install via YAML screen, how TrueNAS treats the Compose file, ZFS or ACL datasets, the Update button, access from other computers, and the published image.
+
+The package stays **preliminary: never run on TrueNAS.**
+
+## Checklist for a test on a real TrueNAS system or virtual machine
+
+1. Use 25.10 or later. Create the dataset first. Note the exact permission screen labels and fix step 2 above.
+2. Paste `compose.yaml` with your pool path. Does the form accept it? Does the app reach "Running"?
+3. Does `http://<truenas-ip>:30050` open, and does the first-visit login appear? Is `/health` reachable?
+4. In a shell: `docker exec <container> id` (expect 568) and `ls -ln` of the dataset (owner 568).
+5. Does the chown work on the dataset, with and without an ACL? Does a refused chown still start the app once 568 has access?
+6. Restart the app and reboot the system: do the login and data survive?
+7. Does the Custom App form route work (the Web UI button)? Does the Update button work for a YAML app?
+8. Is 30050, or port 5050, accepted?
+9. Record the results here and drop "preliminary" only for what was confirmed.
+
 ## Settings
 
 Do not add app settings (target URL, scrape interval, proxies, login) as environment variables. Use the Settings page in BIND. A variable set on the container locks that setting.

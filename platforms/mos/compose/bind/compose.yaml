@@ -1,4 +1,4 @@
-# PRELIMINARY: written from documentation, never run on MOS.
+# PRELIMINARY: checked locally with a locally built image, never run on MOS.
 services:
   bind:
     image: starlightdaemon/bind:latest

@@ -1,6 +1,6 @@
 # BIND on OpenMediaVault
 
-Status: preliminary and untested, 2026-12-14. Written from documentation and the plugin's source. Never run on OpenMediaVault.
+Status: preliminary, 2026-12-14; checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and the plugin's source. Never run on OpenMediaVault.
 
 This package is a Compose file and an env file for the **openmediavault-compose** plugin (omv-extras), for the generic image `starlightdaemon/bind`. The image is amd64 only today. OMV 8 supports amd64 and arm64 only, so Raspberry Pi owners need the planned arm64 image.
 
@@ -20,6 +20,12 @@ This package is a Compose file and an env file for the **openmediavault-compose*
 
 The data is stored in `<Data shared folder>/bind/data`. The path is absolute on purpose. The plugin's backup skips relative `./` mounts. The `# BACKUP` comment on the volume line includes it in backups (the default size limit is 1 GB per volume).
 
+## If something goes wrong
+
+- The container keeps restarting: look at its log (**Services > Compose > Files**, the log action, or `docker logs bind`). Two messages come from BIND itself: "PUID and PGID must be numbers" (use numbers from `id appuser`, not the name) and "the data folder /app/data is not writable" (the folder is owned by someone else and the owner could not be changed; set `BIND_PUID` and `BIND_PGID` to the folder's owner).
+- Empty `BIND_PUID` and `BIND_PGID` mean 1001:1001, and BIND gives the data folder to that user when it starts. If your app user is a different one, set the numbers.
+- The container is created but not running, with "port is already allocated" or "address already in use": another service uses port 5050. Change only the left number in `ports` (for example `"5051:5050"`).
+
 ## Notes on the file
 
 - Ports are written as literal `5050:5050` because the plugin builds its web link from literal ports.
@@ -31,6 +37,32 @@ The data is stored in `<Data shared folder>/bind/data`. The path is absolute on 
 ## Update
 
 Use **Services > Compose > Schedule** with the Update action, or **Pull** then **Up** on the file. If a backup job is also enabled, it runs first and stops the container, which is safe for SQLite. With the `latest` tag an update picks up new images.
+
+## Checked locally (2026-12-15)
+
+On 2026-12-15 this Compose file was started on a Linux test machine with a rootless Docker, using a locally built image of the same code as the published one (the published image was not used). The image name, the port (bound to the test machine's own loopback address only), the container name and the data path were changed for the test, and `SCRAPING_ENABLED=false` was added so the app contacted nothing. Nothing else in the file was changed.
+
+What was run:
+
+- The data folder was prepared like an OMV shared folder (owner root, group `users` 100, mode 2775). The env file was used with the placeholder replaced by that path, the way the plugin does it, in three forms: `BIND_PUID=1002` and `BIND_PGID=100` (the wiki's example numbers), both left empty, and no env file at all.
+- With 1002 and 100: the container became healthy in about 6 seconds, `/health` answered, the app processes ran as 1002, and the files in `bind/data` belonged to 1002:100. The `bind` folder above it was created by Docker and belongs to root.
+- With both empty (or no env file): it ran as 1001:1001 and gave the folder to 1001:1001, even when the folder was owned by another user before. So an empty value does not "keep the folder's owner"; set the two numbers.
+- Taking the container down and up again kept the database content and the generated secret key.
+- A text value such as `BIND_PUID=appuser` makes the container stop at once with the message "PUID and PGID must be numbers", and the restart policy keeps restarting it. Use the numbers from `id appuser`.
+- A second copy on the same host port failed to start ("port is already allocated"); the first one was not affected.
+
+What this does not prove: nothing ran on OpenMediaVault, with the plugin's own Check, Up, backup and update actions, with real omv-extras shared folders (ACLs, `docker` group), or with the published image. Only an x86-64 machine was used.
+
+### Checklist for a test on a real OMV machine
+
+1. Install omv-extras and the Compose plugin; set the Compose Files and Data shared folders.
+2. Create the app user and note its numbers with `id appuser`.
+3. Create the file `bind` from `bind.yml` and `bind.env`, with the two numbers set. Press **Check**: no warning about missing variables or the Data folder.
+4. Press **Up**. Confirm the container is healthy, and that `http://<nas-ip>:5050/health` answers.
+5. Over SSH, `ls -ln <Data folder>/bind/data` shows your numbers as owner; `docker top bind` shows the same user.
+6. Create the login in the web page, then **Down** and **Up**: the login still works.
+7. Run **Pull**, then **Up**, and a backup job once; confirm the container restarts and the data is still there.
+8. Note the OMV and plugin versions, and then change the status line at the top of this guide.
 
 ## Submitting an example upstream (later)
 
