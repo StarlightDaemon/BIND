@@ -1,0 +1,20 @@
+# BIND for Synology Container Manager (Project).
+# PRELIMINARY: written from documentation, never run on a Synology.
+# Kept simple for Docker 24 and an older Compose: no name:, no version:, no healthcheck.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      # 5000 and 5001 are DSM's own ports. 5050 is not known to clash.
+      - "5050:5050"
+    # environment:
+    #   # Run as one of your DSM users instead of the default 1001:1001.
+    #   # Find the numbers over SSH with:  id <username>
+    #   PUID: "1026"
+    #   PGID: "100"
+    #   TZ: "Europe/London"
+    volumes:
+      # Absolute path. Create the folder first: Container Manager does not.
+      - /volume1/docker/bind/data:/app/data

@@ -1,0 +1,16 @@
+# PRELIMINARY: written from documentation, never run on MOS.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      - "${PORT:-5050}:5050"
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      - PUID=${PUID:-}
+      - PGID=${PGID:-}
+      - BASE_URL=${BASE_URL:-}
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-}
+    volumes:
+      - ${APP_DATA:-/mnt/cache/appdata/bind}:/app/data

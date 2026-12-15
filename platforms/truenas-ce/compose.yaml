@@ -1,0 +1,19 @@
+# BIND for TrueNAS Community Edition, "Install via YAML".
+# PRELIMINARY: written from documentation, never run on TrueNAS.
+# The app name comes from the Name field in the TrueNAS form. No top-level name:.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    restart: unless-stopped
+    ports:
+      # host:container. Pick a free host port. 30050 follows the catalog habit of 30000 and up.
+      - "30050:5050"
+    environment:
+      # BIND starts as root, gives /app/data to this user and group, then runs as them.
+      # 568 is the TrueNAS "apps" user and group.
+      PUID: "568"
+      PGID: "568"
+      # TZ: "Europe/London"
+    volumes:
+      # A dataset you created first. Replace POOL and the dataset path.
+      - /mnt/POOL/apps/bind:/app/data

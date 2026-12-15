@@ -1,0 +1,23 @@
+# BIND on any Docker host. Pulls the published image; nothing is built.
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    # Optional. The container starts as root, gives /app/data to PUID:PGID
+    # (default 1001:1001) and then runs as that user.
+    # environment:
+    #   PUID: "1000"
+    #   PGID: "1000"
+    #   TZ: "Europe/London"
+    volumes:
+      # Named volume (simplest):
+      - bind_data:/app/data
+      # Or a host folder instead (remove the line above and the volumes
+      # section below):
+      # - /srv/bind/data:/app/data
+
+volumes:
+  bind_data:

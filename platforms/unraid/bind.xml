@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>bind</Name>
+  <Repository>starlightdaemon/bind:latest</Repository>
+  <Registry>https://hub.docker.com/r/starlightdaemon/bind</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/StarlightDaemon/BIND/issues</Support>
+  <Project>https://github.com/StarlightDaemon/BIND</Project>
+  <Overview>BIND is a self-hosted audiobook RSS indexer. It collects releases on a schedule and serves a filterable RSS feed and a web page on port 5050. On the first visit it asks you to create a login. By default it only answers requests from private network addresses. The target site, scrape interval, proxies and login are managed on the Settings page inside the app, not in this template. Everything BIND stores (database, settings, credentials, logs) lives in the data folder.</Overview>
+  <Category>MediaApp:Books Tools:</Category>
+  <WebUI>http://[IP]:[PORT:5050]</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/bind.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png</Icon>
+  <ReadMe>https://github.com/StarlightDaemon/BIND/blob/main/platforms/unraid/README.md</ReadMe>
+  <Config Name="WebUI Port" Target="5050" Default="5050" Mode="tcp" Description="Port for the web page and the RSS feed." Type="Port" Display="always" Required="true" Mask="false">5050</Config>
+  <Config Name="Data Folder" Target="/app/data" Default="/mnt/user/appdata/bind" Mode="rw" Description="Database, settings, credentials and logs. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/bind</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="User ID BIND runs as. 99 is Unraid user nobody." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="Group ID BIND runs as. 100 is Unraid group users." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="022" Description="Permissions for new files. 022 means only the owner can write." Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+  <Config Name="Public base URL (optional)" Target="BASE_URL" Default="" Description="Leave empty unless BIND sits behind a reverse proxy. Then enter the address clients use, for example https://bind.example.com. Setting it here locks it on the Settings page." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Secret key (optional)" Target="FLASK_SECRET_KEY" Default="" Description="Leave empty. BIND then creates its own key and stores it in the data folder. Set a long random value only if you must keep the same key across data folders." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Allowed IPs (optional)" Target="BIND_ALLOWED_IPS" Default="" Description="Leave empty to use the built-in default, which allows private network addresses only. Setting it here replaces that default." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Trusted proxies (optional)" Target="BIND_TRUSTED_PROXIES" Default="" Description="Leave empty unless a reverse proxy runs in front of BIND. Then enter the proxy address so BIND sees the real client address." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>

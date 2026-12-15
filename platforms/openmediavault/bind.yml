@@ -1,0 +1,22 @@
+---
+# Date: 2026-12-14
+# PRELIMINARY: written from documentation, never run on OpenMediaVault.
+# https://github.com/StarlightDaemon/BIND
+# https://hub.docker.com/r/starlightdaemon/bind
+# Needs: Services > Compose > Settings > Data shared folder set (CHANGE_TO_COMPOSE_DATA_PATH).
+services:
+  bind:
+    image: starlightdaemon/bind:latest
+    container_name: bind
+    ports:
+      - "5050:5050"
+    environment:
+      # Blank values count as "not set" in BIND.
+      - TZ=${TZ:-Etc/UTC}
+      - PUID=${BIND_PUID:-}
+      - PGID=${BIND_PGID:-}
+      - BASE_URL=${BIND_BASE_URL:-}
+      - FLASK_SECRET_KEY=${BIND_FLASK_SECRET_KEY:-}
+    volumes:
+      - CHANGE_TO_COMPOSE_DATA_PATH/bind/data:/app/data # BACKUP
+    restart: unless-stopped
