@@ -22,18 +22,6 @@ def isolated_credentials(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 1. get_base_dir() — /opt/bind branch
-# ---------------------------------------------------------------------------
-
-
-def test_get_base_dir_returns_opt_bind_when_it_exists(monkeypatch):
-    monkeypatch.setattr("os.path.exists", lambda p: p == "/opt/bind")
-    from src.security import get_base_dir
-
-    assert get_base_dir() == "/opt/bind"
-
-
-# ---------------------------------------------------------------------------
 # 2. _rotate_log_if_needed() — rotation branch
 # ---------------------------------------------------------------------------
 

@@ -1,5 +1,4 @@
-import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from src.config_manager import ConfigManager
 
@@ -7,8 +6,6 @@ from src.config_manager import ConfigManager
 class TestConfigManagerInit:
     def test_bind_db_path_env_sets_config_in_data_dir(self, tmp_path, monkeypatch):
         monkeypatch.setenv("BIND_DB_PATH", str(tmp_path / "data" / "bind.db"))
-        monkeypatch.delenv("opt_bind_sentinel", raising=False)
-        # Ensure /opt/bind/config.env doesn't exist in this test (it won't in CI)
         cm = ConfigManager()
         assert cm.config_path == str(tmp_path / "data" / "config.env")
 
@@ -161,50 +158,6 @@ class TestValidate:
         assert "valid proxy URL" in msg
 
 
-class TestRestartDaemon:
-    @patch("subprocess.run")
-    def test_file_not_found_returns_false(self, mock_run, tmp_path):
-        mock_run.side_effect = FileNotFoundError()
-        cm = ConfigManager(config_path=str(tmp_path / "config.env"))
-        success, msg = cm.restart_daemon()
-        assert success is False
-        assert "systemctl not found. Running in development mode?" in msg
-
-    @patch("subprocess.run")
-    def test_timeout_returns_false(self, mock_run, tmp_path):
-        def side_effect(*args, **kwargs):
-            if args[0] == ["systemctl", "daemon-reload"]:
-                return MagicMock()
-            raise subprocess.TimeoutExpired("cmd", 30)
-
-        mock_run.side_effect = side_effect
-        cm = ConfigManager(config_path=str(tmp_path / "config.env"))
-        success, msg = cm.restart_daemon()
-        assert success is False
-        assert "Daemon restart timed out." in msg
-
-    @patch("subprocess.run")
-    def test_called_process_error_returns_false(self, mock_run, tmp_path):
-        def side_effect(*args, **kwargs):
-            if args[0] == ["systemctl", "daemon-reload"]:
-                return MagicMock()
-            raise subprocess.CalledProcessError(1, "cmd", stderr=b"unit error")
-
-        mock_run.side_effect = side_effect
-        cm = ConfigManager(config_path=str(tmp_path / "config.env"))
-        success, msg = cm.restart_daemon()
-        assert success is False
-        assert "unit error" in msg
-
-    @patch("subprocess.run")
-    def test_success_returns_true(self, mock_run, tmp_path):
-        mock_run.return_value = MagicMock()
-        cm = ConfigManager(config_path=str(tmp_path / "config.env"))
-        success, msg = cm.restart_daemon()
-        assert success is True
-        assert "Daemon restarted successfully." in msg
-
-
 class TestWriteConfigPreservesUnknownKeys:
     def test_non_defaults_key_is_preserved_after_write(self, tmp_path):
         """FLASK_SECRET_KEY and other admin keys must survive a UI save."""
@@ -333,16 +286,7 @@ class TestCidrListValidator:
 
 
 class TestConfigManagerInitPaths:
-    def test_uses_opt_bind_path_when_it_exists(self, monkeypatch):
-        monkeypatch.setattr(
-            "src.config_manager.os.path.exists",
-            lambda p: p == "/opt/bind/config.env",
-        )
-        cm = ConfigManager()
-        assert cm.config_path == "/opt/bind/config.env"
-
-    def test_uses_local_fallback_when_no_env_and_no_opt(self, monkeypatch):
-        monkeypatch.setattr("src.config_manager.os.path.exists", lambda p: False)
+    def test_uses_local_fallback_when_no_env(self, monkeypatch):
         monkeypatch.delenv("BIND_DB_PATH", raising=False)
         cm = ConfigManager()
         assert cm.config_path.endswith("config.env")

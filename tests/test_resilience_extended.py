@@ -359,22 +359,9 @@ class TestMigrateCredentials:
 
 
 class TestGetBaseDir:
-    """Cover get_base_dir alternative path (line 45)."""
-
-    def test_returns_opt_bind_when_exists(self, monkeypatch):
-        """get_base_dir returns '/opt/bind' when that path exists."""
-        monkeypatch.setattr("os.path.exists", lambda p: p == "/opt/bind")
-
-        import src.security as sec
-
-        result = sec.get_base_dir()
-        assert result == "/opt/bind"
-
-    def test_returns_project_root_when_opt_bind_missing(self):
-        """get_base_dir returns the project root when /opt/bind doesn't exist."""
+    def test_returns_project_root(self):
+        """get_base_dir returns the folder that holds src/ (no install-path special case)."""
         from src.security import get_base_dir
 
         result = get_base_dir()
-        # Should be a real directory, not /opt/bind (since we're in dev)
-        assert os.path.isdir(result)
-        assert result != "/opt/bind"
+        assert os.path.isdir(os.path.join(result, "src"))

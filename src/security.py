@@ -60,9 +60,7 @@ security_logger = logging.getLogger("BIND.security")
 
 
 def get_base_dir() -> str:
-    """Get BIND base directory."""
-    if os.path.exists("/opt/bind"):
-        return "/opt/bind"
+    """Get BIND base directory: the folder that holds ``src/`` (``/app`` in the image)."""
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

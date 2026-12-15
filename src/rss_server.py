@@ -636,23 +636,17 @@ def api_settings_post() -> Any:
     write_success, write_message = config_manager.write_config(new_config)
     if not write_success:
         return jsonify({"ok": False, "message": write_message}), 400
-    # Scraping/auth/IP-filter flags are read live; keys like ABB_URL and
-    # SCRAPE_INTERVAL are read at daemon startup and still need this restart
-    # (which only works under systemd — hence the honest fallback message).
-    live_note = (
-        "Scraping, auth, and IP-filter changes apply within seconds; "
-        "other settings apply on daemon restart."
-    )
-    restart_success, restart_message = config_manager.restart_daemon()
-    if restart_success:
-        return jsonify(
-            {
-                "ok": True,
-                "message": f"Configuration saved. {live_note} Daemon restarted successfully.",
-            }
-        )
+    # Scraping/auth/IP-filter flags are read live. Keys the daemon reads at
+    # startup (ABB_URL, SCRAPE_INTERVAL, proxy and circuit-breaker settings)
+    # apply the next time the container starts.
     return jsonify(
-        {"ok": True, "message": f"Configuration saved. {live_note} Note: {restart_message}"}
+        {
+            "ok": True,
+            "message": (
+                "Configuration saved. Scraping, auth, and IP-filter changes apply "
+                "within seconds; other settings apply after the container restarts."
+            ),
+        }
     )
 
 

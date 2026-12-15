@@ -2,7 +2,7 @@
 
 BIND (Book Indexing Network Daemon) is a self-hosted audiobook metadata archiver: a scraping daemon that stores releases in SQLite (FTS5 search) and serves an RSS 2.0 feed, a web UI, a metrics dashboard and a settings page, with built-in authentication. Version 2.2.0. It is a public GitHub repository (StarlightDaemon/BIND); a Docker image is published from it.
 
-**Direction (D-006, December 2026): BIND is a Docker-first project.** The product is one Docker image plus platform packages for NAS operating systems. The native install tree (the installers in `scripts/`, `deployment/*.service`, the `/opt/bind` handling in `src/`) is retired: don't improve or fix it, only remove it (loop P1). Judge design choices by how the image behaves on NAS hosts. Plan: `docs/ROADMAP.md`.
+**Direction (D-006, December 2026): BIND is a Docker-first project.** The product is one Docker image plus platform packages for NAS operating systems. The native install tree (the installers, the systemd units, the `/opt/bind` handling in `src/`) was removed in December 2026 (loop P1): don't bring any of it back. Judge design choices by how the image behaves on NAS hosts. Plan: `docs/ROADMAP.md`.
 
 ## Run and test
 
@@ -23,8 +23,8 @@ Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_au
 - `src/`: the daemon (`bind.py`), RSS and web server (`rss_server.py`), config (`config_manager.py`), security, health check; `src/core/` holds scraping, storage, retry and egress
 - `tests/`: the pytest suite
 - `frontend/`: the TypeScript/Vite frontend (no tests yet; see F6)
-- `docker/`, `Dockerfile`, `docker-compose.yml`, `deployment/`, `unraid/`: container and deployment files. Root `Dockerfile` is the two-service compose image; `docker/Dockerfile.single` is the single-container production image (D-004)
-- `scripts/`: retired native installers (pending removal, P1) and `build-frontend.sh`
+- `docker/`, `Dockerfile`, `docker-compose.yml`, `unraid/`: container and platform files. Root `Dockerfile` is the two-service compose image; `docker/Dockerfile.single` is the single-container production image (D-004)
+- `scripts/`: `build-frontend.sh` (builds the web UI from a checkout)
 - `docs/`: user and maintainer documentation
 - `reports/coverage-prompts/`: past prompt files for coverage waves (history; new agent prompts go here as `wave<N>-<letter>-<topic>.md`)
 - `.raiden/state/`: the project records (see below)

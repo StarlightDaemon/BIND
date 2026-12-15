@@ -214,14 +214,6 @@ class TestVerifyCredentials:
 import pytest  # noqa: E402
 
 
-class TestGetBaseDirOptBind:
-    def test_returns_opt_bind_when_exists(self, monkeypatch):
-        import src.security as _sec
-
-        monkeypatch.setattr(_sec.os.path, "exists", lambda p: p == "/opt/bind")
-        assert _sec.get_base_dir() == "/opt/bind"
-
-
 class TestGetSecurityLogPath:
     def test_path_under_base_dir(self, monkeypatch, tmp_path):
         import src.security as _sec

@@ -167,9 +167,8 @@ class TestSettingsRoute:
         assert response.status_code == 200
         assert response.is_json
 
-    def test_settings_post_save_success_and_restart_success(self, client, monkeypatch):
+    def test_settings_post_save_success(self, client, monkeypatch):
         monkeypatch.setattr("src.rss_server.config_manager.write_config", lambda cfg: (True, ""))
-        monkeypatch.setattr("src.rss_server.config_manager.restart_daemon", lambda: (True, ""))
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
         response = client.post(
@@ -178,22 +177,9 @@ class TestSettingsRoute:
             headers={"X-CSRF-Token": "test-token"},
         )
         assert response.status_code == 200
-        assert "restarted successfully" in response.get_json()["message"]
-
-    def test_settings_post_save_success_but_restart_fails(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.config_manager.write_config", lambda cfg: (True, ""))
-        monkeypatch.setattr(
-            "src.rss_server.config_manager.restart_daemon", lambda: (False, "restart err")
-        )
-        with client.session_transaction() as sess:
-            sess["csrf_token"] = "test-token"
-        response = client.post(
-            "/api/settings",
-            json={"ABB_URL": "http://test"},
-            headers={"X-CSRF-Token": "test-token"},
-        )
-        assert response.status_code == 200
-        assert "restart err" in response.get_json()["message"]
+        body = response.get_json()
+        assert body["ok"] is True
+        assert body["message"].startswith("Configuration saved.")
 
     def test_settings_post_write_fails(self, client, monkeypatch):
         monkeypatch.setattr(
@@ -748,7 +734,7 @@ class TestScrapingEnableRoute:
         self, client, monkeypatch, tmp_path
     ):
         """ARCH-2: enabling writes SCRAPING_ENABLED=true and the one-release
-        COMPAT sentinel, but must NOT restart the daemon — the daemon reads
+        COMPAT sentinel; nothing is restarted — the daemon reads
         config live and picks the change up within one loop tick."""
         written = {}
         monkeypatch.setattr(
@@ -760,11 +746,6 @@ class TestScrapingEnableRoute:
             lambda cfg: (written.update(cfg), (True, "ok"))[1],
         )
         monkeypatch.setattr("src.rss_server.get_data_dir", lambda: str(tmp_path))
-
-        def no_restart():
-            raise AssertionError("restart_daemon must not be called by api_scraping_enable")
-
-        monkeypatch.setattr("src.rss_server.config_manager.restart_daemon", no_restart)
         resp = self._post(client)
         assert resp.status_code == 200
         assert "within a few seconds" in resp.get_json()["message"]
@@ -970,9 +951,6 @@ class TestCookieSecureConfig:
         # env (snapshotted by LiveConfig) — no per-test flip needed.
         monkeypatch.setattr("src.rss_server.config_manager.read_config", fake_read_config)
         monkeypatch.setattr("src.rss_server.config_manager.write_config", fake_write_config)
-        monkeypatch.setattr(
-            "src.rss_server.config_manager.restart_daemon", lambda: (True, "restarted")
-        )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "t"
         resp = client.post(

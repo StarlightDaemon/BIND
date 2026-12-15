@@ -1,85 +1,15 @@
-# BIND Installation Scripts
+# BIND scripts
 
-> **Retired (December 2026).** BIND is now a Docker-first project (decision D-006). The native installers described here are unmaintained and will be removed; `build-frontend.sh` stays. Install with Docker: see the main [README](../README.md) and the [roadmap](../docs/ROADMAP.md).
+## `build-frontend.sh`
 
-The native installers require Python 3.11.5 or newer. Existing installs reuse the interpreter in `venv/bin/python`; check its version before an upgrade. The Proxmox installer provisions Ubuntu 24.04.
+Builds the web UI (the TypeScript/Vite project in `frontend/`) into `src/static/dist`. Run it from the repository root when working from a checkout:
 
-## 🚀 Primary Installer (Recommended)
-
-### `install-proxmox-lxc.sh`
-**One-line Proxmox LXC installer** - Creates container and installs BIND automatically.
-
-**Usage:**
 ```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-proxmox-lxc.sh)
+bash scripts/build-frontend.sh
 ```
 
-**Features:**
-- ✅ Auto-creates LXC container
-- ✅ Auto-downloads Ubuntu template if missing
-- ✅ Two modes: Default (zero prompts) or Advanced (full customization)
-- ✅ Professional tteck-style UI
-- ✅ ~3 minute installation
+It needs Node.js 22.12+ (22.x), 24.x or 26.x and npm. The Docker builds run the same build in their own stage, so you don't need this script to build or run the image.
 
-**Default Settings:**
-- Container ID: Next available
-- Hostname: `bind`
-- Memory: 512MB
-- Disk: 4GB
-- Network: DHCP on vmbr0
+## Where did the installers go?
 
----
-
-## 📦 Alternative Installers
-
-### `install.sh`
-**Simple installer** for existing containers/VMs or bare-metal systems.
-
-**Usage:**
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install.sh)
-```
-
-Requires Node.js 24 and npm to build the web UI. Uses default settings (60m interval, port 5050, `/opt/bind`).
-
-### `install-interactive.sh`
-**Interactive installer** with full customization prompts.
-
-**Usage:**
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/install-interactive.sh)
-```
-
-Requires Node.js 24 and npm. Prompts for: install directory, scrape interval, RSS port, proxy settings, custom domain.
-
----
-
-## 🧹 Utilities
-
-### `cleanup-proxmox-host.sh`
-**Comprehensive cleanup script** for removing BIND from Proxmox host.
-
-**Usage:**
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/StarlightDaemon/BIND/main/scripts/cleanup-proxmox-host.sh)
-```
-
-**What it does:**
-- Verifies the host installation and asks for explicit confirmation
-- Stops and disables its systemd services
-- Moves the installation, database and local units under a private recovery directory in `/opt`
-
----
-
-## 📝 Which Script Should I Use?
-
-| Scenario | Script | Command |
-|----------|--------|---------|
-| **Proxmox VE** (fresh install) | `install-proxmox-lxc.sh` | `bash <(curl -sL ...)` |
-| **Existing Container/VM** | `install.sh` | `bash <(curl -sL ...)` |
-| **Need Customization** | `install-interactive.sh` | `bash <(curl -sL ...)` |
-| **Cleanup/Remove** | `cleanup-proxmox-host.sh` | `bash <(curl -sL ...)` |
-
----
-
-**For more details, see the main [README.md](../README.md)**
+The Proxmox LXC installer, the shell installers, the update script and the host cleanup script were removed in December 2026, when BIND became a Docker-first project (decision D-006). v2.2.0 is the last release that carries them. Install with Docker: see the main [README](../README.md). To move an old installation's data into a container, see [docs/MIGRATION.md](../docs/MIGRATION.md).

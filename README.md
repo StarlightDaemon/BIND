@@ -5,7 +5,7 @@
 >
 > **December 2026.** BIND is changing course. From here on it is developed and released as a **Docker image** for NAS operating systems (Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS and more), and for anything else that runs Docker.
 >
-> - **Retired, effective now:** the Proxmox LXC installer, the shell installers, the update script and the systemd units. They are unmaintained and will be removed from the repository. v2.2.0 is the last release that carries them.
+> - **Retired, effective now:** the Proxmox LXC installer, the shell installers, the update script and the systemd units. They have been removed from the repository. v2.2.0 is the last release that carries them.
 > - **Expect breaking changes** on `main` and in the `latest` image while the rebuild is under way. Releases up to v2.2.0 are legacy.
 > - **The plan:** [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -52,7 +52,7 @@ BIND runs as a single Docker container. It is built for NAS operating systems an
 | Any Docker host (generic image and Compose) | Available now |
 | Unraid | Template in [`unraid/bind.xml`](unraid/bind.xml); being reworked |
 | TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS | Planned; see the [roadmap](docs/ROADMAP.md) |
-| Proxmox LXC, shell installers, systemd, manual Python setup | **Retired.** Not maintained; being removed |
+| Proxmox LXC, shell installers, systemd, manual Python setup | **Retired.** Removed from the repository |
 
 Hypervisors such as Proxmox can still run BIND through Docker in a VM or container, but they are not supported platforms.
 
@@ -112,7 +112,7 @@ This builds a two-container variant (daemon and web server as separate services)
 <details>
 <summary><b>Coming from a native install (Proxmox LXC, installer scripts, manual setup)</b></summary>
 
-Those install paths are retired. Your data is the `data/` folder of the old installation (`/opt/bind/data` for the installers): the database `bind.db`, `config.env`, `credentials.json` and `.secret_key`. Stop the old services, copy that folder's contents into the container's `/app/data` volume, make them writable by user ID 1001, and start the container. A fuller migration note will come with the removal of the native install code.
+Those install paths are retired. Your data is the `data/` folder of the old installation (`/opt/bind/data` for the installers): the database `bind.db`, `config.env`, `credentials.json` and `.secret_key`. Stop the old services, copy that folder's contents into the container's `/app/data` volume, make them writable by user ID 1001, and start the container. The full steps are in [docs/MIGRATION.md](docs/MIGRATION.md).
 
 If an older Docker container of yours mounted `/opt/bind/data`, check both `/app/data` and `/opt/bind/data` for existing state before recreating it; the correct target is `/app/data`.
 
@@ -213,8 +213,8 @@ BIND/
 │   └── entrypoint.sh           # Starts and supervises both processes
 ├── unraid/
 │   └── bind.xml                # Unraid template
-├── deployment/                 # Retired systemd units (pending removal)
-├── scripts/                    # Retired native installers (pending removal)
+├── scripts/
+│   └── build-frontend.sh       # Builds the web UI from a checkout
 └── requirements.txt            # Pinned dependencies
 ```
 

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Run from the BIND checkout. Used by the native installers and updater.
+# Run from the BIND checkout to build the web UI into src/static/dist.
+# The Docker builds do this themselves; this script is for local development.
 set -e
 if ! command -v npm >/dev/null || ! node -e '
     const [major, minor] = process.versions.node.split(".").map(Number);
