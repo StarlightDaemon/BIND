@@ -12,14 +12,23 @@ docker logs --tail 100 bind
 One container runs two processes (the daemon and the web server). If either one stops, the container exits so Docker can restart it. The log shows which one failed.
 
 ### "Permission denied" or database errors on start
-The container runs as user ID 1001. A host folder mounted at `/app/data` must be writable by that user:
-```bash
-sudo chown -R 1001:1001 /path/to/bind-data
+By default the container gives `/app/data` to `PUID:PGID` (default `1001:1001`) and runs as that user. If the folder is not writable by that user, the container exits with:
 ```
-Named volumes need no change. Choosing the user ID is planned; see the [roadmap](ROADMAP.md).
+BIND: the data folder /app/data is not writable by user 1001:1001.
+      Fix it on the host, for example:  chown -R 1001:1001 <your data folder>
+      or set PUID and PGID to the owner of that folder.
+```
+Two fixes:
+
+- Set `PUID` and `PGID` to the owner of the host folder (`ls -ln /path/to/bind-data` shows the numbers), for example `-e PUID=1000 -e PGID=1000`.
+- Or change the folder's owner: `sudo chown -R 1001:1001 /path/to/bind-data`.
+
+On shares that use ACLs (Synology-style shares) or some network mounts, the container cannot change the owner and prints "could not change the owner". That is fine if the folder is writable. If it is not, set `PUID` and `PGID` to the folder's owner, or start with `--user UID:GID`. With `--user`, the folder must already be writable by that user.
+
+Named volumes need no change.
 
 ### "exec format error"
-The image is built for amd64 (Intel/AMD) only. ARM builds are planned.
+The image is published for amd64 (Intel/AMD) only. ARM builds are planned.
 
 ### Container shows "unhealthy"
 ```bash

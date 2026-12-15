@@ -40,7 +40,9 @@ Each phase is one or more loops in `.raiden/state/OPEN_LOOPS.md` (IDs in bracket
 
 ### Phase 2: the foundational image [P2]
 
-What the published image is today, measured on the current build: one processor type (amd64), 698 MB, runs as a fixed user 1001, two writable folders (`/app/data`, `/app/logs`), health check wired, both processes supervised under `tini`.
+Where it started (the image built from `main` on 2026-12-14, measured): one processor type (amd64), 698 MB, a fixed user 1001, two writable folders (`/app/data`, `/app/logs`), health check wired, both processes supervised under `tini`.
+
+Status (December 2026): the user-ID, storage, size, metadata and `TZ` items below are done, and `docker/smoke-test.sh` checks them against a built image. Still open: publishing arm64 and running the smoke test in CI (both are workflow changes and go with Phase 3), and folding the two Dockerfiles into one.
 
 Target:
 

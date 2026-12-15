@@ -214,7 +214,7 @@ Reads the last 30 rows from `scrape_runs` and computes:
 │  │ tini (PID 1) ► entrypoint.sh       │  │
 │  │   ├─ daemon (python -m src.bind)   │  │
 │  │   └─ gunicorn (2 workers, :5050)   │  │
-│  │ runs as UID 1001                   │  │
+│  │ runs as PUID:PGID (default 1001)   │  │
 │  └──────┬────────────────┬────────────┘  │
 │  /app/data (volume)   :5050              │
 └─────────┼────────────────┼───────────────┘
@@ -225,8 +225,12 @@ Reads the last 30 rows from `scrape_runs` and computes:
 
 `docker/entrypoint.sh` starts both processes and stops the container if either exits, so Docker's restart policy restarts the pair. `tini` forwards stop signals so both shut down cleanly. The image has a health check on `/health`.
 
+The container starts as root only long enough to give `/app/data` to `PUID:PGID` and drop to that user; no BIND process runs as root. Started with `--user`, it skips that step. Logs go to `/app/data/logs`, so `/app/data` is the only mount.
+
+**Check a built image:** `docker/smoke-test.sh` runs a built image through these start-up cases (user switch, `--user`, unwritable folder, `UMASK`, `TZ`, blank variables).
+
 ### Docker Compose from source
-The repository's `docker-compose.yml` builds the root `Dockerfile` and runs the daemon (`bind-daemon`) and web server (`bind-rss`) as two containers that share a data volume and a logs volume.
+The repository's `docker-compose.yml` builds the root `Dockerfile` and runs the daemon (`bind-daemon`) and web server (`bind-rss`) as two containers that share a data volume and a logs volume. That variant is unchanged: fixed user 1001, logs in `/app/logs`.
 
 The native install (Proxmox LXC, shell installers, systemd) was retired in December 2026 (decision D-006). See [Moving from a native install to Docker](MIGRATION.md).
 

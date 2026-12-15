@@ -41,11 +41,7 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
 
 3. **Leave the settings file as it is.** It may hold a `BIND_DB_PATH` line from the old install. The container ignores that line: the image sets the variable itself, and a variable set on the container beats the file.
 
-4. **Make the folder writable by the container user.** The container runs as user ID 1001 today:
-   ```bash
-   sudo chown -R 1001:1001 /srv/bind-data
-   ```
-   Choosing the user ID is planned; see the [roadmap](ROADMAP.md).
+4. **File ownership.** No manual `chown` is needed. On start, the container gives the folder to `PUID:PGID` (default `1001:1001`). To keep the folder's current owner, add `-e PUID=<uid> -e PGID=<gid>` to the command in step 5. See [Container settings](CONFIGURATION.md#container-settings).
 
 5. **Start the container** with the folder mounted at `/app/data`:
    ```bash
@@ -56,7 +52,7 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
      -v /srv/bind-data:/app/data \
      starlightdaemon/bind:latest
    ```
-   The image is amd64 only today.
+   The image is published for amd64 only.
 
 6. **Verify.**
    ```bash
@@ -74,9 +70,9 @@ Once it works, keep the old folder as a backup for a while, then remove the old 
 Copy the files into a named volume with a throwaway container:
 ```bash
 docker volume create bind_data
-docker run --rm -v bind_data:/data -v /srv/bind-data:/src:ro alpine sh -c 'cp -a /src/. /data/ && chown -R 1001:1001 /data'
+docker run --rm -v bind_data:/data -v /srv/bind-data:/src:ro alpine sh -c 'cp -a /src/. /data/'
 ```
-Then start BIND with `-v bind_data:/app/data`.
+Then start BIND with `-v bind_data:/app/data`. The container sets the ownership of the volume on start (see `PUID` and `PGID`).
 
 ## If an older Docker container used `/opt/bind/data`
 

@@ -71,6 +71,8 @@ docker run -d \
   starlightdaemon/bind:latest
 ```
 
+Optional: add `-e PUID=1000 -e PGID=1000 -e TZ=America/Chicago` before the image name (see below).
+
 ### Docker Compose
 
 ```yaml
@@ -83,6 +85,10 @@ services:
       - "5050:5050"
     volumes:
       - bind_data:/app/data
+    # environment:            # optional; example values
+    #   PUID: "1000"
+    #   PGID: "1000"
+    #   TZ: America/Chicago
 
 volumes:
   bind_data:
@@ -92,8 +98,10 @@ Then open `http://YOUR-HOST:5050/` and follow the setup wizard. The RSS feed is 
 
 **Know before you install (current image, changing during the rebuild):**
 
-- **Storage:** everything BIND keeps (database, settings, credentials) is in `/app/data`. To use a host folder in place of the named volume, mount it at `/app/data` and make it writable by user ID 1001, the user the container runs as. Choosing the user ID is planned.
-- **Processor type:** the image is built for amd64 (Intel/AMD) only. ARM builds are planned.
+- **Storage:** everything BIND keeps (database, settings, credentials, logs) is in `/app/data`. It is the only mount needed. To use a host folder in place of the named volume, mount it at `/app/data`.
+- **User:** the container starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`) and runs BIND as that user. Set `PUID` and `PGID` to the owner of your host folder. Or start with `--user UID:GID`; the folder must then already be writable by that user. See [Troubleshooting](docs/TROUBLESHOOTING.md).
+- **Settings:** `UMASK` and `TZ` are also read at start ([Container settings](docs/CONFIGURATION.md#container-settings)).
+- **Processor type:** the image is published for amd64 (Intel/AMD) only. ARM builds are planned. The image is about 300 MB.
 - **Tags:** `latest` currently follows the `main` branch, so it will change during the rebuild. Tagged releases also publish a version tag (for example `2.2.0`); use one if you want to stay on a fixed release.
 
 <details>
@@ -112,7 +120,7 @@ This builds a two-container variant (daemon and web server as separate services)
 <details>
 <summary><b>Coming from a native install (Proxmox LXC, installer scripts, manual setup)</b></summary>
 
-Those install paths are retired. Your data is the `data/` folder of the old installation (`/opt/bind/data` for the installers): the database `bind.db`, `config.env`, `credentials.json` and `.secret_key`. Stop the old services, copy that folder's contents into the container's `/app/data` volume, make them writable by user ID 1001, and start the container. The full steps are in [docs/MIGRATION.md](docs/MIGRATION.md).
+Those install paths are retired. Your data is the `data/` folder of the old installation (`/opt/bind/data` for the installers): the database `bind.db`, `config.env`, `credentials.json` and `.secret_key`. Stop the old services, copy that folder's contents into the container's `/app/data` volume, and start the container. The container gives the folder to the right user itself (see `PUID` and `PGID`). The full steps are in [docs/MIGRATION.md](docs/MIGRATION.md).
 
 If an older Docker container of yours mounted `/opt/bind/data`, check both `/app/data` and `/opt/bind/data` for existing state before recreating it; the correct target is `/app/data`.
 

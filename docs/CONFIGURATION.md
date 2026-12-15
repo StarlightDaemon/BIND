@@ -31,6 +31,20 @@ These need the container restarted or recreated:
 - `BIND_COOKIE_SECURE`
 - `BIND_PROXY_COOLDOWN` (read only from the container environment)
 
+## Container settings
+
+These are container environment variables, not `config.env` keys. They are read only at container start; change them by recreating the container.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUID` | `1001` | User ID BIND runs as. Set it to the owner of the host folder mounted at `/app/data`. |
+| `PGID` | `1001` | Group ID BIND runs as. |
+| `UMASK` | not set | Octal file creation mask, for example `022`. |
+| `TZ` | not set | Time zone, for example `America/Chicago`. |
+| `BIND_LOG_DIR` | `/app/data/logs` | Folder for `bind.log` and `security.log`. |
+
+A blank variable (`NAME=`) counts as not set. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
+
 ## Available Settings
 
 ### Target Domain (`ABB_URL`)
@@ -49,7 +63,7 @@ Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`.
 The port is not a setting. The container always listens on 5050. Change the host side of the port mapping, for example `-p 8080:5050`.
 
 ### Database path (`BIND_DB_PATH`)
-The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage at `/app/data`. The folder must be local and writable by user ID 1001, on a filesystem that supports SQLite locking.
+The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage at `/app/data`. The folder must be local and writable by the container user (see [Container settings](#container-settings)), on a filesystem that supports SQLite locking.
 
 ### Circuit Breaker Settings
 Fine-tune Cloudflare resilience:

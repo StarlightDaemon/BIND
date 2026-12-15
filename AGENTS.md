@@ -23,7 +23,8 @@ Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_au
 - `src/`: the daemon (`bind.py`), RSS and web server (`rss_server.py`), config (`config_manager.py`), security, health check; `src/core/` holds scraping, storage, retry and egress
 - `tests/`: the pytest suite
 - `frontend/`: the TypeScript/Vite frontend (no tests yet; see F6)
-- `docker/`, `Dockerfile`, `docker-compose.yml`, `unraid/`: container and platform files. Root `Dockerfile` is the two-service compose image; `docker/Dockerfile.single` is the single-container production image (D-004)
+- `docker/`, `Dockerfile`, `docker-compose.yml`: container files. `docker/Dockerfile.single` is the published image (its entrypoint handles `PUID`/`PGID` and supervises both processes); root `Dockerfile` is the two-service build-from-source image (D-004). After changing either, build the image and run `docker/smoke-test.sh IMAGE` (needs a local Docker daemon; it publishes no ports and contacts nothing outside the machine)
+- `platforms/`: one folder per NAS platform (template or Compose file plus a short install doc) over the same image; never a per-platform image. Anything not run on the real platform is labelled preliminary. `unraid/bind.xml` is the old template, superseded by `platforms/unraid/`
 - `scripts/`: `build-frontend.sh` (builds the web UI from a checkout)
 - `docs/`: user and maintainer documentation
 - `reports/coverage-prompts/`: past prompt files for coverage waves (history; new agent prompts go here as `wave<N>-<letter>-<topic>.md`)

@@ -20,7 +20,7 @@ BIND archives publicly available metadata (magnet links), which is legal. Howeve
 
 ### What are the system requirements?
 - A machine that runs Docker (or a NAS operating system with Docker support) on an amd64 (Intel/AMD) processor. ARM builds are planned.
-- Roughly 700 MB of disk for the image, plus the data volume. About 150 MB of RAM in use.
+- Roughly 300 MB of disk for the image, plus the data volume. About 150 MB of RAM in use.
 - Supported platforms are NAS operating systems (Unraid first; TrueNAS Community Edition, OpenMediaVault, Synology DSM and MOS are preliminary and untested). Anything else that runs Docker should work but is unsupported. See the [roadmap](ROADMAP.md).
 
 ### Can I run this on Windows/Mac?
@@ -57,7 +57,7 @@ Yes, on the host side. The container always listens on 5050. Change the port map
 ## Storage
 
 ### How much disk space do I need?
-- **Image**: about 700 MB
+- **Image**: about 300 MB
 - **Per 100k magnets**: ~35-40MB of database
 - **Recommended**: a few GB free for the Docker storage and the data volume
 
