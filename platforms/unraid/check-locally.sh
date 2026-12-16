@@ -41,7 +41,7 @@ trap cleanup EXIT
 # Emits the docker run arguments, one per line, from the template.
 build_args() { # $1 = overrides as NAME=value lines (for variables)
     python3 -I - "$xml" "$hostport" "$data" "$name" "$1" <<'PY'
-import sys, xml.etree.ElementTree as ET
+import shlex, sys, xml.etree.ElementTree as ET
 xml, hostport, data, name, over = sys.argv[1:6]
 o = dict(l.split("=", 1) for l in over.splitlines() if "=" in l)
 r = ET.parse(xml).getroot()
@@ -58,6 +58,8 @@ for c in r.findall("Config"):
     elif t == "Path":
         paths += ["-v", f"{data}:{tgt}:{c.get('Mode') or 'rw'}"]
 out += ["-e", "SCRAPING_ENABLED=false"] + ports + paths
+# Extra Parameters go on the command line as written, before the image name.
+out += shlex.split(r.findtext("ExtraParams") or "")
 print("\n".join(out))
 PY
 }
@@ -89,6 +91,8 @@ step "fresh folder owned by 99:100"
 fresh
 run_it && ok "healthy" || bad "not healthy"
 curl -fsS "http://127.0.0.1:$hostport/health" >/dev/null && ok "/health answers on the published port" || bad "/health"
+stop_timeout=$(docker inspect --format '{{.Config.StopTimeout}}' "$name")
+[[ $stop_timeout == 120 ]] && ok "stop time from Extra Parameters is 120 seconds" || bad "stop time: $stop_timeout"
 # tini (process 1) stays root by design; the check's own sh and cat are skipped.
 users=$(docker exec "$name" sh -c 'for p in /proc/[0-9]*; do awk "/^Name:/{n=\$2} /^Uid:/{print n, \$2}" $p/status; done' \
     | awk '$1!="tini" && $1!="sh" && $1!="cat" {print $2}' | sort -u | tr '\n' ' ')
