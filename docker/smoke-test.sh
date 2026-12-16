@@ -187,4 +187,19 @@ step "9. a command replaces the normal start"
 out=$(docker run --rm -v "$vol_a:/app/data" "$image" id -u)
 expect "one-off command runs as" "$out" "1001"
 
+step "10. a volume mounted at the old path /opt/bind/data is reported, not ignored"
+new_volume f
+vol_f=$vol
+start oldpath "$vol_f" -v "$vol_a:/opt/bind/data:ro"
+wait_healthy oldpath
+docker logs "$prefix-oldpath" 2>&1 | grep -q "data seems to be mounted at /opt/bind/data" \
+    || die "no old-path warning in the log"
+ok "the log warns about /opt/bind/data"
+expect "warnings in one start" "$(docker logs "$prefix-oldpath" 2>&1 | grep -c 'seems to be mounted at')" "1"
+if docker logs "$prefix-default" 2>&1 | grep -q "seems to be mounted at"; then
+    die "the old-path warning appeared in a normal start"
+fi
+ok "a normal start prints no such warning"
+docker rm -f "$prefix-oldpath" >/dev/null
+
 printf '\nAll smoke tests passed for %s\n' "$image"

@@ -67,6 +67,16 @@ if [[ $# -gt 0 ]]; then
     exec "$@"
 fi
 
+# Older Docker setups mounted their volume at /opt/bind/data. That mount is
+# ignored now and the app would start empty, so say so. Only warns: nothing is
+# moved or copied, and the start goes on. Skipped when a command replaces the
+# start (above), so it prints once per container start.
+if [[ -f /opt/bind/data/bind.db && ! -f $DATA_DIR/bind.db ]]; then
+    echo "BIND: WARNING: your data seems to be mounted at /opt/bind/data, but this version reads $DATA_DIR." >&2
+    echo "BIND: BIND will start empty and show first-run setup. Change the mount target to $DATA_DIR and recreate the container." >&2
+    echo "BIND: See docs/MIGRATION.md (If an older Docker container used /opt/bind/data)." >&2
+fi
+
 stopping=false
 trap 'stopping=true' TERM INT
 

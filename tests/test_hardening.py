@@ -224,6 +224,56 @@ class TestFailureCountsExpire:
         assert json.loads(creds.read_text())["failed_by_ip"]["1.1.1.1"]["count"] == 1
 
 
+class TestGlobalFailureCountExpires:
+    @pytest.fixture
+    def creds(self, tmp_path, monkeypatch):
+        path = tmp_path / "creds.json"
+        monkeypatch.setattr(security, "CREDENTIALS_FILE", str(path))
+        monkeypatch.setattr(security, "log_security_event", lambda *args: None)
+        assert security.save_credentials("admin", PASSWORD)[0]
+        return path
+
+    def _seed(self, path, count, last_failed_at):
+        record = json.loads(path.read_text())
+        record["failed_attempts"] = count
+        if last_failed_at is not None:
+            record["last_failed_at"] = last_failed_at
+        path.write_text(json.dumps(record))
+
+    def test_failure_stamps_the_account(self, creds):
+        security.record_failed_login("1.1.1.1")
+        record = json.loads(creds.read_text())
+        assert record["failed_attempts"] == 1
+        assert record["last_failed_at"]
+
+    def test_old_trickle_does_not_lock_everyone_out(self, creds):
+        ceiling = security.GLOBAL_MAX_FAILED_ATTEMPTS
+        self._seed(creds, ceiling - 1, _iso(security.LOCKOUT_DURATION_MINUTES + 5))
+        security.record_failed_login("2.2.2.2")
+        record = json.loads(creds.read_text())
+        assert record["failed_attempts"] == 1
+        assert record["locked_until"] is None
+        assert security.is_account_locked(ip="3.3.3.3")[0] is False
+
+    def test_recent_failures_still_reach_the_ceiling(self, creds):
+        ceiling = security.GLOBAL_MAX_FAILED_ATTEMPTS
+        self._seed(creds, ceiling - 1, _iso(1))
+        security.record_failed_login("2.2.2.2")
+        assert security.is_account_locked(ip="3.3.3.3")[0] is True
+
+    def test_record_without_timestamp_loads_and_restarts_the_count(self, creds):
+        ceiling = security.GLOBAL_MAX_FAILED_ATTEMPTS
+        self._seed(creds, ceiling - 1, None)
+        assert security.load_credentials()["failed_attempts"] == ceiling - 1
+        security.record_failed_login("2.2.2.2")
+        assert json.loads(creds.read_text())["failed_attempts"] == 1
+        assert security.is_account_locked()[0] is False
+
+    def test_file_keeps_private_mode(self, creds):
+        security.record_failed_login("1.1.1.1")
+        assert creds.stat().st_mode & 0o777 == 0o600
+
+
 # --- 4. Control characters in titles -----------------------------------------
 
 
@@ -308,3 +358,23 @@ class TestLockedLoginMessage:
         resp = _login(client, "WrongPass1!")
         assert resp.status_code == 401
         assert resp.get_json()["error"] == "Invalid credentials"
+
+
+# --- 5. Content-Security-Policy ----------------------------------------------
+
+
+class TestContentSecurityPolicy:
+    POLICY = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    )
+
+    @pytest.mark.parametrize("path", ["/", "/api/csrf-token", "/health"])
+    def test_policy_is_sent(self, client, path):
+        assert client.get(path).headers.get("Content-Security-Policy") == self.POLICY
+
+    def test_scripts_stay_strict(self, client):
+        policy = client.get("/").headers["Content-Security-Policy"]
+        script_src = next(p for p in policy.split("; ") if p.startswith("script-src"))
+        assert script_src == "script-src 'self'"

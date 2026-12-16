@@ -114,3 +114,5 @@ If the old container is already gone, nothing else is lost: start the new contai
 ## If an older Docker container used `/opt/bind/data`
 
 Some earlier Docker setups mounted a volume at `/opt/bind/data`. Check both `/app/data` and `/opt/bind/data` in the old container for existing state before you remove it. The correct mount for the current image is `/app/data`.
+
+If a volume is still mounted there, the container log now says so at start: look for `your data seems to be mounted at /opt/bind/data`. Change the mount target to `/app/data` and recreate the container.

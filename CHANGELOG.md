@@ -45,6 +45,7 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - User docs rewritten for Docker (`docs/CONFIGURATION.md`, `FAQ.md`, `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `USAGE.md`, `CLEANUP_GUIDE.md`); new `docs/MIGRATION.md`.
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
+- Image: if a volume is still mounted at the old path `/opt/bind/data` and holds a `bind.db` while `/app/data` has none, the container log now warns about it at start. Nothing is moved. See `docs/MIGRATION.md`.
 
 ### Fixed
 - **Web page on phones:** a menu button now opens the navigation, which could not be reached on a narrow screen. Tables and the statistics tiles fit the screen; the hash column is left out on phones so the Download button stays in view.
@@ -68,6 +69,7 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - Signing out now ends the session on the server. Before, a copied login cookie kept working after sign-out. Signing out ends every session, on every browser.
 - A very large `page` number on the magnet list no longer causes a server error. Page numbers are capped at 1,000,000.
 - Failed sign-in attempts are forgotten after 15 minutes. Before, a few wrong passwords spread over months could add up to a lockout.
+- The account-wide failed sign-in count is forgotten after 15 minutes too. Before, a few wrong passwords a month, from any addresses, could add up to 25 and lock everyone out.
 - A title with hidden control characters no longer breaks the RSS feed for everyone. The characters are removed when a title is saved and when the feed is built.
 
 ### Removed
@@ -77,6 +79,7 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - SHA-pinned all GitHub Actions to immutable commit SHAs to prevent mutable-tag supply-chain drift (F8).
 - Forced `esbuild >=0.28.1` via npm `overrides` to resolve GHSA-g7r4-m6w7-qqqr (F9).
 - BIND now writes a warning to the log, once, when a proxy in front of it is not listed in `BIND_TRUSTED_PROXIES`. Until it is listed, BIND cannot tell visitors apart.
+- BIND now sends a `Content-Security-Policy` header. The web page may only load its own scripts, styles, images and fonts, and may only talk to BIND itself.
 
 ## [2.2.0] - 2026-06-04
 

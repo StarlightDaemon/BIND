@@ -297,9 +297,9 @@ def _is_locked_until(locked_until: Any) -> bool:
 
 def _failure_is_stale(entry: dict[str, Any]) -> bool:
     """
-    True when an entry's last failure is older than the lockout window.
+    True when a record's last failure is older than the lockout window.
 
-    An entry with no (or an unreadable) ``last_failed_at`` was written by an
+    Used for per-IP entries and for the account record's global counter. An entry with no (or an unreadable) ``last_failed_at`` was written by an
     older version, so its age is unknown: treat it as stale rather than let it
     count forever.
     """
@@ -508,6 +508,7 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
                 cleared["global"] = True
             c["locked_until"] = None
             c["failed_attempts"] = 0
+            c["last_failed_at"] = None
             return c
 
         if _locked_update(_clear_global) and cleared.get("global"):
@@ -545,8 +546,13 @@ def record_failed_login(ip: str) -> None:
     events: dict[str, Any] = {}
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
-        # Global counter
+        # Global counter. Failures older than the lockout window no longer
+        # count, so a slow trickle (a few per month) cannot reach the ceiling.
+        # A file from an older version has no stamp, so its count restarts.
+        if _failure_is_stale(creds) and not _is_locked_until(creds.get("locked_until")):
+            creds["failed_attempts"] = 0
         creds["failed_attempts"] = int(creds.get("failed_attempts", 0)) + 1
+        creds["last_failed_at"] = _now_iso()
         events["global_attempts"] = creds["failed_attempts"]
         events["username"] = creds.get("username", "unknown")
 
@@ -622,6 +628,7 @@ def record_successful_login(ip: str) -> None:
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
         events["username"] = creds.get("username", "unknown")
         creds["failed_attempts"] = 0
+        creds["last_failed_at"] = None
         creds["locked_until"] = None
         failed_by_ip = creds.get("failed_by_ip", {})
         if isinstance(failed_by_ip, dict):

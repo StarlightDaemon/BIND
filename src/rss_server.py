@@ -164,11 +164,21 @@ app.config["SESSION_COOKIE_SECURE"] = live_config.get("BIND_COOKIE_SECURE").lowe
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
 
 
+# The single-page app loads only its own scripts, styles, fonts and API. Mantine
+# writes inline styles, so styles allow 'unsafe-inline'; scripts do not.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+
+
 @app.after_request
 def _add_security_headers(response: Response) -> Response:
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
