@@ -4,7 +4,7 @@
 # The root docker-compose.yml builds from this same file.
 #
 # Nothing here is specific to one processor type: the same file can build for
-# amd64 and arm64. The publish workflow builds amd64 only for now.
+# amd64 and arm64, and the publish workflow builds both.
 
 # Stage 1: build the React frontend. The output is plain files, so it is built
 # once on the build machine's own processor type.

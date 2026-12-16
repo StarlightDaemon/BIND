@@ -25,36 +25,48 @@ on:
 permissions:
   contents: read
 
-# One run at a time for each branch or tag. Runs for different refs never
-# share a tag: main moves only edge, version tags move the rest.
+# One run at a time for each branch or tag. main moves only edge; version tags
+# move the rest. Two version tags pushed at the same moment can race for
+# latest, so push them one after the other.
 concurrency:
   group: docker-publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  tests:
-    uses: ./.github/workflows/ci.yml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  build-and-push:
-    needs: tests
+  # Runs on every event, so the jobs after it are never skipped; the check
+  # itself only applies to a manual run.
+  check-input:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write  # only used when the GitHub Container Registry mirror is on
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
       - name: Check the test tag name
         if: github.event_name == 'workflow_dispatch'
         env:
           TEST_NAME: ${{ inputs.test_name }}
+          LC_ALL: C
         run: |
           if [[ ! "$TEST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,60}$ ]]; then
             echo "::error::The test name may hold only letters, digits, dots and dashes."
             exit 1
           fi
+
+  tests:
+    needs: check-input
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  build-and-push:
+    needs: [check-input, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write  # only used when the GitHub Container Registry mirror is on
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
         with:
@@ -136,7 +148,8 @@ jobs:
           build-args: |
             BIND_VERSION=${{ steps.meta.outputs.version }}
             BIND_REVISION=${{ github.sha }}
-          # The two builds above already made every layer; this step only pushes them.
+          # The two builds above already made every layer in this job's builder,
+          # so this step reuses them and pushes; it does not build a second time.
           cache-from: |
             type=gha,scope=amd64
             type=gha,scope=arm64
