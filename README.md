@@ -182,6 +182,7 @@ Your data stays in the `bind_data` volume (or the host folder you mounted). Back
 - **[Roadmap](docs/ROADMAP.md)** - The Docker-first plan: phases, platforms and support policy
 - **[Releases](docs/RELEASES.md)** - Release notes for the legacy releases, v1.0 through v2.1
 - **[Design System](docs/BIND_IMPLEMENTATION_GUIDE.md)** - Web UI theming reference (for contributors)
+- **[Releasing](docs/RELEASING.md)** - How versions and image tags are published (for maintainers)
 
 ---
 

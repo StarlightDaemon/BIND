@@ -1,0 +1,55 @@
+# Releasing BIND
+
+For maintainers. How a version of BIND gets from the `main` branch to users. Tags and releases are the owner's decision; nothing here runs by itself.
+
+## What gets published, and when
+
+The workflow `.github/workflows/docker-publish.yml` builds the image for amd64 and arm64 and pushes it to Docker Hub as `starlightdaemon/bind`.
+
+| Event | Tags pushed | Who should use them |
+| --- | --- | --- |
+| A push to `main` | `edge` | Testers. Unreleased work. |
+| A pre-release tag, for example `v3.0.0-rc.1` | `3.0.0-rc.1` | Testers who want one fixed build. |
+| A version tag, for example `v3.0.0` | `3.0.0`, `3.0`, `latest` | Everyone. |
+| A manual run from a branch (Actions, Docker Publish, Run workflow) | `test-<name>` | Trying one change on a real NAS before it merges. |
+
+Before anything is pushed, the workflow runs the tests, runs `docker/smoke-test.sh` on the amd64 image and `docker/start-check.sh` on the arm64 image. If one fails, no tag moves.
+
+Tag names must look like `v1.2.3` or `v1.2.3-something`. Other tags do not start the workflow.
+
+## Before a release
+
+1. `main` is green: the CI run and the Docker Publish run for the newest commit both passed.
+2. The `edge` image was pulled and tried on at least one real system. For a release that changes start-up, storage or user handling, that means the checklist in `platforms/unraid/README.md`.
+3. `CHANGELOG.md`: the "Unreleased" section says what changed, and its upgrade notes are complete.
+4. For a large release, publish a release candidate first: tag `vX.Y.Z-rc.1` on `main`, wait for the workflow, test that exact tag. It does not move `latest`.
+
+## The release commit
+
+One commit on `main` (through a branch, as usual):
+
+1. Set the version in `pyproject.toml` and `src/__init__.py`, then run `uv lock` so `uv.lock` carries the same version.
+2. In `CHANGELOG.md`, rename "Unreleased" to the version and date, and start a new empty "Unreleased" section above it.
+3. Search for sentences that describe the time before this release and correct them: `rg -n 'until 3\.0|3\.0 in progress|is released' README.md docs platforms`.
+4. Packages that name a fixed version: `platforms/casaos/docker-compose.yml` (`x-casaos.version` and, if the store wants it, the image tag).
+5. Run the local checks (tests, Ruff, mypy, an image build and `docker/smoke-test.sh`).
+
+## Tagging
+
+1. Tag the release commit: `git tag -a vX.Y.Z -m "BIND X.Y.Z"` and push the tag.
+2. Wait for the Docker Publish run for the tag.
+3. Check what was published:
+   - `docker buildx imagetools inspect starlightdaemon/bind:X.Y.Z` lists both `linux/amd64` and `linux/arm64`.
+   - `docker pull starlightdaemon/bind:X.Y.Z` and `docker/smoke-test.sh starlightdaemon/bind:X.Y.Z` pass.
+   - `latest` and `X.Y` have the same digest as `X.Y.Z`.
+4. Create the GitHub release for the tag with the changelog section as its text.
+
+## After a release
+
+- Docker Hub: the description and overview still match the README.
+- App stores that pin a version (the TrueNAS apps catalog, the official CasaOS store) need the new tag in their own files.
+- If a release turns out to be broken: fix forward with a new patch version. Do not move or delete a published version tag; users and stores may have pinned it.
+
+## The optional mirror on GitHub Container Registry
+
+Set the repository variable `PUBLISH_GHCR` to `true`. From the next run the same tags are also pushed to `ghcr.io/starlightdaemon/bind`. The package is private after its first push; make it public once in the package settings.
