@@ -547,9 +547,13 @@ def api_stats() -> Any:
     # so the dashboard can never disagree with the daemon about this flag.
     scraping_enabled = live_config.get_bool("SCRAPING_ENABLED")
     # ABB reachability probe (cached 5 min) — relocated here from /health (DEP-2).
-    if time.monotonic() > _probe_cache["expires"]:
-        _probe_cache["result"] = BindScraper().probe_target()
-        _probe_cache["expires"] = time.monotonic() + 300
+    # Switched off means no contact with the target site, the probe included.
+    target_probe = None
+    if scraping_enabled:
+        if time.monotonic() > _probe_cache["expires"]:
+            _probe_cache["result"] = BindScraper().probe_target()
+            _probe_cache["expires"] = time.monotonic() + 300
+        target_probe = _probe_cache["result"]
     return jsonify(
         {
             "system_status": status,
@@ -560,7 +564,7 @@ def api_stats() -> Any:
             .isoformat(timespec="microseconds")
             .replace("+00:00", "Z"),
             "scraping_enabled": scraping_enabled,
-            "target_probe": _probe_cache["result"],
+            "target_probe": target_probe,
         }
     )
 
@@ -803,6 +807,15 @@ def api_logs() -> Any:
 @app.route("/api/trigger-scrape", methods=["POST"])
 @requires_session_auth
 def api_trigger_scrape() -> Any:
+    # Switched off means no scrape at all, a manual one included.
+    if not live_config.get_bool("SCRAPING_ENABLED"):
+        return jsonify(
+            {
+                "ok": False,
+                "message": "Scraping is switched off, so no scrape was started. "
+                "Switch it on first.",
+            }
+        ), 409
     trigger_file = os.path.join(_data_dir, ".trigger")
     try:
         if os.path.exists(trigger_file):

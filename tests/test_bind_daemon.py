@@ -386,6 +386,29 @@ class TestSyncRuntimeSettings:
         kwargs.update(overrides)
         return DaemonContext(**kwargs)
 
+    def test_manual_trigger_runs_when_scraping_is_on(self, tmp_path):
+        from src.bind import loop_tick
+
+        ctx = self._ctx(tmp_path, scraping_enabled=True)
+        (tmp_path / ".trigger").touch()
+        with patch("src.bind.schedule"):
+            loop_tick(ctx)
+        ctx.run_job.assert_called_once()
+        assert not (tmp_path / ".trigger").exists()
+
+    def test_manual_trigger_is_dropped_when_scraping_is_off(self, tmp_path):
+        from src.bind import loop_tick
+
+        self.cfg = tmp_path / "config.env"
+        self.cfg.write_text("SCRAPING_ENABLED=false\n")
+        ctx = self._ctx(tmp_path, scraping_enabled=False)
+        self.cfg.write_text("SCRAPING_ENABLED=false\n")
+        (tmp_path / ".trigger").touch()
+        with patch("src.bind.schedule"):
+            loop_tick(ctx)
+        ctx.run_job.assert_not_called()
+        assert not (tmp_path / ".trigger").exists()
+
     def test_interval_change_reschedules_enabled_job(self, tmp_path):
         from src.bind import sync_runtime_settings
 

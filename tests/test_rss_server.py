@@ -1104,6 +1104,35 @@ class TestHealthIsDbOnly:
         assert "daemon" in data
         assert "target_probe" not in data
 
+    def test_api_stats_does_not_probe_when_scraping_is_off(self, client, monkeypatch):
+        from unittest.mock import patch
+
+        import src.rss_server as rss
+
+        def _boom(self):
+            raise AssertionError("no contact with the target while scraping is off")
+
+        monkeypatch.setattr("src.rss_server.BindScraper.probe_target", _boom)
+        monkeypatch.setattr("src.rss_server._probe_cache", {"result": "reachable", "expires": 0.0})
+        monkeypatch.setitem(rss.live_config.env_snapshot, "SCRAPING_ENABLED", "false")
+        with patch("src.rss_server.check_daemon_status", return_value=("online", "ok", 0)):
+            resp = client.get("/api/stats")
+        assert resp.status_code == 200
+        assert resp.get_json()["target_probe"] is None
+        assert resp.get_json()["scraping_enabled"] is False
+
+    def test_trigger_is_refused_when_scraping_is_off(self, client, monkeypatch, tmp_path):
+        import src.rss_server as rss
+
+        monkeypatch.setattr("src.rss_server._data_dir", str(tmp_path))
+        monkeypatch.setitem(rss.live_config.env_snapshot, "SCRAPING_ENABLED", "false")
+        with client.session_transaction() as sess:
+            sess["csrf_token"] = "test-token"
+        resp = client.post("/api/trigger-scrape", headers={"X-CSRF-Token": "test-token"})
+        assert resp.status_code == 409
+        assert resp.get_json()["ok"] is False
+        assert not (tmp_path / ".trigger").exists()
+
     def test_api_stats_carries_target_probe(self, client, monkeypatch):
         from unittest.mock import patch
 

@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
 
 ### Fixed
+- With scraping switched off, BIND no longer contacts the target site at all. "Run Now" used to start a scrape anyway, and opening the dashboard ran a reachability check. The manual run is now refused with a reason, the check is skipped, and a left-over trigger file is dropped.
 - Image: a `PUID` or `PGID` written with leading zeros (`00`, `0099`) is read as a decimal number. `PUID=00` used to restart the start-up script as root in an endless loop.
 - Image: the health check no longer goes through a proxy set with `HTTP_PROXY`, which reported a working container as unhealthy.
 - Image: the start-up ownership repair also looks at the entries directly inside the data folder, so a root-owned `logs` folder or database in an otherwise correct folder is repaired instead of stopping the start.

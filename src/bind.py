@@ -245,6 +245,11 @@ def loop_tick(ctx: DaemonContext) -> None:
         except OSError as exc:
             logger.warning("Could not consume manual trigger: %s", exc)
             return
+        if not ctx.scraping_enabled:
+            # The web page refuses a manual run while scraping is off; a
+            # trigger file left from before is dropped, not run.
+            logger.info("Manual trigger ignored: scraping is switched off.")
+            return
         logger.info("Manual trigger detected — running job immediately")
         ctx.run_job()
 
