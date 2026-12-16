@@ -90,7 +90,7 @@ egress_manager.py ────────────────────�
 ## Component Details
 
 ### BIND Daemon
-**File**: `src/bind.py` (~220 lines)
+**File**: `src/bind.py`
 
 **Responsibilities**:
 - Schedules a scrape job every N minutes (default: 60, override: `SCRAPE_INTERVAL`)
@@ -159,7 +159,7 @@ Schema migrations run at startup via `src/core/migrate.py`. Tracker URLs are per
 separately to `data/trackers.json` (atomic fsync+replace; not in the database).
 
 ### RSS Server
-**File**: `src/rss_server.py` (~477 lines), served via gunicorn
+**File**: `src/rss_server.py`, served via gunicorn
 
 **Endpoints**:
 - `/` — Dashboard (HTML)
@@ -169,8 +169,8 @@ separately to `data/trackers.json` (atomic fsync+replace; not in the database).
 - `/metrics` — Metrics dashboard: color-coded scrape history, success rate, 7/30-day counts (auth required)
 - `/api/stats` — Real-time statistics JSON (auth required)
 - `/settings` — Configuration (auth required)
-- `/settings/trackers` — Tracker management (auth required)
-- `/settings/password` — Password change (auth required)
+- `/api/settings/trackers` — Tracker management (auth required)
+- `/api/settings/password` — Password change (auth required)
 - `/logs` — Audit log viewer (auth required)
 - `/setup` — First-time setup wizard
 

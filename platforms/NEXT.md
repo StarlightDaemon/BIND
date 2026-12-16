@@ -27,7 +27,7 @@ A package in this folder lets someone install BIND by hand. Being listed in a pl
 | OpenMediaVault Compose examples | The plugin maintainers, by pull request | A test on OpenMediaVault, a small icon |
 | MOS Hub | Nobody: users add a repository address | A small repository of its own with the templates at its root |
 | CasaOS and ZimaOS store | The store maintainers, by pull request; or nobody for a self-hosted store | A fixed version tag and arm64 for the official store; a repository of its own for a self-hosted store |
-| QNAP, UGREEN, Synology | No store route for container apps | A tested guide and Compose file is the whole job |
+| QNAP, UGREEN, Synology | No open store route for container apps (UGREEN has a developer programme that needs authorization; not verified) | A tested guide and Compose file is the whole job |
 
 ## What helps every platform
 

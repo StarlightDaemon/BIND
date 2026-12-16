@@ -1,6 +1,6 @@
 # BIND Roadmap
 
-> **Status, December 2026: BIND is pivoting to a Docker-first project.** This page is the plan. Nothing below is released yet unless it says so. Decision record: D-006 in `.raiden/state/DECISIONS.md`.
+> **Status, December 2026: BIND is pivoting to a Docker-first project.** This page is the plan. Phases 1 and 2 and the first platform packages are on `main` and in the `latest` image; nothing has a release number yet (3.0.0 will be the first). Decision record: D-006 in `.raiden/state/DECISIONS.md`.
 
 ## Direction
 
@@ -8,7 +8,7 @@ BIND is developed and released as a Docker image. The pitch is short: pull the i
 
 - **One foundational image** is the product. It is built once, for the common processor types, and published under one name.
 - **Platform packages** sit on top of it for the NAS operating systems people actually run. A package is the small set of files a platform needs to offer BIND as an app (a template, an app definition or a Compose file) plus an install guide with that platform's defaults.
-- **The native install tree is retired.** The Proxmox LXC installer, the generic Linux installers, the update script and the systemd units are no longer developed and will be removed (phase 1). v2.2.0 is the last release that carries them.
+- **The native install tree is retired.** The Proxmox LXC installer, the generic Linux installers, the update script and the systemd units were removed in December 2026 (phase 1). v2.2.0 is the last release that carries them.
 
 ### Why one image and not one image per platform
 
@@ -70,16 +70,16 @@ One platform at a time, each in its own `platforms/<name>/` folder with its pack
 
 | Platform | Package form | Status | Notes and research to do |
 | --- | --- | --- | --- |
-| Unraid | Community Applications XML template | Can be tested on real hardware | `unraid/bind.xml` exists. Needs an icon, Unraid's usual IDs (99/100) through `PUID`/`PGID`, appdata path defaults. Research: current Community Applications submission rules. |
-| TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Preliminary | Research: current custom-app format, the default apps user and dataset permissions, catalog contribution rules. |
-| OpenMediaVault | Compose file for the Compose plugin | Preliminary | Research: plugin conventions for shared folders and user IDs. |
-| Synology DSM | Container Manager project (Compose) | Preliminary | Research: DSM version floor, folder permissions under `/volume1/docker`, ARM models. |
-| MOS | MOS Hub template | Preliminary | Research: the Hub's template format and how third-party templates are submitted. MOS is young and still changing. |
-| CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro | Compose file (with an `x-casaos` block for CasaOS/ZimaOS) | Preliminary | First drafts exist. Other candidates (umbrelOS, TerraMaster, ASUSTOR) are in `platforms/NEXT.md`. |
+| Unraid | Community Applications XML template | Preliminary; can be tested on real hardware | `platforms/unraid/` has the template (Unraid's usual IDs 99/100 through `PUID`/`PGID`, appdata path default) and a first-draft icon. The older `unraid/bind.xml` in the repository root is superseded. |
+| TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Preliminary | `platforms/truenas-ce/`. A catalog entry needs a fixed version tag first. |
+| OpenMediaVault | Compose file for the Compose plugin | Preliminary | `platforms/openmediavault/`. |
+| Synology DSM | Container Manager project (Compose) | Preliminary | `platforms/synology-dsm/`. ARM models need the arm64 image. |
+| MOS | MOS Hub template | Preliminary | `platforms/mos/`. The template format is not confirmed on MOS, which is young and still changing. |
+| CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro | Compose file (with an `x-casaos` block for CasaOS/ZimaOS) | Preliminary | `platforms/casaos/`, `platforms/qnap/`, `platforms/ugreen/`. Other candidates (umbrelOS, TerraMaster, ASUSTOR) are in `platforms/NEXT.md`. |
 
 A package here is separate from a listing in a platform's app store. What each store needs first (a fixed version tag, arm64, a repository of its own, a test on real hardware) is summarised in `platforms/NEXT.md`; every submission is the owner's step.
 
-**Preliminary** means built from the platform's documentation and not yet run on that platform. A preliminary package says so at the top of its guide and stays that way until someone confirms it on real hardware.
+**Preliminary** means built from the platform's documentation and not yet run on that platform. Since 2026-12-15 every package has also been started locally under its platform's usual user IDs and folder ownership ("checked locally" in `platforms/README.md`), which is not the same thing. A preliminary package says so at the top of its guide and stays that way until someone confirms it on real hardware.
 
 ### Phase 5: hand-off to a download client [P5] (later, not designed)
 

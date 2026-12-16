@@ -1,5 +1,7 @@
 # BIND Release Notes
 
+> **Legacy releases.** These notes cover v1.0 through v2.1, before BIND became a Docker-first project in December 2026. Their install and update instructions (Proxmox LXC, installer scripts, `update.sh`, systemd) no longer apply: those files were removed from the repository. For the current way to run BIND see the [README](../README.md); to move an old install into a container see [MIGRATION.md](MIGRATION.md).
+
 ---
 
 ## v2.1.0 — Codecov + Coverage Gate
