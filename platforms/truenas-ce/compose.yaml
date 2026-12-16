@@ -5,6 +5,7 @@ services:
   bind:
     image: starlightdaemon/bind:latest
     restart: unless-stopped
+    stop_grace_period: 2m # lets a running scrape finish before the container is stopped
     ports:
       # host:container. Pick a free host port. 30050 follows the catalog habit of 30000 and up.
       - "30050:5050"

@@ -165,7 +165,25 @@ expect "processes run as" "$(process_uids locked)" "568"
 ok "/health reports ok"
 docker rm -f "$prefix-locked" >/dev/null
 
-step "7. a command replaces the normal start"
+step "7. user IDs with leading zeros are read as decimal numbers"
+start zeros "$vol_a" -e PUID=0099 -e PGID=0100
+wait_healthy zeros
+expect "processes run as" "$(process_uids zeros)" "99"
+docker rm -f "$prefix-zeros" >/dev/null
+out=$(docker run --rm -e PUID=00 -e PGID=00 "$image" id -u 2>/dev/null)
+expect "PUID=00 is root, as PUID=0 is, and does not loop" "$out" "0"
+
+step "8. a root-owned entry inside a correctly owned folder is repaired"
+new_volume e 1001:1001
+vol_e=$vol
+docker run --rm --user 0:0 -v "$vol_e:/app/data" --entrypoint sh "$image" \
+    -c "mkdir -p /app/data/logs && chown 0:0 /app/data/logs && chmod 755 /app/data/logs"
+start inner "$vol_e"
+wait_healthy inner
+expect "logs folder owner" "$(docker exec "$prefix-inner" stat -c '%u:%g' /app/data/logs)" "1001:1001"
+docker rm -f "$prefix-inner" >/dev/null
+
+step "9. a command replaces the normal start"
 out=$(docker run --rm -v "$vol_a:/app/data" "$image" id -u)
 expect "one-off command runs as" "$out" "1001"
 

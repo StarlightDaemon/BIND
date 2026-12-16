@@ -20,3 +20,4 @@ services:
     volumes:
       - CHANGE_TO_COMPOSE_DATA_PATH/bind/data:/app/data # BACKUP
     restart: unless-stopped
+    stop_grace_period: 2m # lets a running scrape finish before the container is stopped

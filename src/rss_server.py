@@ -680,6 +680,19 @@ def api_settings_post() -> Any:
 @app.route("/api/scraping/enable", methods=["POST"])
 @requires_session_auth
 def api_scraping_enable() -> Any:
+    # A value set on the container wins over the settings file, so writing
+    # the file could not switch scraping on. Say so instead of claiming it.
+    if (
+        "SCRAPING_ENABLED" in live_config.pinned_keys()
+        and live_config.get("SCRAPING_ENABLED").lower() == "false"
+    ):
+        return jsonify(
+            {
+                "ok": False,
+                "message": "Scraping is switched off by the container variable SCRAPING_ENABLED. "
+                "Remove it from the container's variables, then recreate the container.",
+            }
+        ), 409
     current = config_manager.read_config()
     if current.get("SCRAPING_ENABLED", "true").lower() != "false":
         return jsonify({"ok": True, "message": "Scraping is already enabled."})

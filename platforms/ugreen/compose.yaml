@@ -6,6 +6,7 @@ services:
     image: starlightdaemon/bind:latest
     container_name: bind
     restart: unless-stopped
+    stop_grace_period: 2m # lets a running scrape finish before the container is stopped
     ports:
       # 9999 and 9443 are UGOS Pro's own web ports; 80, 443 and 53 are used too.
       - "5050:5050"

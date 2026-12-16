@@ -2,10 +2,11 @@
 
 Exit 0 if the daemon heartbeat is fresh (within HEARTBEAT_MAX_AGE_S), including
 when scraping is disabled. Exit 1 otherwise (stale, no heartbeat row, or
-no readable database). Intended as a Docker HEALTHCHECK for the daemon
-container:
+no readable database). The image's own HEALTHCHECK asks the web server's
+/health route, which uses the same heartbeat limit; this module is for a
+check by hand:
 
-    python -m src.healthcheck
+    docker exec CONTAINER python -m src.healthcheck
 """
 
 import os

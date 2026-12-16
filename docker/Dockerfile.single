@@ -1,10 +1,10 @@
 # The published image -- built by .github/workflows/docker-publish.yml.
 # One container runs both processes: tini is PID 1, docker/entrypoint.sh sets up
 # the user and the data folder, then supervises the daemon and gunicorn.
-# For the dual-container build-from-source variant see Dockerfile at repo root.
+# The root docker-compose.yml builds from this same file.
 #
-# Nothing here is specific to one processor type: the same file builds for
-# amd64 and arm64.
+# Nothing here is specific to one processor type: the same file can build for
+# amd64 and arm64. The publish workflow builds amd64 only for now.
 
 # Stage 1: build the React frontend. The output is plain files, so it is built
 # once on the build machine's own processor type.
@@ -78,6 +78,6 @@ EXPOSE 5050
 VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=5).status==200 else 1)"]
+    CMD ["python", "-c", "import urllib.request,sys; o=urllib.request.build_opener(urllib.request.ProxyHandler({})); sys.exit(0 if o.open('http://127.0.0.1:5050/health', timeout=5).status==200 else 1)"]
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]

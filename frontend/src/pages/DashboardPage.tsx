@@ -7,6 +7,7 @@ import { useToast }      from '../fujin/components/FujinToastProvider';
 import type { DataColumn }    from '../fujin/components/DataTable';
 import type { DashboardData, Magnet } from '../api/endpoints';
 import { dashboard } from '../api/endpoints';
+import { ApiError } from '../api/client';
 
 const KPI_STYLE: React.CSSProperties = {
   display:             'grid',
@@ -100,8 +101,10 @@ export default function DashboardPage() {
       } else {
         toast.show({ status: 'danger', message: result.message });
       }
-    } catch {
-      toast.show({ status: 'danger', message: 'Failed to enable scraping.' });
+    } catch (err) {
+      // The server explains a refusal (for example: switched off by a container variable).
+      const message = err instanceof ApiError ? err.message : 'Failed to enable scraping.';
+      toast.show({ status: 'danger', message });
     } finally {
       setEnabling(false);
     }

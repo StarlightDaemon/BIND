@@ -6,6 +6,7 @@ services:
     image: starlightdaemon/bind:latest
     container_name: bind
     restart: unless-stopped
+    stop_grace_period: 2m # lets a running scrape finish before the container is stopped
     ports:
       # 5000 and 5001 are DSM's own ports. 5050 is not known to clash.
       - "5050:5050"

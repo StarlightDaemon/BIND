@@ -42,6 +42,7 @@ These are container environment variables, not `config.env` keys. They are read 
 | `UMASK` | not set | Octal file creation mask, for example `022`. |
 | `TZ` | not set | Time zone, for example `America/Chicago`. |
 | `BIND_LOG_DIR` | `/app/data/logs` | Folder for `bind.log` and `security.log`. |
+| `SCRAPING_ENABLED` | `true` | `false` starts BIND without collecting (the web page and feed still work). It is also a normal setting: if it is set here, the dashboard's enable button cannot change it. |
 
 A blank variable (`NAME=`) counts as not set. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
 

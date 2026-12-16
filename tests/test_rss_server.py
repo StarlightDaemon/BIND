@@ -749,6 +749,21 @@ class TestScrapingEnableRoute:
             sess["csrf_token"] = "test-token"
         return client.post("/api/scraping/enable", headers={"X-CSRF-Token": "test-token"})
 
+    def test_switched_off_on_the_container_is_refused(self, client, monkeypatch):
+        import src.rss_server as rss
+
+        monkeypatch.setitem(rss.live_config.env_snapshot, "SCRAPING_ENABLED", "false")
+        written = []
+        monkeypatch.setattr(
+            "src.rss_server.config_manager.write_config",
+            lambda cfg: written.append(cfg) or (True, "ok"),
+        )
+        resp = self._post(client)
+        assert resp.status_code == 409
+        assert resp.get_json()["ok"] is False
+        assert "SCRAPING_ENABLED" in resp.get_json()["message"]
+        assert written == []
+
     def test_already_enabled_returns_ok(self, client, monkeypatch):
         monkeypatch.setattr(
             "src.rss_server.config_manager.read_config",

@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - The Settings page shows a setting that is set as a container variable as locked, with a note, and saving no longer claims to have changed it.
 - Image: `PUID`, `PGID` and `UMASK` support, `TZ` (time zone data is now in the image), `BIND_LOG_DIR`, OCI labels, and a clear start-up error when the data folder is not writable.
-- `docker/smoke-test.sh`: checks a built image (start, health, restart persistence, user-ID modes, blank variables, a start with all capabilities dropped).
+- `docker/smoke-test.sh`: checks a built image (start, health, restart persistence, user-ID modes, blank variables, a start with all capabilities dropped, user IDs with leading zeros, a root-owned entry inside the data folder).
 - `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far. Later additions: drafts for CasaOS/ZimaOS, QNAP Container Station and UGREEN UGOS Pro, and a first-draft icon. Every package was started locally under its platform's usual user IDs and folder ownership (each guide has a "Checked locally" section and a checklist for a test on the real system); `platforms/unraid/check-locally.sh` repeats that check for the Unraid template.
 
 ### Changed
@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
 
 ### Fixed
+- Image: a `PUID` or `PGID` written with leading zeros (`00`, `0099`) is read as a decimal number. `PUID=00` used to restart the start-up script as root in an endless loop.
+- Image: the health check no longer goes through a proxy set with `HTTP_PROXY`, which reported a working container as unhealthy.
+- Image: the start-up ownership repair also looks at the entries directly inside the data folder, so a root-owned `logs` folder or database in an otherwise correct folder is repaired instead of stopping the start.
+- Dashboard: when scraping is switched off by the container variable `SCRAPING_ENABLED`, the enable button says so instead of claiming success, and the dashboard shows the server's reason when an enable request is refused.
+- Compose packages in `platforms/` give the container two minutes to stop (`stop_grace_period`), as the repository's own Compose file does, so a running scrape can finish.
 - After a per-IP login lockout expired, one wrong password locked the address again for 15 minutes, and entries for once-locked addresses were never pruned from `credentials.json`. An expired lockout now gives a fresh set of attempts. Clearing an expired account-wide lockout no longer erases a new one set by another worker.
 - `BIND_ALLOWED_IPS` and `BIND_TRUSTED_PROXIES` in `config.env` were silently ignored (only the process environment was read), so an allowlist or proxy set there as documented had no effect. They are now read from `config.env` in the data folder when the environment doesn't set them; the environment still wins. See `docs/CONFIGURATION.md`.
 - Corrected the docs: the manual-install web server command, the non-functional `PORT` and `MAGNETS_DIR` settings, and which settings are read only from the environment (`BIND_PROXY_COOLDOWN`, `FLASK_SECRET_KEY`).

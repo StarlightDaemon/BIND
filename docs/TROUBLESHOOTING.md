@@ -27,6 +27,11 @@ On shares that use ACLs (Synology-style shares) or some network mounts, the cont
 
 Named volumes need no change.
 
+### Starting with all capabilities dropped or a read-only file system
+
+- `--cap-drop ALL` (or a platform that drops all capabilities) needs `--user UID:GID` as well. Without it the container stops with "setpriv: setresuid failed: Operation not permitted", because changing user needs a capability. With `--user`, the data folder must already be writable by that user.
+- `--read-only` needs a writable `/tmp`: add `--tmpfs /tmp`. Without it the web server stops with "No usable temporary directory".
+
 ### "exec format error"
 The image is published for amd64 (Intel/AMD) only. ARM builds are planned.
 

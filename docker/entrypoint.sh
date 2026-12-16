@@ -27,8 +27,12 @@ if [[ $(id -u) == 0 ]]; then
     # An empty value counts as not set: template systems pass blank fields as NAME=.
     puid=${PUID:-1001}
     pgid=${PGID:-1001}
-    [[ $puid =~ ^[0-9]+$ && $pgid =~ ^[0-9]+$ ]] \
+    [[ $puid =~ ^[0-9]{1,10}$ && $pgid =~ ^[0-9]{1,10}$ ]] \
         || fail "PUID and PGID must be numbers (got PUID='$puid' PGID='$pgid')."
+    # Read as decimal, so "00" is 0 and "0099" is 99. Without this, "00" passed
+    # the root test below as a string and the script re-ran itself as root forever.
+    puid=$((10#$puid))
+    pgid=$((10#$pgid))
     if [[ $puid == 0 ]]; then
         echo "BIND: PUID=0 requested: running as root. This is not recommended." >&2
     else
@@ -37,7 +41,9 @@ if [[ $(id -u) == 0 ]]; then
         # walked on every start. Some hosts refuse it (ACL-managed shares,
         # some network mounts): that is fine as long as the folder is writable,
         # which is checked after the switch of user below.
-        if [[ $(stat -c '%u:%g' "$DATA_DIR") != "$puid:$pgid" ]]; then
+        # The test looks at the folder and the entries directly inside it (the
+        # database, the settings file, the logs folder), not at the whole tree.
+        if [[ -n $(find "$DATA_DIR" -maxdepth 1 \( ! -user "$puid" -o ! -group "$pgid" \) -print -quit) ]]; then
             echo "BIND: giving $DATA_DIR to $puid:$pgid" >&2
             chown -R -h "$puid:$pgid" "$DATA_DIR" 2>/dev/null \
                 || echo "BIND: could not change the owner of $DATA_DIR; continuing." >&2
