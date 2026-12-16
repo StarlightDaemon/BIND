@@ -24,7 +24,7 @@ The image is amd64 only today. arm64 is planned.
 
 **Preliminary** stays on a package until someone confirms it on real hardware. Each guide says what was not verified.
 
-The old template `unraid/bind.xml` in the repository root is superseded by `platforms/unraid/bind.xml`. It will be removed once the new template has been tested.
+The old template `unraid/bind.xml` in the repository root was removed in December 2026. `platforms/unraid/bind.xml` replaces it.
 
 The shared icon is [`unraid/icon.png`](unraid/icon.png) (drawn from `unraid/icon.svg`). It is a first draft; replace both files to change it everywhere.
 

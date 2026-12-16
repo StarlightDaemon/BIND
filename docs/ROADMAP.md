@@ -70,7 +70,7 @@ One platform at a time, each in its own `platforms/<name>/` folder with its pack
 
 | Platform | Package form | Status | Notes and research to do |
 | --- | --- | --- | --- |
-| Unraid | Community Applications XML template | Preliminary; can be tested on real hardware | `platforms/unraid/` has the template (Unraid's usual IDs 99/100 through `PUID`/`PGID`, appdata path default) and a first-draft icon. The older `unraid/bind.xml` in the repository root is superseded. |
+| Unraid | Community Applications XML template | Preliminary; can be tested on real hardware | `platforms/unraid/` has the template (Unraid's usual IDs 99/100 through `PUID`/`PGID`, appdata path default) and a first-draft icon. |
 | TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Preliminary | `platforms/truenas-ce/`. A catalog entry needs a fixed version tag first. |
 | OpenMediaVault | Compose file for the Compose plugin | Preliminary | `platforms/openmediavault/`. |
 | Synology DSM | Container Manager project (Compose) | Preliminary | `platforms/synology-dsm/`. ARM models need the arm64 image. |

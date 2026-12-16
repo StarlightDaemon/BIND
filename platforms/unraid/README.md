@@ -81,7 +81,7 @@ Not started. Do this only after the private test passes. Points from the researc
 - Old policy (a locked forum thread): two-factor authentication on the GitHub and Docker Hub accounts, no closed-source apps, no duplicate Docker Hub repositories. Whether the new portal still applies this is UNVERIFIED.
 - The name `bind` may clash with the DNS server of the same name. Whether Community Applications enforces unique names is UNVERIFIED.
 - If an AI assistant helped write the template, note that one third-party template repository turned a contributor away for disclosing it. No official statement was found.
-- The old `unraid/bind.xml` in the repository root is superseded by this file and will be removed once this template has been tested.
+- The old `unraid/bind.xml` in the repository root was removed in December 2026; this file replaces it. If Unraid still has a template pointing at the old address, add BIND again from this one (the data folder is reused).
 
 ## Sources
 
