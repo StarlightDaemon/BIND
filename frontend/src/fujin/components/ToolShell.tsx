@@ -20,16 +20,18 @@ export interface ToolShellProps {
   footer?:   ReactNode;
   children:  ReactNode;
   header?:   (controls: { toggleMobile: () => void; mobileOpen: boolean }) => ReactNode;
+  /** Show the header bar only on small screens (where the navbar is collapsed). */
+  headerMobileOnly?: boolean;
 }
 
-export function ToolShell({ navItems, logo, footer, children, header }: ToolShellProps) {
+export function ToolShell({ navItems, logo, footer, children, header, headerMobileOnly }: ToolShellProps) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('fujin-rail-collapsed') === 'true');
   const toggleRail = useCallback(() => setCollapsed(c => {
     const next = !c;
     localStorage.setItem('fujin-rail-collapsed', String(next));
     return next;
   }), []);
-  const [mobileOpen,  { toggle: toggleMobile }] = useDisclosure(false);
+  const [mobileOpen,  { toggle: toggleMobile, close: closeMobile }] = useDisclosure(false);
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
 
   const railWidth = collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED;
@@ -83,12 +85,15 @@ export function ToolShell({ navItems, logo, footer, children, header }: ToolShel
     display:       'flex',
     alignItems:    'center',
     padding:       `0 ${tokens.spacing.scale.md}px`,
-    height:        '100%',
   };
 
   return (
     <AppShell
-      header={header ? { height: tokens.spacing.scale.xl * 2 } : undefined}
+      header={header
+        ? { height: headerMobileOnly
+              ? { base: tokens.spacing.scale.xl * 2, sm: 0 }
+              : tokens.spacing.scale.xl * 2 }
+        : undefined}
       navbar={{
         width:     railWidth,
         breakpoint:'sm',
@@ -97,7 +102,7 @@ export function ToolShell({ navItems, logo, footer, children, header }: ToolShel
       padding={0}
     >
       {header && (
-        <AppShell.Header style={headerBar}>
+        <AppShell.Header style={headerBar} hiddenFrom={headerMobileOnly ? 'sm' : undefined}>
           {header({ toggleMobile, mobileOpen })}
         </AppShell.Header>
       )}
@@ -115,7 +120,7 @@ export function ToolShell({ navItems, logo, footer, children, header }: ToolShel
             collapsed ? (
               <Tooltip key={item.label} label={item.label} position="right" withArrow={false} radius={tokens.radius.default}>
                 <UnstyledButton
-                  onClick={item.onClick}
+                  onClick={() => { item.onClick?.(); closeMobile(); }}
                   style={{
                     display:         'flex',
                     alignItems:      'center',
@@ -136,7 +141,7 @@ export function ToolShell({ navItems, logo, footer, children, header }: ToolShel
             ) : (
               <UnstyledButton
                 key={item.label}
-                onClick={item.onClick}
+                onClick={() => { item.onClick?.(); closeMobile(); }}
                 onMouseEnter={() => setHoveredLabel(item.label)}
                 onMouseLeave={() => setHoveredLabel(null)}
                 style={{

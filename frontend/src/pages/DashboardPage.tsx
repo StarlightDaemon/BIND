@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BindShell }    from '../components/BindShell';
 import { SectionHeader } from '../fujin/components/SectionHeader';
@@ -11,7 +12,7 @@ import { ApiError } from '../api/client';
 
 const KPI_STYLE: React.CSSProperties = {
   display:             'grid',
-  gridTemplateColumns: 'repeat(3, 1fr)',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
   gap:                 16,
   marginBottom:        24,
 };
@@ -53,6 +54,8 @@ const COLUMNS: DataColumn<Magnet>[] = [
 ];
 
 export default function DashboardPage() {
+  // On a phone the hash column is dropped so the Download button stays in view.
+  const isPhone = useMediaQuery('(max-width: 48em)');
   const [data,            setData]           = useState<DashboardData | null>(null);
   const [lastChecked,     setLastChecked]    = useState<string>('');
   const [loading,         setLoading]        = useState(true);
@@ -115,8 +118,10 @@ export default function DashboardPage() {
     try {
       const result = await dashboard.triggerScrape();
       toast.show({ status: result.ok ? 'success' : 'warning', message: result.message });
-    } catch {
-      toast.show({ status: 'danger', message: 'Failed to contact server.' });
+    } catch (err) {
+      // The server explains a refusal (scraping off, trigger already pending).
+      const message = err instanceof ApiError ? err.message : 'Failed to contact server.';
+      toast.show({ status: 'danger', message });
     } finally {
       setTriggering(false);
     }
@@ -254,7 +259,7 @@ export default function DashboardPage() {
       </div>
 
       <DataTable
-        columns={COLUMNS}
+        columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
         rows={data?.magnets ?? []}
         rowKey="hash"
         loading={loading}

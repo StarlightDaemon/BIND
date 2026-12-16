@@ -45,6 +45,10 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
 
 ### Fixed
+- **Web page on phones:** a menu button now opens the navigation, which could not be reached on a narrow screen. Tables and the statistics tiles fit the screen; the hash column is left out on phones so the Download button stays in view.
+- **Messages:** a wrong password now says "Invalid credentials" instead of "Authentication required", and "Run Now" shows the server's reason when it is refused.
+- **Metrics page:** the chart's date labels are readable, and run times are shown in the browser's local format.
+- **Settings page:** a setting fixed by a container variable is marked "Locked".
 - With scraping switched off, BIND no longer contacts the target site at all. "Run Now" used to start a scrape anyway, and opening the dashboard ran a reachability check. The manual run is now refused with a reason, the check is skipped, and a left-over trigger file is dropped.
 - Image: a `PUID` or `PGID` written with leading zeros (`00`, `0099`) is read as a decimal number. `PUID=00` used to restart the start-up script as root in an endless loop.
 - Image: the health check no longer goes through a proxy set with `HTTP_PROXY`, which reported a working container as unhealthy.

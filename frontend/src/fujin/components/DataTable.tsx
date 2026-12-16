@@ -84,7 +84,7 @@ export function DataTable<T extends object>({
     background:   'var(--fujin-bg-surface)',
     border:       `1px solid var(--fujin-border-subtle)`,
     borderRadius: tokens.radius.default,
-    overflow:     'hidden',
+    overflowX:    'auto',
   };
 
   const thBase: React.CSSProperties = {
@@ -196,7 +196,7 @@ export function DataTable<T extends object>({
                 </Table.Td>
               ))}
               {rowActions && (
-                <Table.Td style={{ ...tdBase, textAlign: 'right', width: ACTION_COL_WIDTH }}>
+                <Table.Td style={{ ...tdBase, textAlign: 'right', width: ACTION_COL_WIDTH, whiteSpace: 'nowrap' }}>
                   {rowActions(row)}
                 </Table.Td>
               )}

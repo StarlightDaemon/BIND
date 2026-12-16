@@ -14,7 +14,6 @@ function TrendChart({ data }: { data: DailyStat[] }) {
   if (!data.length) return null;
   const maxCount = Math.max(...data.map((d) => d.count), 1);
   const svgW = 100;
-  const svgH = CHART_H + CHART_LABEL_H;
   const gap = 0.5;
   const barW = (svgW - gap * (data.length - 1)) / data.length;
   const stride = Math.ceil(data.length / 6);
@@ -26,44 +25,52 @@ function TrendChart({ data }: { data: DailyStat[] }) {
       </div>
       <div style={{ background: 'var(--fujin-bg-surface)', border: '1px solid var(--fujin-border-subtle)', padding: '12px 12px 8px' }}>
         <svg
-          viewBox={`0 0 ${svgW} ${svgH}`}
+          viewBox={`0 0 ${svgW} ${CHART_H}`}
           preserveAspectRatio="none"
-          style={{ width: '100%', height: CHART_H + CHART_LABEL_H, display: 'block' }}
+          style={{ width: '100%', height: CHART_H, display: 'block' }}
           aria-label="Daily collection trend"
         >
           {data.map((d, i) => {
             const barH = maxCount > 0 ? (d.count / maxCount) * CHART_H : 0;
             const x = i * (barW + gap);
             const y = CHART_H - barH;
-            const showLabel = i % stride === 0 || i === data.length - 1;
-            const label = d.date.slice(5); // MM-DD
             return (
-              <g key={d.date}>
-                <rect
-                  x={x}
-                  y={y}
-                  width={barW}
-                  height={barH}
-                  fill="var(--fujin-interactive-default)"
-                  opacity={d.count === 0 ? 0.2 : 0.85}
-                >
-                  <title>{d.date}: {d.count}</title>
-                </rect>
-                {showLabel && (
-                  <text
-                    x={x + barW / 2}
-                    y={svgH - 1}
-                    textAnchor="middle"
-                    fontSize={4}
-                    fill="var(--fujin-text-muted)"
-                  >
-                    {label}
-                  </text>
-                )}
-              </g>
+              <rect
+                key={d.date}
+                x={x}
+                y={y}
+                width={barW}
+                height={barH}
+                fill="var(--fujin-interactive-default)"
+                opacity={d.count === 0 ? 0.2 : 0.85}
+              >
+                <title>{d.date}: {d.count}</title>
+              </rect>
             );
           })}
         </svg>
+        {/* Labels are HTML so the stretched SVG cannot distort the text. */}
+        <div style={{ position: 'relative', height: CHART_LABEL_H, marginTop: 4 }}>
+          {data.map((d, i) => {
+            if (!(i % stride === 0 || i === data.length - 1)) return null;
+            const center = ((i * (barW + gap) + barW / 2) / svgW) * 100;
+            return (
+              <span
+                key={d.date}
+                style={{
+                  position:  'absolute',
+                  left:      `${center}%`,
+                  transform: `translateX(${i === 0 ? '0' : i === data.length - 1 ? '-100%' : '-50%'})`,
+                  fontSize:  10,
+                  whiteSpace: 'nowrap',
+                  color:     'var(--fujin-text-muted)',
+                }}
+              >
+                {d.date.slice(5)}
+              </span>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -71,12 +78,14 @@ function TrendChart({ data }: { data: DailyStat[] }) {
 
 const KPI_GRID: React.CSSProperties = {
   display:             'grid',
-  gridTemplateColumns: 'repeat(5, 1fr)',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
   gap:                 12,
   marginBottom:        24,
 };
 
 const TILE: React.CSSProperties = {
+  minWidth:   0,
+  overflowWrap: 'anywhere',
   background: 'var(--fujin-bg-surface)',
   border:     '1px solid var(--fujin-border-subtle)',
   padding:    16,
@@ -99,7 +108,16 @@ const TILE_VALUE: React.CSSProperties = {
 };
 
 const COLUMNS: DataColumn<ScrapeRun>[] = [
-  { key: 'run_at',    label: 'Run At',    sortable: true, width: 160 },
+  {
+    key:    'run_at',
+    label:  'Run At',
+    sortable: true,
+    width:  180,
+    render: (row) => {
+      const t = new Date(row.run_at);
+      return Number.isNaN(t.getTime()) ? row.run_at : t.toLocaleString();
+    },
+  },
   {
     key:    'result',
     label:  'Result',

@@ -89,7 +89,7 @@ export interface StatsData {
   recent_magnets:  Magnet[];
   server_time:     string;
   scraping_enabled: boolean;
-  target_probe?:   string;
+  target_probe?:   string | null;
 }
 
 export interface ApiResult {

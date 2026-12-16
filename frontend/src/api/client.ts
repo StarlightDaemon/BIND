@@ -30,6 +30,15 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
 
   if (res.status === 401) {
     invalidateCsrf();
+    // A failed login carries a specific reason from the server; show it.
+    if (path === '/api/login') {
+      let message = 'Authentication required';
+      try {
+        const body = await res.json() as { error?: string; message?: string };
+        message = body.error ?? body.message ?? message;
+      } catch { /* ignore parse errors */ }
+      throw new ApiError(401, message);
+    }
     throw new ApiError(401, 'Authentication required');
   }
   if (res.status === 403) {

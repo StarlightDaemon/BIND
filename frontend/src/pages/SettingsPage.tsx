@@ -38,10 +38,24 @@ const HELPER: React.CSSProperties = {
   color:      'var(--fujin-text-muted)',
 };
 
+const LOCKED_BADGE: React.CSSProperties = {
+  marginLeft:    8,
+  padding:       '1px 6px',
+  fontSize:      10,
+  fontWeight:    600,
+  textTransform: 'uppercase',
+  letterSpacing: '0.08em',
+  color:         'var(--fujin-text-muted)',
+  border:        '1px solid var(--fujin-border-subtle)',
+};
+
 function Field({ label, helper, pinnedNote, children }: { label: string; helper?: string; pinnedNote?: string; children: React.ReactNode }) {
   return (
     <div>
-      <label style={LABEL}>{label}</label>
+      <label style={LABEL}>
+        {label}
+        {pinnedNote && <span style={LOCKED_BADGE}>Locked</span>}
+      </label>
       {children}
       {helper && <span style={HELPER}>{helper}</span>}
       {pinnedNote && <span style={HELPER}>{pinnedNote}</span>}

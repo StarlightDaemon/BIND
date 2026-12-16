@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BindShell }      from '../components/BindShell';
@@ -56,6 +57,8 @@ const BTN_SECONDARY: React.CSSProperties = {
 };
 
 export default function MagnetsPage() {
+  // On a phone the hash column is dropped so the Download button stays in view.
+  const isPhone = useMediaQuery('(max-width: 48em)');
   const [searchParams, setSearchParams] = useSearchParams();
   const [data,    setData]    = useState<MagnetsData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,7 +111,7 @@ export default function MagnetsPage() {
       </form>
 
       <DataTable
-        columns={COLUMNS}
+        columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
         rows={data?.magnets ?? []}
         rowKey="hash"
         loading={loading}

@@ -62,7 +62,34 @@ export function BindShell({ children }: BindShellProps) {
   ) : undefined;
 
   return (
-    <ToolShell navItems={navItems} logo={<LogoMark />} footer={footer}>
+    <ToolShell
+      navItems={navItems}
+      logo={<LogoMark />}
+      footer={footer}
+      headerMobileOnly
+      header={({ toggleMobile, mobileOpen }) => (
+        <>
+          <button
+            onClick={toggleMobile}
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileOpen}
+            style={{
+              background: 'transparent',
+              border:     '1px solid var(--fujin-border-subtle)',
+              color:      'var(--fujin-text-primary)',
+              padding:    '6px 10px',
+              cursor:     'pointer',
+              fontSize:   16,
+              lineHeight: 1,
+              marginRight: 12,
+            }}
+          >
+            {mobileOpen ? '✕' : '☰'}
+          </button>
+          <LogoMark />
+        </>
+      )}
+    >
       <div style={{ padding: 24 }}>
         {children}
       </div>
