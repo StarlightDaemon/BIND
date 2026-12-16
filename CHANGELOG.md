@@ -45,6 +45,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - User docs rewritten for Docker (`docs/CONFIGURATION.md`, `FAQ.md`, `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `USAGE.md`, `CLEANUP_GUIDE.md`); new `docs/MIGRATION.md`.
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
 - Updated `.gitignore`: track `uv.lock`; ignore `.claude/`, `.serena/`, `skills-lock.json`, `.audits/`.
+- Image: until an administrator account exists, the container log says so at every start, with a reminder that the first person to open the web page creates it.
 - Image: if a volume is still mounted at the old path `/opt/bind/data` and holds a `bind.db` while `/app/data` has none, the container log now warns about it at start. Nothing is moved. See `docs/MIGRATION.md`.
 
 ### Fixed

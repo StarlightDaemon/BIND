@@ -107,6 +107,9 @@ start default "$vol_a"
 wait_healthy default
 [[ $(health default) == *'"status":"ok"'* ]] || die "/health did not report ok: $(health default)"
 ok "/health reports ok"
+docker logs "$prefix-default" 2>&1 | grep -q "no administrator account yet" \
+    || die "no first-run notice in the log"
+ok "the log says that no administrator account exists yet"
 expect "processes run as" "$(process_uids default)" "1001"
 expect "database owner" "$(in_container default stat -c '%u:%g' /app/data/bind.db)" "1001:1001"
 in_container default test -f /app/data/logs/bind.log || die "no log file in /app/data/logs"

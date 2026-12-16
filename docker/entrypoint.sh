@@ -77,6 +77,13 @@ if [[ -f /opt/bind/data/bind.db && ! -f $DATA_DIR/bind.db ]]; then
     echo "BIND: See docs/MIGRATION.md (If an older Docker container used /opt/bind/data)." >&2
 fi
 
+# Until an administrator account exists, whoever opens the web page first
+# creates it. Say so where the owner looks after a first start. The app treats
+# setup as done once the file exists, so test for the same thing.
+if [[ ! -e $DATA_DIR/credentials.json ]]; then
+    echo "BIND: no administrator account yet. The first person to open the web page creates it: open the page now (port 5050)." >&2
+fi
+
 stopping=false
 trap 'stopping=true' TERM INT
 

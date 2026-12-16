@@ -24,7 +24,7 @@ docker run -d \
   starlightdaemon/bind:latest
 ```
 
-Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
+Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. The container log repeats this reminder at every start until the account exists, and the security log records the address that created it. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
 
 With Docker Compose, use [`platforms/generic/compose.yaml`](platforms/generic/compose.yaml):
 
