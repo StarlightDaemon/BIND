@@ -4,7 +4,7 @@ This folder holds thin install packages for running BIND on NAS and home-server 
 
 **One image, thin packages.** BIND ships as one generic Docker image, `starlightdaemon/bind`. There is no per-platform image. A package here is only a template, a Compose file and a short install guide that tells a platform how to run that one image. Packages do not change how BIND works. App settings (target URL, scrape interval, proxies, login) live on BIND's Settings page. A package must not set them as variables, because a variable set on the container locks that setting.
 
-The image is amd64 only today. arm64 is planned.
+The `latest` image, which every package here uses, is amd64 only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64 (checked in an emulator only).
 
 ## Status
 

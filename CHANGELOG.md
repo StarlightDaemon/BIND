@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Release candidates: `3.0.0-rc.1` (December 2026).
+
 ### Upgrade notes
 
 - **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.

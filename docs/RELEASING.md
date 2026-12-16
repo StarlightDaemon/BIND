@@ -32,9 +32,9 @@ When this scheme first went live, the existing `latest` stayed where it was (the
 
 One commit on `main` (through a branch, as usual):
 
-1. Set the version in `pyproject.toml` and `src/__init__.py`, then run `uv lock` so `uv.lock` carries the same version.
+1. Set the version in `pyproject.toml` and `src/__init__.py`, then run `uv lock` so `uv.lock` carries the same version. A release candidate uses the Python spelling (`3.0.0rc1` for the tag `v3.0.0-rc.1`).
 2. In `CHANGELOG.md`, rename "Unreleased" to the version and date, and start a new empty "Unreleased" section above it.
-3. Search for sentences that describe the time before this release and correct them: `rg -n 'until 3\.0|3\.0 in progress|is released' README.md docs platforms`.
+3. Search for sentences that describe the time before this release and correct them: `rg -n -i 'until 3\.0|3\.0 in progress|is released|amd64 only|release candidate' README.md docs platforms`.
 4. Packages that name a fixed version: `platforms/casaos/docker-compose.yml` (`x-casaos.version` and, if the store wants it, the image tag).
 5. Run the local checks (tests, Ruff, mypy, an image build and `docker/smoke-test.sh`).
 

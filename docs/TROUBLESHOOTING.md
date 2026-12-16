@@ -33,7 +33,7 @@ Named volumes need no change.
 - `--read-only` needs a writable `/tmp`: add `--tmpfs /tmp`. Without it the web server stops with "No usable temporary directory".
 
 ### "exec format error"
-The image is published for amd64 (Intel/AMD) only. ARM builds are planned.
+`latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is checked in an emulator only and has not yet run on real ARM hardware.
 
 ### Container shows "unhealthy"
 ```bash
