@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import tempfile
 import time
 from collections.abc import Callable
@@ -49,6 +50,9 @@ _IP_BLOCKED_LAST_LOG: dict[str, float] = {}  # IP → monotonic timestamp of las
 _IP_BLOCKED_RATE_LIMIT_SECS = 60.0
 _IP_BLOCKED_CACHE_LIMIT = 4096
 _IP_BLOCKED_CACHE_LOCK = Lock()
+# One-time warning state for a proxy that is in front of BIND but not trusted.
+_PROXY_WARNING_LOCK = Lock()
+_proxy_warning_logged = False
 
 # Security logger
 security_logger = logging.getLogger("BIND.security")
@@ -172,6 +176,9 @@ def _read_credential_record(stream: TextIO) -> dict[str, Any]:
         or not password_hash.isascii()
     ):
         raise ValueError("Invalid account credentials")
+    # Absent in files written before sessions could be ended on logout.
+    if not isinstance(record.get("session_epoch", ""), str):
+        raise ValueError("Invalid session epoch")
     entries = record.get("failed_by_ip", {})
     if not isinstance(entries, dict) or type(record.get("failed_attempts", 0)) is not int:
         raise ValueError("Invalid account counters")
@@ -288,12 +295,34 @@ def _is_locked_until(locked_until: Any) -> bool:
     return datetime.now(timezone.utc) < locked_time
 
 
+def _failure_is_stale(entry: dict[str, Any]) -> bool:
+    """
+    True when an entry's last failure is older than the lockout window.
+
+    An entry with no (or an unreadable) ``last_failed_at`` was written by an
+    older version, so its age is unknown: treat it as stale rather than let it
+    count forever.
+    """
+    stamp = entry.get("last_failed_at")
+    if not stamp:
+        return True
+    try:
+        failed_at = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return True
+    if failed_at.tzinfo is None:
+        failed_at = failed_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - failed_at > timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+
+
 def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
     """
     Drop per-IP entries that no longer count toward a lockout: entries with a
-    zero count, and entries whose lockout has expired (an expired lockout resets
-    that IP to a fresh set of attempts). Kept entries are those still counting
-    toward a lockout or currently locked.
+    zero count, entries whose lockout has expired (an expired lockout resets
+    that IP to a fresh set of attempts), and unlocked entries whose last failure
+    is older than the lockout window (occasional typos must not add up over
+    months). Kept entries are those still counting toward a lockout or
+    currently locked.
     """
     pruned: dict[str, Any] = {}
     for ip, entry in failed_by_ip.items():
@@ -302,8 +331,10 @@ def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
         locked_until = entry.get("locked_until")
         if locked_until and not _is_locked_until(locked_until):
             continue
-        count = int(entry.get("count", 0) or 0)
-        if count > 0 or _is_locked_until(locked_until):
+        if _is_locked_until(locked_until):
+            pruned[ip] = entry
+            continue
+        if int(entry.get("count", 0) or 0) > 0 and not _failure_is_stale(entry):
             pruned[ip] = entry
     return pruned
 
@@ -527,7 +558,11 @@ def record_failed_login(ip: str) -> None:
         if entry.get("locked_until") and not _is_locked_until(entry.get("locked_until")):
             # The previous lockout has expired: start a fresh set of attempts.
             entry = {"count": 0, "locked_until": None}
+        elif not entry.get("locked_until") and _failure_is_stale(entry):
+            # Old failures outside the lockout window no longer count.
+            entry = {"count": 0, "locked_until": None}
         entry["count"] = int(entry.get("count", 0)) + 1
+        entry["last_failed_at"] = _now_iso()
         events["ip_attempts"] = entry["count"]
 
         # Per-IP lockout
@@ -605,11 +640,35 @@ def record_successful_login(ip: str) -> None:
 
 
 def session_version(creds: dict[str, Any]) -> str | None:
-    """Bind a signed cookie to a credential without putting the stored hash in it."""
+    """
+    Bind a signed cookie to a credential without putting the stored hash in it.
+
+    The binding covers the password hash and the session epoch, so changing the
+    password or rotating the epoch (logout) ends every session. A record with no
+    epoch (written by an older version) keeps the original binding, so an
+    upgrade does not sign anyone out.
+    """
     password_hash = creds.get("password_hash")
     if not isinstance(password_hash, str) or not password_hash:
         return None
-    return hashlib.sha256(password_hash.encode()).hexdigest()
+    epoch = creds.get("session_epoch")
+    material = f"{password_hash}\n{epoch}" if isinstance(epoch, str) and epoch else password_hash
+    return hashlib.sha256(material.encode()).hexdigest()
+
+
+def rotate_session_epoch() -> bool:
+    """
+    Replace the session epoch so every signed cookie issued so far stops working.
+
+    Runs under the same lock and atomic write as every other credentials
+    change. Returns False if the record could not be updated.
+    """
+
+    def _rotate(creds: dict[str, Any]) -> dict[str, Any]:
+        creds["session_epoch"] = secrets.token_hex(16)
+        return creds
+
+    return _locked_update(_rotate)
 
 
 def verify_session_credentials(username: str, password: str, ip: str = "") -> str | None:
@@ -747,6 +806,38 @@ def _is_trusted_proxy(ip_str: str) -> bool:
     return any(ip in net for net in get_trusted_proxy_networks())
 
 
+# Where a proxy in another container or on the home network would sit
+# (RFC 1918 and IPv6 unique-local). Loopback is deliberately not listed.
+_PRIVATE_PEER_NETWORKS = [
+    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+]
+
+
+def _warn_if_untrusted_proxy(peer: str, req: Any) -> None:
+    """
+    Warn once per process when a private peer sends X-Forwarded-For but is not
+    a trusted proxy. The header is ignored (it could be forged), so every
+    visitor looks like the proxy; saying so beats failing silently.
+    """
+    global _proxy_warning_logged
+    if _proxy_warning_logged or not req.headers.get("X-Forwarded-For"):
+        return
+    address = ipaddress.ip_address(peer)
+    if not any(address in net for net in _PRIVATE_PEER_NETWORKS):
+        return
+    with _PROXY_WARNING_LOCK:
+        if _proxy_warning_logged:
+            return
+        _proxy_warning_logged = True
+    security_logger.warning(
+        "A reverse proxy seems to be in front of BIND, but its address %s is not listed "
+        "in BIND_TRUSTED_PROXIES. Until it is, BIND cannot tell visitors apart: the IP "
+        "allowlist cannot work and every visitor shares one sign-in lockout. "
+        "See docs/CONFIGURATION.md.",
+        peer,
+    )
+
+
 def get_client_ip(req: Any) -> str:
     """
     Extract the real client IP using rightmost-untrusted XFF parsing.
@@ -780,6 +871,7 @@ def get_client_ip(req: Any) -> str:
 
     # Untrusted direct peer: it is the client; never trust its XFF.
     if not _is_trusted_proxy(peer):
+        _warn_if_untrusted_proxy(peer, req)
         return peer
 
     forwarded = req.headers.get("X-Forwarded-For", "") or ""

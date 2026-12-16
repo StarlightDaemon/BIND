@@ -930,7 +930,9 @@ class TestPerIpLockout:
             _sec.record_failed_login("1.1.1.1")
         assert _sec.is_account_locked(ip="1.1.1.1")[0] is False
         creds = json.loads(creds_file.read_text())
-        assert creds["failed_by_ip"]["1.1.1.1"] == {"count": 1, "locked_until": None}
+        entry = creds["failed_by_ip"]["1.1.1.1"]
+        assert entry["count"] == 1
+        assert entry["locked_until"] is None
 
     def test_expired_ip_lock_entries_pruned(self, tmp_path, monkeypatch):
         _sec, creds_file = self._setup(tmp_path, monkeypatch)

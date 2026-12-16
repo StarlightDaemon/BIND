@@ -28,7 +28,7 @@ from flask import Flask, Response, abort, jsonify, redirect, request, send_from_
 from src.config_manager import ConfigManager, LiveConfig
 from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper
-from src.core.storage import MagnetStore
+from src.core.storage import MagnetStore, strip_xml_control_chars
 from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
@@ -38,9 +38,11 @@ from src.security import (
     get_logs_dir,
     get_security_log_path,
     ip_allowlist_middleware,
+    is_account_locked,
     is_setup_complete,
     load_credentials,
     log_security_event,
+    rotate_session_epoch,
     save_credentials,
     session_version,
     verify_session_credentials,
@@ -177,6 +179,9 @@ BIND_DB_PATH = live_config.get("BIND_DB_PATH")
 FEED_TITLE = "BIND - Book Indexing Network"
 FEED_DESCRIPTION = "Automatically collected audiobook magnet links"
 MAX_ITEMS = 100
+# Upper bound for ?page=: keeps (page - 1) * per_page far inside SQLite's
+# 64-bit integer range. A page this high is simply empty.
+MAX_PAGE = 1_000_000
 
 _data_dir = os.path.dirname(os.path.abspath(BIND_DB_PATH))
 tracker_manager = TrackerManager(_data_dir)
@@ -367,7 +372,9 @@ def feed() -> Response:
         pub_date = _date_to_rfc2822(magnet["date"])
         guid = magnet["hash"]
         magnet_escaped = escape(magnet["magnet"])
-        title_safe = magnet["title"].replace("]]>", "]]]]><![CDATA[>")
+        # XML 1.0 forbids most control characters, even inside CDATA; a title
+        # stored by an older version may still hold them.
+        title_safe = strip_xml_control_chars(magnet["title"]).replace("]]>", "]]]]><![CDATA[>")
 
         item = f"""
         <item>
@@ -437,7 +444,8 @@ def api_login() -> Any:
     data = _json_fields("username", "password")
     username = data.get("username", "")
     password = data.get("password", "")
-    version = verify_session_credentials(username, password, ip=get_client_ip(request))
+    client_ip = get_client_ip(request)
+    version = verify_session_credentials(username, password, ip=client_ip)
     if version:
         # Session-fixation hygiene (SEC-9): drop any pre-auth session before
         # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
@@ -449,6 +457,16 @@ def api_login() -> Any:
         session.pop("csrf_token", None)
         generate_csrf_token()
         return jsonify({"ok": True})
+    # Say so when the refusal is a lockout, so a locked-out owner is not left
+    # guessing. The answer is the same for a right and a wrong password, so it
+    # tells an attacker nothing the lockout itself has not already shown.
+    locked, minutes = is_account_locked(ip=client_ip)
+    if locked:
+        return jsonify(
+            {
+                "error": f"Too many failed sign-in attempts. Try again in {minutes} minutes.",
+            }
+        ), 429
     return jsonify({"error": "Invalid credentials"}), 401
 
 
@@ -456,6 +474,11 @@ def api_login() -> Any:
 def api_logout() -> Any:
     if session.get("authenticated"):
         log_security_event("LOGOUT", "-", get_client_ip(request))
+    # Only a valid session may end the others: an anonymous visitor must not be
+    # able to sign the owner out. Rotating the epoch invalidates every copy of
+    # the signed cookie, which a client-side clear cannot do.
+    if _authenticated_session():
+        rotate_session_epoch()
     session.clear()
     return jsonify({"ok": True})
 
@@ -516,7 +539,7 @@ def api_setup() -> Any:
 def api_magnets() -> Any:
     query = request.args.get("q", "").strip()
     try:
-        page = max(1, int(request.args.get("page", 1)))
+        page = min(MAX_PAGE, max(1, int(request.args.get("page", 1))))
     except ValueError:
         page = 1
     per_page = 50

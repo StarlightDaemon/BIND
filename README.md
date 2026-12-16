@@ -24,7 +24,7 @@ docker run -d \
   starlightdaemon/bind:latest
 ```
 
-Open `http://YOUR-HOST:5050/`. The first visit asks you to create a login. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
+Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
 
 With Docker Compose, use [`platforms/generic/compose.yaml`](platforms/generic/compose.yaml):
 
@@ -79,7 +79,7 @@ Proxmox LXC, the shell installers, systemd and a manual Python setup are retired
 - **Container settings:** `PUID`, `PGID`, `UMASK` and `TZ` are read at start ([Container settings](docs/CONFIGURATION.md#container-settings)). App settings belong on the Settings page. If you set one as a container variable instead, the Settings page shows it as locked until you remove the variable.
 - **Processor type:** `latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is checked in an emulator only and has not yet run on real ARM hardware. The image is about 300 MB.
 - **Tags:** use `latest`. Until 3.0.0 is released it is the last build of the `main` branch from December 2026; after that, `latest` means the newest release. `edge` follows the `main` branch (unreleased work, also built for arm64), and `3.0.0`-style tags will stay on one release. The version tags up to `2.2.0` are the legacy image: it runs as one fixed user, ignores `PUID` and `PGID`, and this page does not describe it.
-- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. If you expose it to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel).
+- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. The first person to open the page creates the administrator account, so open it right away. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
 
 <details>
 <summary><b>Build from source</b></summary>
@@ -99,7 +99,7 @@ This builds the same image as the published one (`docker/Dockerfile.single`) fro
 
 Those install paths are retired. Your data is the `data/` folder of the old installation (`/opt/bind/data` for the installers): the database `bind.db`, `config.env`, `credentials.json` and `.secret_key`. Stop the old services, copy that folder's contents into the container's `/app/data` volume, and start the container. The container gives the folder to the right user itself (see `PUID` and `PGID`). The full steps are in [docs/MIGRATION.md](docs/MIGRATION.md).
 
-If an older Docker container of yours mounted `/opt/bind/data`, check both `/app/data` and `/opt/bind/data` for existing state before recreating it; the correct target is `/app/data`.
+If an older Docker container of yours mounted `/opt/bind/data`, check both `/app/data` and `/opt/bind/data` for existing state before recreating it; the correct target is `/app/data`. A container of version 2.2.0 or older kept the login and settings inside the container, not in the volume: copy them out before you remove it, as described in the [upgrade page](docs/MIGRATION.md#from-a-docker-container-of-version-220-or-older).
 
 </details>
 

@@ -69,6 +69,13 @@ Change the host side of the mapping, for example `-p 8080:5050`. The port inside
 ### Logged out after every restart
 Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
 
+### Cannot sign in and setup says it is already complete
+BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
+
+If you have a backup of the data folder, restore `credentials.json` from it. If not, stop the container, delete `credentials.json` (and `credentials.json.lock` if it is there) from the data folder, start the container and open the web page straight away to create a new administrator account.
+
+Warning: while the file is missing, the first person who can reach the page creates the administrator account. Do this on a network you trust, and do not leave the port open to the internet in the meantime.
+
 ### Update went wrong
 Go back to the previous image tag and recreate the container. Database changes are not undone by an older image, so restore your backup of the data folder if the database was changed. See the [FAQ](FAQ.md) for backups.
 

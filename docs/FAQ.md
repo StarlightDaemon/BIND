@@ -149,7 +149,7 @@ Yes. Change the host side of the port mapping (`-p 8080:5050`). Don't forget to 
 Yes. The README has a Compose example that pulls the published image. The `docker-compose.yml` in the repository builds the same image from source and runs it as one container.
 
 ### Can I expose BIND to the internet?
-Complete the initial administrator setup on a trusted network. The web UI has built-in authentication. Restrict network access to the feed and put public-facing deployments behind a TLS reverse proxy. See [Configuration](CONFIGURATION.md).
+Complete the initial administrator setup on a trusted network first. The first person to open the web page creates the administrator account, so open it right after you start the container, and do not expose the port to the internet before that. The web UI has built-in authentication. Restrict network access to the feed and put public-facing deployments behind a TLS reverse proxy. A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES`. If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out. BIND writes a warning to the container log when it notices this. See [Configuration](CONFIGURATION.md#trusted-proxies-bind_trusted_proxies).
 
 ---
 

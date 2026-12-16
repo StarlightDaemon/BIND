@@ -1,9 +1,19 @@
 import logging
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 logger = logging.getLogger("storage")
+
+# Characters XML 1.0 forbids: below 0x20 except tab, newline and carriage return.
+_XML_ILLEGAL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def strip_xml_control_chars(text: str) -> str:
+    """Remove characters that would make an XML document not well-formed."""
+    return _XML_ILLEGAL_CHARS.sub("", text)
+
 
 _SCHEMA_DDL = [
     """CREATE TABLE IF NOT EXISTS magnets (
@@ -138,6 +148,7 @@ class MagnetStore:
         source: str | None = None,
     ) -> bool:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        title = strip_xml_control_chars(title)
         cur = self._conn.execute(
             "INSERT OR IGNORE INTO magnets (info_hash, title, collected_date, collected_at, source)"
             " VALUES (?, ?, ?, ?, ?)",

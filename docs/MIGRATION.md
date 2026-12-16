@@ -18,6 +18,8 @@ For the installers, everything lives under `/opt/bind` on the old system.
 
 The Settings page kept its file inside `data/`, so it comes along with the folder. If you also created `/opt/bind/config.env` by hand, the old install read that file instead: copy it over the one in the data folder (step 2). The container reads `/app/data/config.env`. A manual install in another folder uses that folder's `data/` in the same way.
 
+**Version 2.2.0 and older:** these versions kept `credentials.json` and `config.env` one level up, in `/opt/bind/` itself, not in `data/`. If `/opt/bind/credentials.json` exists, copy it into the new data folder as well (step 2). Without it the new container shows the first-run setup page; your magnets are still there.
+
 Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave them behind.
 
 ## Steps
@@ -37,6 +39,10 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
    ```bash
    cp -a /opt/bind/config.env /srv/bind-data/config.env
    ```
+   Only if the login file is in `/opt/bind/` (version 2.2.0 and older):
+   ```bash
+   cp -a /opt/bind/credentials.json /srv/bind-data/credentials.json
+   ```
    If the old system is another machine, copy with `scp` or `rsync` instead. Keep the old data folder until the new one works.
 
 3. **Leave the settings file as it is.** It may hold a `BIND_DB_PATH` line from the old install. The container ignores that line: the image sets the variable itself, and a variable set on the container beats the file.
@@ -52,7 +58,7 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
      -v /srv/bind-data:/app/data \
      starlightdaemon/bind:latest
    ```
-   The image is published for amd64 only.
+   `latest` is amd64 only until 3.0.0 is released.
 
 6. **Verify.**
    ```bash
@@ -84,9 +90,26 @@ docker compose up -d --build --remove-orphans
 ```
 `--remove-orphans` stops and removes the two old containers. Without it the old web container keeps port 5050 and the new one cannot start.
 
-- Your data volume is reused as it is: the database, settings, login and session key carry over.
+- Your data volume is reused as it is: the database, settings, login and session key carry over. If your checkout was at version 2.2.0 or older, the login and settings were not in the volume: see the next section before you remove the old containers.
 - Logs now live in the data volume, under `logs/`. The old `logs` volume is no longer used. List it with `docker volume ls` (its name ends in `_logs`) and remove it with `docker volume rm` when you no longer want the old log files.
 - If your Compose project has a fixed name (a `name:` line or `-p`), keep using it, so Docker finds the same volume.
+
+## From a Docker container of version 2.2.0 or older
+
+This applies to the image tags `2.2.0` and older, and to a Compose checkout of that age. These versions wrote the login (`credentials.json`) and the saved settings (`config.env`) into the container itself, at `/app/`, not into the data volume. A new container on the old volume therefore has your magnets and trackers, but shows the first-run setup page and default settings.
+
+To keep the login and settings, copy the two files out **before you remove the old container** (a stopped container is fine). With the two-container Compose file the container to copy from is `bind-rss`:
+```bash
+docker cp OLD-CONTAINER:/app/credentials.json ./credentials.json
+docker cp OLD-CONTAINER:/app/config.env ./config.env
+```
+`config.env` only exists if you saved settings; skip it if the command says there is no such file. Then put the files into the data volume (here `bind_data`; use your folder instead if you mount a folder) and start the new container:
+```bash
+docker run --rm -v bind_data:/data -v "$PWD":/src:ro alpine sh -c 'cp /src/credentials.json /data/; [ ! -f /src/config.env ] || cp /src/config.env /data/'
+```
+The new container sets the files' owner on start. Delete the two copies in your current folder afterwards: `credentials.json` holds your password hash.
+
+If the old container is already gone, nothing else is lost: start the new container, open the web page **straight away** and create the account again (the first person to open the page creates it), then set your settings again.
 
 ## If an older Docker container used `/opt/bind/data`
 

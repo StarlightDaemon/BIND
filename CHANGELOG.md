@@ -12,11 +12,12 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 ### Upgrade notes
 
 - **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.
+- **Coming from version 2.2.0 or older, in Docker or native:** those versions kept the login and the saved settings outside the data folder. Copy them across before you remove the old container or install, or you will be asked to set up the account again. Your magnets are not affected. See `docs/MIGRATION.md`.
 - Building from source needs Python 3.11.5 or later. The image build uses Node 24 for the UI.
 - **The image starts differently.** It starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`, the user earlier images ran as) and drops to that user. Set `PUID`/`PGID` to the owner of your data folder instead of changing the folder's owner. Containers started with `--user` keep working.
 - **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Upgrade a checkout-based install with `docker compose up -d --build --remove-orphans`; the data volume is reused. See `docs/MIGRATION.md`.
 - **Logs moved into the data folder** (`/app/data/logs`). A volume mounted at `/app/logs` is no longer used by the published image and can be removed. Old log files are not carried over.
-- Users sign in once after this update. Changing the administrator password signs out every existing session.
+- Users sign in once after this update. Changing the administrator password, or signing out, ends every existing session.
 - Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`.
 - If the old interactive installer was used with an authenticated proxy, rotate that proxy credential: the installed unit file held it in plain text.
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
@@ -39,6 +40,7 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - The published image is smaller (698 MB to 297 MB on amd64): compilers stay in a build stage. `/app/data` is the only mount it needs.
 - A blank environment variable (`NAME=`) counts as not set. Before, it could pin an empty setting, and a blank `BIND_PROXY_COOLDOWN` stopped the start.
 - **BIND is now a Docker-first project (D-006).** The native install paths are retired and removed (see Removed). The README installs with Docker only, and `docs/ROADMAP.md` is the plan (foundational image, release channels, platform packages for NAS operating systems).
+- A locked-out sign-in now says "Too many failed sign-in attempts. Try again in N minutes." instead of "Invalid credentials".
 - Settings saved on the Settings page apply without restarting anything. The daemon re-schedules itself when the scrape interval changes and uses a changed target URL, proxy or circuit-breaker setting from its next scrape. The button now reads "Save". Variables set on the container still win and need the container recreated.
 - User docs rewritten for Docker (`docs/CONFIGURATION.md`, `FAQ.md`, `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `USAGE.md`, `CLEANUP_GUIDE.md`); new `docs/MIGRATION.md`.
 - Added topology comments to root `Dockerfile` and `docker/Dockerfile.single`; recorded split rationale in DECISIONS.md (D-004).
@@ -63,6 +65,10 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 - Added missing config keys to `config.env.example`: `SCRAPING_ENABLED`, `BIND_PROXY_COOLDOWN`, `BIND_TRUSTED_PROXIES`, `BIND_COOKIE_SECURE` (F10).
 - Added `BIND_DB_PATH` to `config.env.example` with default and description (F-A2).
 - Removed obsolete `version: 3.8` field from `docker-compose.yml` (F18).
+- Signing out now ends the session on the server. Before, a copied login cookie kept working after sign-out. Signing out ends every session, on every browser.
+- A very large `page` number on the magnet list no longer causes a server error. Page numbers are capped at 1,000,000.
+- Failed sign-in attempts are forgotten after 15 minutes. Before, a few wrong passwords spread over months could add up to a lockout.
+- A title with hidden control characters no longer breaks the RSS feed for everyone. The characters are removed when a title is saved and when the feed is built.
 
 ### Removed
 - Deleted `BIND_FULL_AUDIT_REPORT.md` from repo root (F14).
@@ -70,6 +76,7 @@ Release candidates: `3.0.0-rc.1` (December 2026).
 ### Security
 - SHA-pinned all GitHub Actions to immutable commit SHAs to prevent mutable-tag supply-chain drift (F8).
 - Forced `esbuild >=0.28.1` via npm `overrides` to resolve GHSA-g7r4-m6w7-qqqr (F9).
+- BIND now writes a warning to the log, once, when a proxy in front of it is not listed in `BIND_TRUSTED_PROXIES`. Until it is listed, BIND cannot tell visitors apart.
 
 ## [2.2.0] - 2026-06-04
 
