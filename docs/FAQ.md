@@ -80,7 +80,7 @@ docker pull starlightdaemon/bind:latest
 docker stop bind && docker rm bind
 # then run the same `docker run` command as before
 ```
-With Compose: `docker compose pull && docker compose up -d`. Your data stays in the volume. Back it up first: database changes are not undone by going back to an older image. `latest` follows the `main` branch today; use a version tag to stay on a fixed release.
+With Compose: `docker compose pull && docker compose up -d`. Your data stays in the volume. Back it up first: database changes are not undone by going back to an older image. `latest` is the newest release (until 3.0.0 is out: the last December 2026 build of `main`). `edge` follows the `main` branch. Use a version tag to stay on a fixed release.
 
 ### Can I test updates before applying?
 Not directly. Back up the data folder, then try the new image. To go back, recreate the container with the old tag and restore the backup.

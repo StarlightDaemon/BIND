@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far. Later additions: drafts for CasaOS/ZimaOS, QNAP Container Station and UGREEN UGOS Pro, and a first-draft icon. Every package was started locally under its platform's usual user IDs and folder ownership (each guide has a "Checked locally" section and a checklist for a test on the real system); `platforms/unraid/check-locally.sh` repeats that check for the Unraid template.
 
 ### Changed
+- **Image tags.** A push to `main` now publishes `edge`, not `latest`. `latest`, `X.Y.Z` and `X.Y` are published only for a version tag (`latest` not for a pre-release). A manual workflow run can publish a branch as `test-<name>`.
+- The image is built for arm64 as well as amd64.
+- Nothing is published unless the tests pass, the amd64 image passes `docker/smoke-test.sh` and the arm64 image starts and reports healthy (`docker/start-check.sh`). Pull requests build and check the image too.
 - The published image is smaller (698 MB to 297 MB on amd64): compilers stay in a build stage. `/app/data` is the only mount it needs.
 - A blank environment variable (`NAME=`) counts as not set. Before, it could pin an empty setting, and a blank `BIND_PROXY_COOLDOWN` stopped the start.
 - **BIND is now a Docker-first project (D-006).** The native install paths are retired and removed (see Removed). The README installs with Docker only, and `docs/ROADMAP.md` is the plan (foundational image, release channels, platform packages for NAS operating systems).

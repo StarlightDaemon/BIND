@@ -84,4 +84,4 @@ Stop and report: failing checks you can't fix within the task, conflicts in
 files StarlightDaemon is editing, or anything this section doesn't cover.
 
 ### Publication surface
-Merging to `main` publishes: `.github/workflows/docker-publish.yml` pushes the `starlightdaemon/bind:latest` image on every push to `main` (and version images on `v*` tags). Every merge to `main` is gated.
+Merging to `main` publishes: `.github/workflows/docker-publish.yml` pushes the `starlightdaemon/bind:edge` image on every push to `main`; a version tag (`vX.Y.Z`) pushes `X.Y.Z`, `X.Y` and, without a pre-release suffix, `latest`. Every merge to `main` is gated, and so is every tag.

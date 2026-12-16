@@ -5,6 +5,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The publish workflow calls these jobs and waits for them before it pushes an image.
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -71,3 +79,44 @@ jobs:
 
       - name: Audit dev dependencies for vulnerabilities
         run: pip-audit -r requirements-dev.txt
+
+  # Builds the image and checks it on a pull request, so a broken Dockerfile or
+  # frontend is seen before a merge. On main and on tags the publish workflow
+  # runs the same checks itself before it pushes.
+  image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e  # v4.3.0
+
+      - name: Build (amd64)
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a  # v7.3.0
+        with:
+          context: .
+          file: docker/Dockerfile.single
+          platforms: linux/amd64
+          load: true
+          tags: bind:ci
+          cache-from: type=gha,scope=amd64
+
+      - name: Smoke test (amd64)
+        run: docker/smoke-test.sh bind:ci
+
+      - name: Build (arm64)
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a  # v7.3.0
+        with:
+          context: .
+          file: docker/Dockerfile.single
+          platforms: linux/arm64
+          load: true
+          tags: bind:ci-arm64
+          cache-from: type=gha,scope=arm64
+
+      - name: Start check (arm64, emulated)
+        run: docker/start-check.sh bind:ci-arm64 linux/arm64 aarch64

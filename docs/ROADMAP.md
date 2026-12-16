@@ -57,12 +57,12 @@ Target:
 
 ### Phase 3: release channels [P3] (needs the owner's approval: CI workflow change)
 
-Today `latest` is rebuilt on every push to `main`, so a NAS that auto-updates would pull unreleased work.
+Until this phase, `latest` was rebuilt on every push to `main`, so a NAS that auto-updates would pull unreleased work. The publish workflow now follows the list below, and pushes nothing unless the tests pass, the amd64 image passes the smoke test and the arm64 image starts and reports healthy.
 
 - `latest` and `X.Y.Z` / `X.Y`: tagged releases only.
 - `edge`: the current `main`.
-- Branch test tags (for example `test-<branch>`): for trying a change on a real NAS before it merges.
-- Consider mirroring to GitHub Container Registry so users aren't bound to Docker Hub pull limits.
+- Test tags (`test-<name>`): a manual run of the publish workflow from any branch, for trying a change on a real NAS before it merges.
+- A mirror on GitHub Container Registry, so users aren't bound to Docker Hub pull limits: built in, switched off until the repository variable `PUBLISH_GHCR` is set to `true`.
 
 ### Phase 4: platform packages [P4]
 
