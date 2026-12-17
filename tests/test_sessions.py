@@ -396,3 +396,63 @@ def test_cookie_lifetime_matches_absolute_limit(flask_app):
     assert flask_app.config["PERMANENT_SESSION_LIFETIME"] == timedelta(
         days=security.SESSION_ABSOLUTE_DAYS
     )
+
+
+class TestClockWasWrong:
+    """Times written while the clock was ahead do not outlive their limits."""
+
+    @pytest.fixture
+    def year_ahead(self, monkeypatch):
+
+        state = {"now": datetime(2027, 12, 1, 12, 0, tzinfo=timezone.utc)}
+        monkeypatch.setattr(security, "_now", lambda: state["now"])
+
+        def correct_the_clock():
+            state["now"] -= timedelta(days=365)
+
+        return correct_the_clock
+
+    @pytest.fixture
+    def creds_file(self, tmp_path, monkeypatch):
+        path = tmp_path / "credentials.json"
+        monkeypatch.setattr(security, "CREDENTIALS_FILE", str(path))
+        assert security.save_credentials("admin", "Secure1!Staple")[0]
+        return path
+
+    def test_lockout_set_a_year_ahead_ends(self, creds_file, year_ahead):
+        for _ in range(security.GLOBAL_MAX_FAILED_ATTEMPTS):
+            security.record_failed_login("192.168.1.5")
+        assert security.is_account_locked("192.168.1.5")[0]
+        year_ahead()
+        assert security.is_account_locked("192.168.1.5") == (False, None)
+        # The counters from then are stale: one more failure does not lock.
+        security.record_failed_login("192.168.1.5")
+        assert not security.is_account_locked("192.168.1.5")[0]
+
+    def test_device_lockout_set_a_year_ahead_ends(self, creds_file, year_ahead):
+        creds = security.load_credentials()
+        binding = security.session_version(creds)
+        device = security.start_session("10.0.0.1", "ua", binding).device_id
+        for _ in range(security.MAX_FAILED_ATTEMPTS):
+            security.record_failed_login("10.0.0.1", device_id=device)
+        assert security.is_account_locked("10.0.0.1", device_id=device)[0]
+        year_ahead()
+        assert not security._lock_state(security.load_credentials(), "10.0.0.1", device)
+
+    def test_session_and_device_from_a_year_ahead_end(self, creds_file, year_ahead):
+        binding = security.session_version(security.load_credentials())
+        started = security.start_session("10.0.0.1", "ua", binding)
+        year_ahead()
+        creds = security.load_credentials()
+        status = security.check_session(creds, started.sid, binding, ip="10.0.0.1", touch=False)
+        assert status == (False, "expired")
+        assert not security._is_trusted_device(creds, started.device_id)
+        assert security.list_sessions(creds, started.sid) == []
+
+    def test_small_clock_differences_are_tolerated(self, creds_file):
+
+        now = security._now()
+        ahead = (now + timedelta(minutes=1)).isoformat()
+        entry = {"created_at": ahead, "last_seen_at": ahead}
+        assert security._session_end_reason(entry, now) is None
+        assert not security._device_is_stale({"last_used_at": ahead}, now)

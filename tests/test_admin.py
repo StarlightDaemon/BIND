@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import timedelta
 
 import pytest
 from src import admin, security
@@ -46,10 +47,12 @@ def _busy_record(path):
     """An account with sessions, remembered browsers, lockouts and two-step sign-in on."""
     record = _record(path)
     now = security._now_iso()
-    lock = {"count": 5, "locked_until": "2999-01-01T00:00:00Z", "last_failed_at": now}
+    # A lockout that is still running (it ends within the 15-minute limit).
+    until = (security._now() + timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
+    lock = {"count": 5, "locked_until": until, "last_failed_at": now}
     record.update(
         failed_attempts=25,
-        locked_until="2999-01-01T00:00:00Z",
+        locked_until=until,
         last_failed_at=now,
         failed_by_ip={"192.168.1.9": dict(lock)},
         sessions={"sid-1": {"created_at": now, "last_seen_at": now, "device": "a" * 16}},

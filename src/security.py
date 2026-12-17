@@ -551,8 +551,19 @@ def _now_iso() -> str:
     return _now().isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+# How far ahead of the clock a stored time may be. A session or remembered
+# browser stamped further ahead was written while the clock was wrong (or by
+# hand) and is treated as ended, so it cannot outlive its limits.
+CLOCK_TOLERANCE = timedelta(minutes=2)
+
+
 def _is_locked_until(locked_until: Any) -> bool:
-    """True if the given ISO timestamp is a still-active lockout (future)."""
+    """
+    True if the given ISO timestamp is a still-active lockout (future).
+
+    A lockout never lasts longer than LOCKOUT_DURATION_MINUTES: one that ends
+    later was set while the clock was wrong and does not count.
+    """
     if not locked_until:
         return False
     try:
@@ -561,7 +572,8 @@ def _is_locked_until(locked_until: Any) -> bool:
         return False
     if locked_time.tzinfo is None:
         locked_time = locked_time.replace(tzinfo=timezone.utc)
-    return _now() < locked_time
+    now = _now()
+    return now < locked_time <= now + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
 
 
 def _global_lock_suspended(creds: dict[str, Any]) -> bool:
@@ -591,7 +603,8 @@ def _failure_is_stale(entry: dict[str, Any]) -> bool:
 
     Used for per-IP entries and for the account record's global counter. An entry with no (or an unreadable) ``last_failed_at`` was written by an
     older version, so its age is unknown: treat it as stale rather than let it
-    count forever.
+    count forever. A failure stamped in the future (beyond CLOCK_TOLERANCE)
+    was counted while the clock was wrong and is stale too.
     """
     stamp = entry.get("last_failed_at")
     if not stamp:
@@ -602,7 +615,10 @@ def _failure_is_stale(entry: dict[str, Any]) -> bool:
         return True
     if failed_at.tzinfo is None:
         failed_at = failed_at.replace(tzinfo=timezone.utc)
-    return _now() - failed_at > timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+    now = _now()
+    if failed_at > now + CLOCK_TOLERANCE:
+        return True
+    return now - failed_at > timedelta(minutes=LOCKOUT_DURATION_MINUTES)
 
 
 def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
@@ -1391,13 +1407,22 @@ def _clean_user_agent(value: Any) -> str:
 
 
 def _session_end_reason(entry: Any, now: datetime) -> str | None:
-    """None for a live session record, else why it ended: "expired" or "idle"."""
+    """
+    None for a live session record, else why it ended: "expired" or "idle".
+
+    A session stamped in the future (beyond CLOCK_TOLERANCE) was started or
+    used while the clock was wrong; it has ended ("expired").
+    """
     if not isinstance(entry, dict):
         return "expired"
     created = _parse_time(entry.get("created_at"))
+    last_seen = _parse_time(entry.get("last_seen_at"))
     if created is None or now - created >= timedelta(days=SESSION_ABSOLUTE_DAYS):
         return "expired"
-    last_seen = _parse_time(entry.get("last_seen_at"))
+    if created > now + CLOCK_TOLERANCE or (
+        last_seen is not None and last_seen > now + CLOCK_TOLERANCE
+    ):
+        return "expired"
     if last_seen is None or now - last_seen >= timedelta(minutes=SESSION_IDLE_MINUTES):
         return "idle"
     return None
@@ -1773,7 +1798,10 @@ def _device_is_stale(entry: Any, now: datetime) -> bool:
     if not isinstance(entry, dict):
         return True
     used = _parse_time(entry.get("last_used_at")) or _parse_time(entry.get("created_at"))
-    return used is None or now - used >= timedelta(days=DEVICE_DAYS)
+    if used is None or used > now + CLOCK_TOLERANCE:
+        # Used "in the future": stamped while the clock was wrong.
+        return True
+    return now - used >= timedelta(days=DEVICE_DAYS)
 
 
 def _is_trusted_device(creds: dict[str, Any], device_id: Any) -> bool:
