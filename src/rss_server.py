@@ -73,6 +73,7 @@ from src.security import (
     load_credentials,
     lockout_message,
     log_security_event,
+    logged_path,
     new_pending_sign_in,
     pending_sign_in_valid,
     reauthenticate,
@@ -80,6 +81,7 @@ from src.security import (
     revoke_all_sessions,
     revoke_session,
     save_credentials,
+    should_log_event,
     start_session,
     totp_enabled,
     trusted_device_id,
@@ -276,7 +278,7 @@ def _validate_csrf_form() -> None:
         or not form_token.isascii()
         or not hmac.compare_digest(token, form_token)
     ):
-        log_security_event("CSRF_FAILED", "-", get_client_ip(request), f"path={request.path}")
+        _log_rate_limited("CSRF_FAILED", f"path={logged_path(request.path)}")
         abort(403, description="CSRF token missing or invalid.")
 
 
@@ -289,8 +291,15 @@ def _validate_csrf_json() -> None:
         or not request_token.isascii()
         or not hmac.compare_digest(token, request_token)
     ):
-        log_security_event("CSRF_FAILED", "-", get_client_ip(request), f"path={request.path}")
+        _log_rate_limited("CSRF_FAILED", f"path={logged_path(request.path)}")
         abort(403, description="CSRF token missing or invalid.")
+
+
+def _log_rate_limited(event: str, details: str) -> None:
+    """Write an event any visitor can cause: once a minute per address and type."""
+    client_ip = get_client_ip(request)
+    if should_log_event(event, client_ip):
+        log_security_event(event, "-", client_ip, details)
 
 
 app.jinja_env.globals["csrf_token"] = generate_csrf_token
@@ -414,9 +423,7 @@ def check_origin() -> Any:
     problem = _origin_problem()
     if problem is None:
         return None
-    log_security_event(
-        "ORIGIN_REJECTED", "-", get_client_ip(request), f"{problem} path={request.path}"
-    )
+    _log_rate_limited("ORIGIN_REJECTED", f"{problem} path={logged_path(request.path)}")
     if request.path.startswith("/api/"):
         return jsonify(
             {"ok": False, "error": _ORIGIN_REJECTED_MESSAGE, "message": _ORIGIN_REJECTED_MESSAGE}

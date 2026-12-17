@@ -178,3 +178,33 @@ def test_ipv6_host(client):
         headers={"X-CSRF-Token": csrf, "Origin": "http://[::1]:5050"},
     )
     assert resp.status_code == 200
+
+
+class TestLogFlooding:
+    """Refusals any visitor can cause are logged once a minute per address and type."""
+
+    def test_origin_refusals_are_rate_limited(self, client, events):
+        for _ in range(50):
+            assert _post(client, {"Origin": "http://evil.example"}).status_code == 403
+        assert [e[0] for e in events] == ["ORIGIN_REJECTED"]
+        _post(client, {"Origin": "http://evil.example"}, {"REMOTE_ADDR": "192.168.1.51"})
+        assert [e[0] for e in events] == ["ORIGIN_REJECTED", "ORIGIN_REJECTED"]
+
+    def test_csrf_failures_are_rate_limited(self, client, events):
+        for _ in range(50):
+            assert client.post("/api/logout", headers={"X-CSRF-Token": "x"}).status_code == 403
+        assert [e[0] for e in events] == ["CSRF_FAILED"]
+
+    def test_the_two_types_are_limited_separately(self, client, events):
+        _post(client, {"Origin": "http://evil.example"})
+        client.post("/api/logout", headers={"X-CSRF-Token": "x"})
+        assert [e[0] for e in events] == ["ORIGIN_REJECTED", "CSRF_FAILED"]
+
+    def test_logged_path_is_trimmed(self, client, events):
+        long_path = "/api/" + "a" * 600
+        client.post(long_path, headers={"Origin": "http://evil.example"})
+        client.post(long_path, headers={"X-CSRF-Token": "x"})
+        assert len(events) == 2
+        for event in events:
+            path = event[3].split("path=", 1)[1]
+            assert path == long_path[:128]

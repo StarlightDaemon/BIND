@@ -103,6 +103,14 @@ def client(flask_app, fresh_store, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fresh_security_log_limits(monkeypatch):
+    """Each test starts with no rate-limited security events remembered."""
+    from src import security
+
+    monkeypatch.setattr(security, "_IP_BLOCKED_LAST_LOG", {})
+
+
+@pytest.fixture(autouse=True)
 def mock_setup_complete(monkeypatch):
     monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: True)
 

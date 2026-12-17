@@ -69,7 +69,11 @@ GLOBAL_MAX_FAILED_ATTEMPTS = MAX_FAILED_ATTEMPTS * GLOBAL_LOCKOUT_MULTIPLIER  # 
 # guessing from many addresses cannot lock the owner out again within seconds.
 # The per-address and per-device limits still apply to everyone meanwhile.
 GLOBAL_LOCK_SUSPEND_MINUTES = 15
-_IP_BLOCKED_LAST_LOG: dict[str, float] = {}  # IP → monotonic timestamp of last logged event
+# (event, address) → monotonic time of the last line written for it. Events any
+# visitor can cause (IP_BLOCKED, ORIGIN_REJECTED, CSRF_FAILED) are written at
+# most once a minute per address and type, so nobody can flood security.log
+# and push real events out of it.
+_IP_BLOCKED_LAST_LOG: dict[tuple[str, str], float] = {}
 _IP_BLOCKED_RATE_LIMIT_SECS = 60.0
 _IP_BLOCKED_CACHE_LIMIT = 4096
 _IP_BLOCKED_CACHE_LOCK = Lock()
@@ -2431,10 +2435,29 @@ def get_client_ip(req: Any) -> str:
     return peer
 
 
+# Longest request path written to the security log.
+LOGGED_PATH_MAX = 128
+
+
+def logged_path(path: str) -> str:
+    """A request path as written to the security log: at most LOGGED_PATH_MAX characters."""
+    return path[:LOGGED_PATH_MAX]
+
+
 def _should_log_blocked_ip(client_ip: str) -> bool:
+    return should_log_event("IP_BLOCKED", client_ip)
+
+
+def should_log_event(event: str, client_ip: str) -> bool:
+    """
+    True when this event from this address may be written now.
+
+    One line per address per minute per event type, for events any client
+    allowed by the IP filter can cause at will.
+    """
     # Malformed forwarded addresses can be arbitrary strings. Bound both
     # entry count and key length without changing the actual allowlist check.
-    key = client_ip[:128]
+    key = (event, client_ip[:128])
     with _IP_BLOCKED_CACHE_LOCK:
         now = time.monotonic()
         last = _IP_BLOCKED_LAST_LOG.get(key)
@@ -2471,7 +2494,9 @@ def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> Non
 
         if not is_ip_allowed(client_ip):
             if _should_log_blocked_ip(client_ip):
-                log_security_event("IP_BLOCKED", "-", client_ip, f"path={request.path}")
+                log_security_event(
+                    "IP_BLOCKED", "-", client_ip, f"path={logged_path(request.path)}"
+                )
             return Response(
                 f"Access denied. Your IP ({client_ip}) is not in the allowlist.",
                 status=403,

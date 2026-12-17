@@ -210,7 +210,7 @@ def test_blocked_ip_cache_is_bounded(monkeypatch):
     assert not security._should_log_blocked_ip("first")
     assert security._should_log_blocked_ip("second")
     assert security._should_log_blocked_ip("x" * 500)
-    assert list(cache) == ["second", "x" * 128]
+    assert list(cache) == [("IP_BLOCKED", "second"), ("IP_BLOCKED", "x" * 128)]
 
 
 def test_logs_dir_honours_bind_log_dir(monkeypatch, tmp_path):
