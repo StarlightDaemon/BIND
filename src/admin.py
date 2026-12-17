@@ -36,6 +36,10 @@ UNREADABLE = (
     "See 'Cannot sign in and setup says it is already complete' in docs/TROUBLESHOOTING.md."
 )
 NOT_SAVED = "The account file could not be saved. Nothing was changed."
+SIGN_IN_WINDOW = (
+    f"You have {security.GLOBAL_LOCK_SUSPEND_MINUTES} minutes to sign in; "
+    "a browser that has signed in keeps working after that."
+)
 
 
 class AdminError(Exception):
@@ -95,9 +99,11 @@ def cmd_reset_password(args: argparse.Namespace) -> str:
         print(f"New password for {username}: {password}")
         return (
             "The password was changed. Write it down now; it is not shown again. "
-            "Every device was signed out."
+            "Every device was signed out. " + SIGN_IN_WINDOW
         )
-    return f"The password for {username} was changed. Every device was signed out."
+    return f"The password for {username} was changed. Every device was signed out. " + (
+        SIGN_IN_WINDOW
+    )
 
 
 def cmd_disable_2fa(args: argparse.Namespace) -> str:
@@ -123,7 +129,10 @@ def cmd_unlock(args: argparse.Namespace) -> str:
     if not security.admin_unlock():
         raise AdminError(NOT_SAVED)
     _log("ADMIN_UNLOCK", creds)
-    return "All sign-in lockouts were cleared. Every address and device can try again."
+    return (
+        "All sign-in lockouts were cleared. Every address and device can try again. "
+        + SIGN_IN_WINDOW
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

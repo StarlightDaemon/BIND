@@ -64,6 +64,11 @@ LOCKOUT_DURATION_MINUTES = 15
 # across all IPs reach this many, the account locks globally regardless of source.
 GLOBAL_LOCKOUT_MULTIPLIER = 5
 GLOBAL_MAX_FAILED_ATTEMPTS = MAX_FAILED_ATTEMPTS * GLOBAL_LOCKOUT_MULTIPLIER  # 25
+# After the admin command clears the lockouts (``unlock``, ``reset-password``)
+# the account-wide ceiling is suspended this long, so an attacker who keeps
+# guessing from many addresses cannot lock the owner out again within seconds.
+# The per-address and per-device limits still apply to everyone meanwhile.
+GLOBAL_LOCK_SUSPEND_MINUTES = 15
 _IP_BLOCKED_LAST_LOG: dict[str, float] = {}  # IP → monotonic timestamp of last logged event
 _IP_BLOCKED_RATE_LIMIT_SECS = 60.0
 _IP_BLOCKED_CACHE_LIMIT = 4096
@@ -270,6 +275,9 @@ def _parse_credential_record(raw: bytes) -> dict[str, Any]:
         # Without them no session can be bound to this account.
         raise ValueError("Invalid session fields")
     if type(record.get("failed_attempts", 0)) is not int:
+        raise ValueError("Invalid account counters")
+    suspended = record.get("global_lock_suspended_until")
+    if suspended is not None and not isinstance(suspended, str):
         raise ValueError("Invalid account counters")
     _check_counter_entries(record.get("failed_by_ip", {}))
     _check_counter_entries(record.get("failed_by_device", {}))
@@ -524,6 +532,27 @@ def _is_locked_until(locked_until: Any) -> bool:
     if locked_time.tzinfo is None:
         locked_time = locked_time.replace(tzinfo=timezone.utc)
     return _now() < locked_time
+
+
+def _global_lock_suspended(creds: dict[str, Any]) -> bool:
+    """
+    True while the account-wide ceiling is suspended after the admin command.
+
+    A time more than GLOBAL_LOCK_SUSPEND_MINUTES ahead was written while the
+    clock was wrong (or by hand) and counts as not set.
+    """
+    until = _parse_time(creds.get("global_lock_suspended_until"))
+    if until is None:
+        return False
+    now = _now()
+    return now < until <= now + timedelta(minutes=GLOBAL_LOCK_SUSPEND_MINUTES)
+
+
+def _suspend_global_lock_in(creds: dict[str, Any]) -> None:
+    until = _now() + timedelta(minutes=GLOBAL_LOCK_SUSPEND_MINUTES)
+    creds["global_lock_suspended_until"] = until.isoformat(timespec="microseconds").replace(
+        "+00:00", "Z"
+    )
 
 
 def _failure_is_stale(entry: dict[str, Any]) -> bool:
@@ -1013,7 +1042,7 @@ def _lock_state(creds: dict[str, Any], ip: str | None, device_id: str | None) ->
     """
     if device_id:
         return _bucket_lock_minutes(creds.get("failed_by_device", {}).get(device_id))
-    if _is_locked_until(creds.get("locked_until")):
+    if not _global_lock_suspended(creds) and _is_locked_until(creds.get("locked_until")):
         return _minutes_remaining(creds["locked_until"])
     if ip:
         return _bucket_lock_minutes(creds.get("failed_by_ip", {}).get(ip))
@@ -1144,8 +1173,8 @@ def _count_failure_in(
     events["attempts"] = entry["count"]
     scopes = ["ip"] if ip_locked else []
 
-    # Global ceiling lockout
-    if creds["failed_attempts"] >= GLOBAL_MAX_FAILED_ATTEMPTS:
+    # Global ceiling lockout (not while the admin command suspended it)
+    if creds["failed_attempts"] >= GLOBAL_MAX_FAILED_ATTEMPTS and not _global_lock_suspended(creds):
         lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
         creds["locked_until"] = lock_time.isoformat(timespec="microseconds").replace("+00:00", "Z")
         scopes.append("global")
@@ -1591,10 +1620,16 @@ def _clear_all_failures_in(creds: dict[str, Any]) -> None:
 
 
 def admin_unlock() -> bool:
-    """Clear every lockout and failed-attempt counter (admin command). False if not saved."""
+    """
+    Clear every lockout and failed-attempt counter (admin command). False if not saved.
+
+    The account-wide ceiling is then suspended for GLOBAL_LOCK_SUSPEND_MINUTES,
+    so the owner can sign in while someone keeps guessing from many addresses.
+    """
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
         _clear_all_failures_in(creds)
+        _suspend_global_lock_in(creds)
         return creds
 
     return _locked_update(_mutate)
@@ -1604,9 +1639,10 @@ def admin_reset_password(new_password: str) -> tuple[bool, str]:
     """
     Set a new password without the old one (admin command, run on the host).
 
-    The password rules apply. Every lockout is cleared, every session ends
-    and every remembered browser is forgotten. Two-step sign-in is left as
-    it is. Returns (success, message); the message never holds the password.
+    The password rules apply. Every lockout is cleared (and the account-wide
+    ceiling suspended for GLOBAL_LOCK_SUSPEND_MINUTES, as by ``admin_unlock``),
+    every session ends and every remembered browser is forgotten. Two-step
+    sign-in is left as it is. Returns (success, message); the message never holds the password.
     """
     account = load_credentials()
     if not account:
@@ -1623,6 +1659,7 @@ def admin_reset_password(new_password: str) -> tuple[bool, str]:
         creds["password_hash"] = new_hash
         creds["updated_at"] = _now_iso()
         _clear_all_failures_in(creds)
+        _suspend_global_lock_in(creds)
         _end_all_sessions_in(creds)
         return creds
 

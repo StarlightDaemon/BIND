@@ -80,6 +80,13 @@ After 5 wrong passwords from one address within 15 minutes, that address must wa
 
 A browser that has signed in to BIND before (in the last 90 days, without being signed out everywhere since) is not blocked by these lockouts: it has its own limit of 5 wrong passwords. If someone else's wrong passwords lock you out, sign in from the browser you normally use. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
 
+### Locked out again and again (a lasting attack)
+If the lockout comes back within seconds of running `unlock`, someone is guessing passwords from many addresses at once and keeps going. Their wrong passwords keep the account-wide limit (25 wrong passwords from all addresses together) tripped, so every address that has never signed in before is refused, yours included.
+
+The way back in: run `docker exec -it bind python -m src.admin unlock` (or `reset-password`, if you also want a new password). For the next 15 minutes the account-wide limit is switched off, so you can sign in from your own address; the command says so. Each address, the attacker's included, still gets only 5 wrong passwords before it waits 15 minutes. Sign in within those 15 minutes: the browser you sign in with is then remembered and keeps working after that, whatever the attacker does. `reset-password` forgets every remembered browser, so after it you must sign in within the 15 minutes too.
+
+This only gets you back in. To stop the attack for good, do not expose BIND to the internet: reach it through a VPN or keep its port closed, and keep the IP filter on (`BIND_IP_FILTER`) with `BIND_ALLOWED_IPS` set to the addresses you use. See [CONFIGURATION.md](CONFIGURATION.md).
+
 ### Lost the authenticator app (two-step sign-in)
 Sign in with one of your backup codes instead of the app's code; each works once. Then, on the Settings page, turn two-step sign-in off and on again with your new phone, or get new backup codes.
 
@@ -100,11 +107,11 @@ Run these on the Docker host (replace `bind` with your container's name). They n
 
 | Command | What it does |
 |---|---|
-| `docker exec -it bind python -m src.admin reset-password` | Asks twice for a new password (the usual password rules apply). Clears every lockout, signs out every device and forgets remembered browsers. Two-step sign-in stays as it is. |
+| `docker exec -it bind python -m src.admin reset-password` | Asks twice for a new password (the usual password rules apply). Clears every lockout, signs out every device and forgets remembered browsers. Two-step sign-in stays as it is. For 15 minutes the account-wide lockout is switched off, so you can sign in during an attack (see [Locked out again and again](#locked-out-again-and-again-a-lasting-attack)). |
 | `docker exec -it bind python -m src.admin reset-password --generate` | The same with a random 20-character password, printed once. Write it down. |
 | `docker exec -it bind python -m src.admin disable-2fa` | Turns two-step sign-in off, for example when the phone and every backup code are lost. |
 | `docker exec -it bind python -m src.admin sign-out-all` | Signs out every device and forgets every remembered browser. |
-| `docker exec -it bind python -m src.admin unlock` | Clears every sign-in lockout (all addresses, all browsers, the whole account). |
+| `docker exec -it bind python -m src.admin unlock` | Clears every sign-in lockout (all addresses, all browsers, the whole account). For 15 minutes the account-wide lockout is switched off; the limit of 5 wrong passwords per address still applies. |
 
 On a NAS without a command line, open a console or terminal for the container in its container manager (on Unraid: the container's Console), if it offers one, and type the part after `docker exec -it bind`, for example `python -m src.admin unlock`. Files the command writes keep the owner the app needs, also when it runs as root.
 

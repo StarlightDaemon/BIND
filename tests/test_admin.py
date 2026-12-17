@@ -306,3 +306,67 @@ def test_runs_as_a_module():
     assert result.returncode == 0
     for command in ("reset-password", "disable-2fa", "sign-out-all", "unlock"):
         assert command in result.stdout
+
+
+class TestPersistentAttack:
+    """After unlock or reset-password the owner gets 15 minutes despite a running attack."""
+
+    OWNER_IP = "192.168.1.10"
+
+    @pytest.fixture
+    def clock(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+
+        state = {"now": datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)}
+        monkeypatch.setattr(security, "_now", lambda: state["now"])
+
+        def advance(**kwargs):
+            state["now"] += timedelta(**kwargs)
+
+        return advance
+
+    @staticmethod
+    def _attack(first, count=5):
+        for i in range(first, first + count):
+            for _ in range(security.MAX_FAILED_ATTEMPTS):
+                security.check_password("admin", "nope-nope-nope", f"203.0.113.{i}")
+
+    def test_reset_password_lets_the_owner_in(self, account, clock, capsys):
+        status, out, _ = _run(capsys, "reset-password", "--generate")
+        assert status == 0
+        assert "You have 15 minutes to sign in" in out
+        password = out.split(": ", 1)[1].split("\n", 1)[0]
+        self._attack(0)
+        result = security.check_password("admin", password, self.OWNER_IP)
+        assert result.ok and not result.locked
+        assert _record(account)["locked_until"] is None
+
+    def test_unlock_survives_a_running_attack(self, account, clock, capsys):
+        self._attack(0)
+        assert security.check_password("admin", PASSWORD, self.OWNER_IP).locked
+        status, out, _ = _run(capsys, "unlock")
+        assert status == 0 and "You have 15 minutes to sign in" in out
+        self._attack(5)
+        assert security.check_password("admin", PASSWORD, self.OWNER_IP).ok
+        # The per-address limit still holds for the attacker.
+        assert security.check_password("admin", "nope-nope-nope", "203.0.113.5").locked
+
+    def test_ceiling_returns_after_15_minutes(self, account, clock):
+        assert security.admin_unlock()
+        clock(minutes=15, seconds=1)
+        self._attack(0)
+        assert security.check_password("admin", PASSWORD, self.OWNER_IP).locked
+
+    def test_far_future_suspension_counts_as_not_set(self, account, clock):
+        record = _record(account)
+        record["global_lock_suspended_until"] = "2999-01-01T00:00:00Z"
+        _write(account, record)
+        self._attack(0)
+        assert security.check_password("admin", PASSWORD, self.OWNER_IP).locked
+
+    @pytest.mark.parametrize("value", [5, 0, False, ["x"], {"a": 1}, True])
+    def test_wrong_type_fails_closed(self, account, value):
+        record = _record(account)
+        record["global_lock_suspended_until"] = value
+        _write(account, record)
+        assert security.load_credentials() == {}
