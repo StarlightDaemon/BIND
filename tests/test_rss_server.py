@@ -1177,7 +1177,7 @@ def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set
     monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
     monkeypatch.setattr(security, "log_security_event", lambda *args: None)
     set_live_flag("BIND_AUTH_ENABLED", "true")
-    assert security.save_credentials("admin", "Secure1!")[0]
+    assert security.save_credentials("admin", "Secure1!Staple")[0]
     other = client.application.test_client()
 
     def post(browser, path, payload):
@@ -1186,7 +1186,9 @@ def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set
 
     for browser in (client, other):
         assert (
-            post(browser, "/api/login", {"username": "admin", "password": "Secure1!"}).status_code
+            post(
+                browser, "/api/login", {"username": "admin", "password": "Secure1!Staple"}
+            ).status_code
             == 200
         )
         assert browser.get("/api/me").get_json()["authenticated"]
@@ -1196,9 +1198,9 @@ def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set
             client,
             "/api/settings/password",
             {
-                "current_password": "Secure1!",
-                "new_password": "FreshPass2!",
-                "confirm_new_password": "FreshPass2!",
+                "current_password": "Secure1!Staple",
+                "new_password": "FreshPass2!Staple",
+                "confirm_new_password": "FreshPass2!Staple",
             },
         ).status_code
         == 200
@@ -1207,6 +1209,8 @@ def test_password_change_revokes_all_sessions(client, monkeypatch, tmp_path, set
         assert not browser.get("/api/me").get_json()["authenticated"]
         assert browser.get("/api/magnets").status_code == 401
     assert (
-        post(client, "/api/login", {"username": "admin", "password": "FreshPass2!"}).status_code
+        post(
+            client, "/api/login", {"username": "admin", "password": "FreshPass2!Staple"}
+        ).status_code
         == 200
     )

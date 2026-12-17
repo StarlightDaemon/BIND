@@ -180,7 +180,7 @@ def test_invalid_record_fails_closed_without_rewriting(isolated_credentials, rec
     path.write_text(content)
     assert security.is_setup_complete()
     assert security.load_credentials() == {}
-    assert not security.verify_credentials("admin", "Secure1!")
+    assert not security.verify_credentials("admin", "Secure1!Staple")
     security.record_failed_login("127.0.0.1")
     assert path.read_text() == content
 

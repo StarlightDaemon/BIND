@@ -20,15 +20,14 @@ class TestValidatePassword:
     def test_too_short(self):
         is_valid, msg = validate_password("short1!")
         assert is_valid is False
-        assert "8" in msg
+        assert msg == "Use at least 12 characters."
 
-    def test_no_special_char(self):
-        is_valid, msg = validate_password("Password")
-        assert is_valid is False
-        assert "number or special" in msg
+    def test_no_number_or_symbol_needed(self):
+        is_valid, msg = validate_password("only plain lowercase words")
+        assert (is_valid, msg) == (True, "")
 
     def test_valid(self):
-        is_valid, msg = validate_password("Secure1!")
+        is_valid, msg = validate_password("Secure1!Staple")
         assert is_valid is True
         assert msg == ""
 
@@ -91,7 +90,7 @@ class TestCredentialLifecycle:
     @patch("src.security.log_security_event")
     def test_invalid_username_rejected(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
-        success, msg = save_credentials("ab", "Secure1!")
+        success, msg = save_credentials("ab", "Secure1!Staple")
         assert success is False
         assert "Username" in msg
 
@@ -106,7 +105,7 @@ class TestCredentialLifecycle:
     @patch("src.security.log_security_event")
     def test_save_then_load(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
-        success, _ = save_credentials("admin", "Secure1!")
+        success, _ = save_credentials("admin", "Secure1!Staple")
         assert success is True
         creds = load_credentials()
         assert creds["username"] == "admin"
@@ -190,22 +189,22 @@ class TestVerifyCredentials:
     @patch("src.security.log_security_event")
     def test_correct_credentials_returns_true(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
-        save_credentials("admin", "Secure1!")
-        assert verify_credentials("admin", "Secure1!", ip="127.0.0.1") is True
+        save_credentials("admin", "Secure1!Staple")
+        assert verify_credentials("admin", "Secure1!Staple", ip="127.0.0.1") is True
 
     @patch("src.security.get_client_ip", return_value="127.0.0.1")
     @patch("src.security.log_security_event")
     def test_wrong_password_returns_false(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
-        save_credentials("admin", "Secure1!")
+        save_credentials("admin", "Secure1!Staple")
         assert verify_credentials("admin", "WrongPass1!", ip="127.0.0.1") is False
 
     @patch("src.security.get_client_ip", return_value="127.0.0.1")
     @patch("src.security.log_security_event")
     def test_wrong_username_returns_false(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
-        save_credentials("admin", "Secure1!")
-        assert verify_credentials("wronguser", "Secure1!", ip="127.0.0.1") is False
+        save_credentials("admin", "Secure1!Staple")
+        assert verify_credentials("wronguser", "Secure1!Staple", ip="127.0.0.1") is False
 
 
 # ---------------------------------------------------------------------------
@@ -293,13 +292,13 @@ class TestSaveCredentialsSaveFails:
 
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "creds.json"))
         with patch("src.security._save_credentials_raw", return_value=False):
-            success, msg = _sec.save_credentials("admin", "Secure1!")
+            success, msg = _sec.save_credentials("admin", "Secure1!Staple")
         assert success is False
         assert "Failed" in msg
 
 
 class TestChangePassword:
-    def _write_creds(self, creds_file, password="Secure1!"):
+    def _write_creds(self, creds_file, password="Secure1!Staple"):
         from werkzeug.security import generate_password_hash as _gph
 
         creds = {
@@ -321,7 +320,7 @@ class TestChangePassword:
         import src.security as _sec
 
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "none.json"))
-        ok, msg, status = _sec.change_password("old", "NewSecure1!")
+        ok, msg, status = _sec.change_password("old", "NewSecure1!Staple")
         assert ok is False
         assert status == 400
         assert "No credentials" in msg
@@ -334,7 +333,7 @@ class TestChangePassword:
         creds_file = tmp_path / "creds.json"
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, msg, status = _sec.change_password("WrongOld1!", "NewSecure1!")
+        ok, msg, status = _sec.change_password("WrongOld1!", "NewSecure1!Staple")
         assert ok is False
         assert status == 400
         assert "incorrect" in msg
@@ -347,7 +346,7 @@ class TestChangePassword:
         creds_file = tmp_path / "creds.json"
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, _, _ = _sec.change_password("Secure1!", "weak")
+        ok, _, _ = _sec.change_password("Secure1!Staple", "weak")
         assert ok is False
 
     @patch("src.security.log_security_event")
@@ -359,7 +358,7 @@ class TestChangePassword:
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         with patch("src.security._save_credentials_raw", return_value=False):
-            ok, msg, status = _sec.change_password("Secure1!", "NewSecure1!")
+            ok, msg, status = _sec.change_password("Secure1!Staple", "NewSecure1!Staple")
         assert ok is False
         assert status == 500
         assert "Failed" in msg
@@ -404,7 +403,7 @@ class TestVerifyCredentialsEdgeCases:
         import src.security as _sec
 
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "none.json"))
-        assert _sec.verify_credentials("admin", "Secure1!") is False
+        assert _sec.verify_credentials("admin", "Secure1!Staple") is False
 
     @patch("src.security.log_security_event")
     def test_locked_account_returns_false(self, mock_log, monkeypatch, tmp_path):
@@ -420,7 +419,7 @@ class TestVerifyCredentialsEdgeCases:
         creds = {
             "version": 2,
             "username": "admin",
-            "password_hash": _gph("Secure1!"),
+            "password_hash": _gph("Secure1!Staple"),
             "failed_attempts": 5,
             "locked_until": future,
             "last_login": None,
@@ -428,7 +427,7 @@ class TestVerifyCredentialsEdgeCases:
         }
         creds_file.write_text(json.dumps(creds))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        assert _sec.verify_credentials("admin", "Secure1!", ip="127.0.0.1") is False
+        assert _sec.verify_credentials("admin", "Secure1!Staple", ip="127.0.0.1") is False
 
 
 class TestGetAllowedNetworksEnv:
@@ -523,7 +522,7 @@ class TestCheckAuth:
         creds = {
             "version": 2,
             "username": "admin",
-            "password_hash": _gph("Secure1!"),
+            "password_hash": _gph("Secure1!Staple"),
             "failed_attempts": 5 if locked else 0,
             "locked_until": locked_until,
             "last_login": None,
@@ -544,7 +543,7 @@ class TestCheckAuth:
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         app = Flask(__name__)
         with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!") is False
+            assert _sec.check_auth("admin", "Secure1!Staple") is False
 
     @patch("src.security.log_security_event")
     def test_setup_complete_valid_creds_returns_true(self, mock_log, monkeypatch, tmp_path):
@@ -555,7 +554,7 @@ class TestCheckAuth:
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         app = Flask(__name__)
         with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!") is True
+            assert _sec.check_auth("admin", "Secure1!Staple") is True
 
 
 class TestRequiresAuth:
@@ -572,7 +571,7 @@ class TestRequiresAuth:
         creds = {
             "version": 2,
             "username": "admin",
-            "password_hash": _gph("Secure1!"),
+            "password_hash": _gph("Secure1!Staple"),
             "failed_attempts": 0,
             "locked_until": None,
             "last_login": None,
@@ -607,7 +606,7 @@ class TestRequiresAuth:
     def test_correct_credentials_returns_200(self, auth_client):
         import base64
 
-        token = base64.b64encode(b"admin:Secure1!").decode()
+        token = base64.b64encode(b"admin:Secure1!Staple").decode()
         resp = auth_client.get("/protected", headers={"Authorization": f"Basic {token}"})
         assert resp.status_code == 200
 
@@ -693,7 +692,7 @@ class TestRemainingBranches:
         creds = {
             "version": 2,
             "username": "admin",
-            "password_hash": _gph("Secure1!"),
+            "password_hash": _gph("Secure1!Staple"),
             "failed_attempts": 0,
             "locked_until": None,
             "last_login": None,
@@ -703,7 +702,7 @@ class TestRemainingBranches:
         }
         creds_file.write_text(json.dumps(creds))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, msg, _ = _sec.change_password("Secure1!", "NewSecure2@")
+        ok, msg, _ = _sec.change_password("Secure1!Staple", "NewSecure2@Staple")
         assert ok is True
         assert "changed" in msg.lower()
 
@@ -733,7 +732,7 @@ class TestRemainingBranches:
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "no_creds.json"))
         app = Flask(__name__)
         with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!") is False
+            assert _sec.check_auth("admin", "Secure1!Staple") is False
 
     # 523: requires_auth skips auth when BIND_AUTH_ENABLED=false
     def test_requires_auth_disabled_passes_through(self, monkeypatch):
@@ -864,7 +863,7 @@ class TestPerIpLockout:
         creds_file = tmp_path / "creds.json"
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         with patch("src.security.log_security_event"):
-            _sec.save_credentials("admin", "Secure1!")
+            _sec.save_credentials("admin", "Secure1!Staple")
         return _sec, creds_file
 
     def test_one_ip_locked_other_ip_allowed(self, tmp_path, monkeypatch):
@@ -1032,7 +1031,7 @@ class TestConcurrentRecordFailedLogin:
         creds_file = tmp_path / "creds.json"
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         monkeypatch.setattr(_sec, "log_security_event", lambda *args: None)
-        _sec.save_credentials("admin", "Secure1!")
+        _sec.save_credentials("admin", "Secure1!Staple")
 
         barrier = threading.Barrier(2)
 
@@ -1066,7 +1065,7 @@ def test_first_setup_creates_only_one_account(tmp_path, monkeypatch):
     names = ["first_admin", "second_admin"]
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(
-            workers.map(lambda name: security.save_credentials(name, "Secure1!")[0], names)
+            workers.map(lambda name: security.save_credentials(name, "Secure1!Staple")[0], names)
         )
     assert results.count(True) == 1
     assert security.load_credentials()["username"] == names[results.index(True)]
@@ -1078,7 +1077,7 @@ def test_password_change_preserves_concurrent_login_bookkeeping(tmp_path, monkey
 
     monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
     monkeypatch.setattr(security, "log_security_event", lambda *args: None)
-    assert security.save_credentials("admin", "Secure1!")[0]
+    assert security.save_credentials("admin", "Secure1!Staple")[0]
     generate = security.generate_password_hash
 
     def generate_while_login_occurs(password):
@@ -1086,5 +1085,5 @@ def test_password_change_preserves_concurrent_login_bookkeeping(tmp_path, monkey
         return generate(password)
 
     monkeypatch.setattr(security, "generate_password_hash", generate_while_login_occurs)
-    assert security.change_password("Secure1!", "NewSecure1!")[0]
+    assert security.change_password("Secure1!Staple", "NewSecure1!Staple")[0]
     assert security.load_credentials()["failed_attempts"] == 1

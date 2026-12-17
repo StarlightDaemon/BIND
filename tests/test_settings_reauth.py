@@ -6,7 +6,7 @@ import pytest
 from src import security
 from src.config_manager import ConfigManager, LiveConfig
 
-PASSWORD = "Secure1!"
+PASSWORD = "Secure1!Staple"
 
 
 @pytest.fixture

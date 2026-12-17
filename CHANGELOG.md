@@ -83,6 +83,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - BIND now sends a `Content-Security-Policy` header. The web page may only load its own scripts, styles, images and fonts, and may only talk to BIND itself.
 - Every password check (sign-in, password change) now goes through one place. A wrong current password on the Settings page counts toward the sign-in lockout, and a locked-out address gets the lockout message there too. A sign-in with a wrong user name takes as long as one with a wrong password, so the answer time no longer shows whether the name was right. Passwords longer than 1,024 characters are refused without being checked.
 - Turning off sign-in (`BIND_AUTH_ENABLED`) or the IP filter (`BIND_IP_FILTER`) on the Settings page now needs the account password. Someone who finds a browser left signed in can no longer switch the protection off. A wrong password counts toward the lockout. Switching either off or on is written to the security log.
+- New password rules, for the first account and for a password change: 12 to 256 characters, not one of the most common passwords (a list taken from SecLists, MIT licence, ships with BIND) and not containing the user name. The old "needs a number or symbol" rule is gone. Existing passwords keep working until they are changed.
 
 ## [2.2.0] - 2026-06-04
 

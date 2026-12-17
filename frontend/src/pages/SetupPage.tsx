@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FormShell } from '../fujin/components/FormShell';
 import { setup }     from '../api/endpoints';
 import { ApiError }  from '../api/client';
+import { PASSWORD_HINT, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, checkNewPassword } from '../passwordRules';
 
 const OUTER: React.CSSProperties = {
   minHeight:      '100vh',
@@ -93,6 +94,11 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    const problem = checkNewPassword(fields.password, fields.username);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     if (fields.password !== fields.confirm) {
       setError('Passwords do not match.');
       return;
@@ -142,10 +148,11 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
               value={fields.password}
               onChange={set('password')}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
+              maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
             />
-            <span style={HELPER}>Minimum 8 characters</span>
+            <span style={HELPER}>{PASSWORD_HINT}</span>
           </div>
           <div>
             <label style={LABEL}>Confirm Password</label>
@@ -155,7 +162,8 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
               value={fields.confirm}
               onChange={set('confirm')}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
+              maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
             />
           </div>

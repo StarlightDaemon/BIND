@@ -8,6 +8,7 @@ import { FormShell }     from '../fujin/components/FormShell';
 import { useToast }      from '../fujin/components/FujinToastProvider';
 import type { SettingsConfig, SettingsData } from '../api/endpoints';
 import { settings } from '../api/endpoints';
+import { PASSWORD_HINT, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, checkNewPassword } from '../passwordRules';
 
 const LABEL: React.CSSProperties = {
   display:      'block',
@@ -118,6 +119,12 @@ export default function SettingsPage() {
 
   const handlePassword = async (e: FormEvent) => {
     e.preventDefault();
+    const problem = checkNewPassword(pwdFields.next)
+      || (pwdFields.next !== pwdFields.confirm ? 'New passwords do not match.' : '');
+    if (problem) {
+      toast.show({ status: 'danger', message: problem });
+      return;
+    }
     setSavingPwd(true);
     try {
       const res = await settings.password(pwdFields.current, pwdFields.next, pwdFields.confirm);
@@ -228,11 +235,11 @@ export default function SettingsPage() {
                 <Field label="Current Password">
                   <input type="password" style={INPUT} value={pwdFields.current} onChange={(e) => setPwdFields((p) => ({ ...p, current: e.target.value }))} autoComplete="current-password" required />
                 </Field>
-                <Field label="New Password" helper="Min 8 characters, must include a number or special character.">
-                  <input type="password" style={INPUT} value={pwdFields.next} onChange={(e) => setPwdFields((p) => ({ ...p, next: e.target.value }))} autoComplete="new-password" minLength={8} required />
+                <Field label="New Password" helper={PASSWORD_HINT}>
+                  <input type="password" style={INPUT} value={pwdFields.next} onChange={(e) => setPwdFields((p) => ({ ...p, next: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
                 </Field>
                 <Field label="Confirm New Password">
-                  <input type="password" style={INPUT} value={pwdFields.confirm} onChange={(e) => setPwdFields((p) => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" minLength={8} required />
+                  <input type="password" style={INPUT} value={pwdFields.confirm} onChange={(e) => setPwdFields((p) => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
                 </Field>
               </FormShell>
             </div>

@@ -11,7 +11,7 @@ from src import security
 from src.core.storage import strip_xml_control_chars
 
 HASH_A = "a" * 40
-PASSWORD = "Secure1!"
+PASSWORD = "Secure1!Staple"
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ class TestLogoutEndsSessions:
     def test_password_change_still_ends_sessions(self, client, account):
         assert _login(client).status_code == 200
         before = security.session_version(security.load_credentials())
-        assert security.change_password(PASSWORD, "FreshPass2!")[0]
+        assert security.change_password(PASSWORD, "FreshPass2!Staple")[0]
         assert security.session_version(security.load_credentials()) != before
         assert client.get("/api/settings").status_code == 401
 

@@ -5,7 +5,7 @@ import json
 import pytest
 from src import security
 
-PASSWORD = "Secure1!"
+PASSWORD = "Secure1!Staple"
 
 
 @pytest.fixture
@@ -190,7 +190,9 @@ class TestVerifyCredentials:
 
 class TestChangePasswordLockout:
     def test_wrong_current_password_counts(self, account, events):
-        ok, message, status = security.change_password("WrongPass1!", "NewSecure2@", "10.0.0.1")
+        ok, message, status = security.change_password(
+            "WrongPass1!", "NewSecure2@Staple", "10.0.0.1"
+        )
         assert (ok, status) == (False, 400)
         assert "incorrect" in message
         assert _record(account)["failed_by_ip"]["10.0.0.1"]["count"] == 1
@@ -200,7 +202,7 @@ class TestChangePasswordLockout:
     def test_locked_client_gets_429(self, account):
         for _ in range(security.MAX_FAILED_ATTEMPTS):
             security.record_failed_login("10.0.0.1")
-        ok, message, status = security.change_password(PASSWORD, "NewSecure2@", "10.0.0.1")
+        ok, message, status = security.change_password(PASSWORD, "NewSecure2@Staple", "10.0.0.1")
         assert (ok, status) == (False, 429)
         assert message.startswith("Too many failed sign-in attempts.")
         assert security.check_password("admin", PASSWORD, "10.0.0.2").ok
@@ -209,7 +211,7 @@ class TestChangePasswordLockout:
         monkeypatch.setattr(
             security, "check_password", lambda *a, **kw: security.AuthResult(ok=False, busy=True)
         )
-        ok, message, status = security.change_password(PASSWORD, "NewSecure2@", "10.0.0.1")
+        ok, message, status = security.change_password(PASSWORD, "NewSecure2@Staple", "10.0.0.1")
         assert (ok, message, status) == (False, security.BUSY_MESSAGE, 503)
         assert _record(account)["failed_attempts"] == 0
 
@@ -220,13 +222,13 @@ class TestChangePasswordLockout:
 
     def test_success_clears_failures_keeps_last_login(self, account, events):
         security.record_failed_login("10.0.0.1")
-        ok, _, status = security.change_password(PASSWORD, "NewSecure2@", "10.0.0.1")
+        ok, _, status = security.change_password(PASSWORD, "NewSecure2@Staple", "10.0.0.1")
         assert (ok, status) == (True, 200)
         record = _record(account)
         assert record["failed_attempts"] == 0
         assert record["last_login"] is None
         assert events[-1][:2] == ("PASSWORD_CHANGED", "admin")
-        assert security.check_password("admin", "NewSecure2@", "10.0.0.1").ok
+        assert security.check_password("admin", "NewSecure2@Staple", "10.0.0.1").ok
 
     def test_record_changed_meanwhile_is_not_overwritten(self, account, monkeypatch):
         original = security.clear_failures
@@ -238,7 +240,7 @@ class TestChangePasswordLockout:
             account.write_text(json.dumps(record))
 
         monkeypatch.setattr(security, "clear_failures", change_elsewhere)
-        ok, message, _ = security.change_password(PASSWORD, "NewSecure2@", "10.0.0.1")
+        ok, message, _ = security.change_password(PASSWORD, "NewSecure2@Staple", "10.0.0.1")
         assert not ok
         assert security.check_password("admin", "OtherPass3#", "10.0.0.1").ok
 
@@ -287,8 +289,8 @@ class TestRoutes:
             "/api/settings/password",
             {
                 "current_password": PASSWORD,
-                "new_password": "NewSecure2@",
-                "confirm_new_password": "NewSecure2@",
+                "new_password": "NewSecure2@Staple",
+                "confirm_new_password": "NewSecure2@Staple",
             },
         )
         assert resp.status_code == 429

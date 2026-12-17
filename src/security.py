@@ -39,8 +39,14 @@ live_config = LiveConfig()
 # =============================================================================
 
 CREDENTIALS_VERSION = 3
-PASSWORD_MIN_LENGTH = 8
-PASSWORD_PATTERN = r"^(?=.*[0-9!@#$%^&*()\-_=+\[\]{}|;:,.<>?]).{8,}$"
+# Rules for a new password (setup, password change, admin reset). There is no
+# rule about numbers or symbols: length and "not a known common password" do
+# more for security and are easier to follow.
+PASSWORD_MIN_LENGTH = 12
+PASSWORD_MAX_LENGTH = 256
+COMMON_PASSWORDS_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "common_passwords.txt"
+)
 # Longest password that is checked at all. Anything longer is a wrong password
 # without being hashed, so a huge body cannot buy expensive hashing work.
 PASSWORD_CHECK_MAX_LENGTH = 1024
@@ -347,19 +353,48 @@ def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
     return pruned
 
 
-def validate_password(password: str) -> tuple[bool, str]:
+_common_passwords: frozenset[str] | None = None
+_COMMON_PASSWORDS_LOCK = Lock()
+
+
+def _load_common_passwords() -> frozenset[str]:
+    """The shipped list of common passwords, read once (lower case)."""
+    global _common_passwords
+    with _COMMON_PASSWORDS_LOCK:
+        if _common_passwords is None:
+            try:
+                with open(COMMON_PASSWORDS_FILE, encoding="utf-8") as f:
+                    words = (line.strip() for line in f)
+                    _common_passwords = frozenset(w for w in words if w and not w.startswith("#"))
+            except OSError:
+                # A broken install: the length rule still applies.
+                security_logger.error(
+                    "The list of common passwords could not be read: %s", COMMON_PASSWORDS_FILE
+                )
+                _common_passwords = frozenset()
+        return _common_passwords
+
+
+def validate_password(password: str, username: str | None = None) -> tuple[bool, str]:
     """
-    Validate password meets security requirements.
+    Check a new password against the password rules.
+
+    12 to 256 characters; not on the list of common passwords; does not
+    contain the user name. Letter case does not matter for either check.
+    Existing passwords are never checked against these rules.
 
     Returns:
         Tuple of (is_valid: bool, error_message: str)
     """
     if len(password) < PASSWORD_MIN_LENGTH:
-        return False, f"Password must be at least {PASSWORD_MIN_LENGTH} characters."
-
-    if not re.match(PASSWORD_PATTERN, password):
-        return False, "Password must contain at least one number or special character."
-
+        return False, f"Use at least {PASSWORD_MIN_LENGTH} characters."
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return False, f"Use at most {PASSWORD_MAX_LENGTH} characters."
+    folded = password.lower()
+    if folded in _load_common_passwords():
+        return False, "This password is on a list of commonly used passwords. Choose another."
+    if username and username.lower() in folded:
+        return False, "The password must not contain the user name. Choose another."
     return True, ""
 
 
@@ -380,7 +415,7 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         return False, "Username must be 3-32 characters, alphanumeric or underscore."
 
     # Validate password
-    is_valid, error = validate_password(password)
+    is_valid, error = validate_password(password, username)
     if not is_valid:
         return False, error
 
@@ -526,12 +561,13 @@ def change_password(
         counts toward the lockout like a wrong sign-in; a locked client gets
         status 429 with the lockout message.
     """
-    if not load_credentials():
+    account = load_credentials()
+    if not account:
         return False, "No credentials found.", 400
 
     # The new password is checked first: it costs no hashing and reveals
     # nothing, and a typo in it should not use up a sign-in attempt.
-    is_valid, error = validate_password(new_password)
+    is_valid, error = validate_password(new_password, str(account.get("username", "")))
     if not is_valid:
         return False, error, 400
 
