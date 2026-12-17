@@ -205,4 +205,62 @@ fi
 ok "a normal start prints no such warning"
 docker rm -f "$prefix-oldpath" >/dev/null
 
+step "11. the admin command, run as docker exec runs it (root)"
+new_volume g
+start admin "$vol"
+wait_healthy admin
+if out=$(in_container admin python -m src.admin unlock 2>&1); then
+    die "unlock without an account succeeded: $out"
+fi
+[[ $out == *"No administrator account exists yet"* ]] || die "unexpected message: $out"
+ok "without an account it refuses and says why"
+# Create the account through the web API, from inside the container.
+api() { # api PASSWORD SETUP_OR_LOGIN: prints the HTTP status
+    docker exec -i "$prefix-admin" python - "$1" "$2" <<'PY'
+import http.cookiejar, json, sys, urllib.error, urllib.request
+password, action = sys.argv[1], sys.argv[2]
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+)
+base = "http://127.0.0.1:5050"
+token = json.load(opener.open(base + "/api/csrf-token", timeout=5))["csrf_token"]
+body = {"username": "smokeadmin", "password": password}
+if action == "setup":
+    body["confirm_password"] = password
+request = urllib.request.Request(
+    base + "/api/" + action,
+    data=json.dumps(body).encode(),
+    headers={"Content-Type": "application/json", "X-CSRF-Token": token},
+)
+try:
+    print(opener.open(request, timeout=10).status)
+except urllib.error.HTTPError as exc:
+    print(exc.code)
+PY
+}
+expect "account created through the API" "$(api smoke-test-passphrase-41 setup)" "200"
+# The command, not the app, must create these files now.
+in_container admin rm -f /app/data/logs/security.log /app/data/credentials.json.lock
+out=$(in_container admin python -m src.admin unlock) || die "unlock failed: $out"
+[[ $out == *"lockouts were cleared"* ]] || die "unexpected message: $out"
+ok "unlock with an account succeeds"
+for file in credentials.json credentials.json.lock logs/security.log; do
+    expect "owner of $file after the command" \
+        "$(in_container admin stat -c '%u:%g' "/app/data/$file")" "1001:1001"
+done
+expect "mode of credentials.json" "$(in_container admin stat -c '%a' /app/data/credentials.json)" "600"
+in_container admin grep -q " ADMIN_UNLOCK smokeadmin local" /app/data/logs/security.log \
+    || die "no ADMIN_UNLOCK line in the security log"
+ok "the security log has the ADMIN_UNLOCK line"
+out=$(in_container admin python -m src.admin reset-password --generate) || die "reset-password failed"
+new_password=$(sed -n 's/^New password for smokeadmin: //p' <<<"$out")
+[[ ${#new_password} == 20 ]] || die "no generated password in the output"
+expect "sign-in with the generated password" "$(api "$new_password" login)" "200"
+expect "sign-in with the old password" "$(api smoke-test-passphrase-41 login)" "401"
+in_container admin grep -q "$new_password" /app/data/logs/security.log \
+    && die "the generated password is in the security log"
+ok "the generated password is not in the security log"
+docker rm -f "$prefix-admin" >/dev/null
+
 printf '\nAll smoke tests passed for %s\n' "$image"

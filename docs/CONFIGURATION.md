@@ -173,7 +173,7 @@ None of this can be changed in the settings.
 
 **Two-step sign-in (optional).** On the Settings page you can turn on codes from an authenticator app (any app that supports TOTP, for example Aegis, 2FAS, Google Authenticator or a password manager). After that, signing in needs the password and then a 6-digit code from the app. Setting it up asks for your password, shows a QR code and the secret as text, and is finished by typing one code from the app within 15 minutes. You then get 10 backup codes (`xxxxx-xxxxx`), shown once: keep them somewhere safe. Turning it on signs out every other device and forgets every other remembered browser; the browser you turned it on in stays signed in. Each backup code works once, in place of an app code. A code typed wrong counts toward the sign-in lockout like a wrong password, and a code that was already used is refused.
 
-With two-step sign-in on, turning off "Require sign-in" or the IP filter, changing the password, getting new backup codes and turning two-step sign-in off each ask for the password and a code. Changing the password leaves two-step sign-in on.
+With two-step sign-in on, turning off "Require sign-in" or the IP filter, changing the password, getting new backup codes and turning two-step sign-in off each ask for the password and a code. Changing the password leaves two-step sign-in on. Forgot the password or lost the phone and the backup codes? The admin command (`docker exec -it bind python -m src.admin ...`) resets the password, turns two-step sign-in off, signs everyone out or clears lockouts from the Docker host; see [Troubleshooting](TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command).
 
 ## See Current Configuration
 

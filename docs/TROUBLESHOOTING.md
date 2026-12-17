@@ -73,14 +73,14 @@ Sessions are signed with a key saved in `/app/data/.secret_key`. If the data fol
 A session ends after 30 minutes without anything you do on the page, and 7 days after you signed in at the latest. A page left open does not keep it alive. Sign in again. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
 
 ### "Too many failed sign-in attempts"
-After 5 wrong passwords from one address within 15 minutes, that address must wait 15 minutes before it can try again. After 25 wrong passwords from all addresses together, every address waits 15 minutes. A wrong current password on the Settings page (for example when changing the password) counts the same as a wrong password on the sign-in page. Wait for the time shown in the message, then try again. The security log on the Logs page shows the failed attempts and their addresses.
+After 5 wrong passwords from one address within 15 minutes, that address must wait 15 minutes before it can try again. After 25 wrong passwords from all addresses together, every address waits 15 minutes. A wrong current password on the Settings page (for example when changing the password) counts the same as a wrong password on the sign-in page. Wait for the time shown in the message, then try again. The security log on the Logs page shows the failed attempts and their addresses. To clear every lockout at once, run `docker exec -it bind python -m src.admin unlock` on the Docker host.
 
 A browser that has signed in to BIND before (in the last 90 days, without being signed out everywhere since) is not blocked by these lockouts: it has its own limit of 5 wrong passwords. If someone else's wrong passwords lock you out, sign in from the browser you normally use. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
 
 ### Lost the authenticator app (two-step sign-in)
 Sign in with one of your backup codes instead of the app's code; each works once. Then, on the Settings page, turn two-step sign-in off and on again with your new phone, or get new backup codes.
 
-If you have no backup code left: stop the container, open `credentials.json` in the data folder, replace the whole `"totp": {...}` entry with `"totp": {"enabled": false}`, save it and start the container. Sign in with the password, then set up two-step sign-in again. Keep a copy of the file before you edit it: a file BIND cannot read lets nobody sign in.
+If you have no backup code left, turn two-step sign-in off with the [admin command](#forgot-the-password-or-locked-out-the-admin-command): `docker exec -it bind python -m src.admin disable-2fa`. Sign in with the password, then set up two-step sign-in again.
 
 ### A code from the app is refused
 Codes depend on the time. Check that the phone's clock is set automatically. A code is accepted once only; wait for the next one. Wrong codes count toward the sign-in lockout like wrong passwords.
@@ -88,9 +88,22 @@ Codes depend on the time. Check that the phone's clock is set automatically. A c
 ### Cannot sign in and setup says it is already complete
 BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
 
-If you have a backup of the data folder, restore `credentials.json` from it. If not, stop the container, delete `credentials.json` (and `credentials.json.lock` if it is there) from the data folder, start the container and open the web page straight away to create a new administrator account.
+If you have a backup of the data folder, restore `credentials.json` from it. The [admin command](#forgot-the-password-or-locked-out-the-admin-command) cannot repair a file it cannot read; it says so.
 
-Warning: while the file is missing, the first person who can reach the page creates the administrator account. Do this on a network you trust, and do not leave the port open to the internet in the meantime.
+Deleting the file is the last resort: it loses the account, the two-step sign-in set-up and every signed-in device, and while it is missing the first person who can reach the page creates a new administrator account. If you must, stop the container, delete `credentials.json` (and `credentials.json.lock`) from the data folder, start the container and open the web page straight away, on a network you trust, with the port not open to the internet.
+
+### Forgot the password or locked out: the admin command
+Run these on the Docker host (replace `bind` with your container's name). They need no password, because whoever can run `docker exec` already controls the container. Each one prints one sentence and writes a line to the security log with the address `local`.
+
+| Command | What it does |
+|---|---|
+| `docker exec -it bind python -m src.admin reset-password` | Asks twice for a new password (the usual password rules apply). Clears every lockout, signs out every device and forgets remembered browsers. Two-step sign-in stays as it is. |
+| `docker exec -it bind python -m src.admin reset-password --generate` | The same with a random 20-character password, printed once. Write it down. |
+| `docker exec -it bind python -m src.admin disable-2fa` | Turns two-step sign-in off, for example when the phone and every backup code are lost. |
+| `docker exec -it bind python -m src.admin sign-out-all` | Signs out every device and forgets every remembered browser. |
+| `docker exec -it bind python -m src.admin unlock` | Clears every sign-in lockout (all addresses, all browsers, the whole account). |
+
+On a NAS without a command line, open a console or terminal for the container in its container manager (on Unraid: the container's Console), if it offers one, and type the part after `docker exec -it bind`, for example `python -m src.admin unlock`. Files the command writes keep the owner the app needs, also when it runs as root.
 
 ### Update went wrong
 Go back to the previous image tag and recreate the container. Database changes are not undone by an older image, so restore your backup of the data folder if the database was changed. See the [FAQ](FAQ.md) for backups.

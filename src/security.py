@@ -92,17 +92,37 @@ def get_base_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _make_dir(path: str) -> None:
+    """
+    Create a folder that is missing; as root, give it the owner of its parent.
+
+    The admin command runs as root inside the container (``docker exec``); a
+    folder it creates must stay writable by the user the app runs as.
+    """
+    if os.path.isdir(path):
+        return
+    os.makedirs(path, exist_ok=True)
+    owner = _owner_for(os.path.dirname(os.path.abspath(path)))
+    if owner is not None:
+        try:
+            st = os.stat(path)
+            if (st.st_uid, st.st_gid) != owner:
+                os.chown(path, *owner)
+        except OSError:
+            pass
+
+
 def get_data_dir() -> str:
     """Get writable data directory (credentials, database)."""
     path = os.path.join(get_base_dir(), "data")
-    os.makedirs(path, exist_ok=True)
+    _make_dir(path)
     return path
 
 
 def get_logs_dir() -> str:
     """Get writable logs directory (``BIND_LOG_DIR``, else ``logs/`` beside ``src/``)."""
     path = os.environ.get("BIND_LOG_DIR") or os.path.join(get_base_dir(), "logs")
-    os.makedirs(path, exist_ok=True)
+    _make_dir(path)
     return path
 
 
@@ -130,7 +150,9 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
 
     Event types: LOGIN_SUCCESS, LOGIN_FAILED, REAUTH_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED,
                  ACCOUNT_CREATED, CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT,
-                 ACCOUNT_UNLOCKED, SESSION_REVOKED, SESSIONS_REVOKED_ALL
+                 ACCOUNT_UNLOCKED, SESSION_REVOKED, SESSIONS_REVOKED_ALL,
+                 ADMIN_RESET_PASSWORD, ADMIN_DISABLE_2FA, ADMIN_SIGN_OUT_ALL,
+                 ADMIN_UNLOCK (the admin command; address "local")
 
     Never pass a secret (password, session id, code) in any field.
     """
@@ -147,7 +169,13 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
     # Also write to dedicated security log file
     try:
         log_path = get_security_log_path()
+        # As root (the admin command), a new log file gets the folder's owner.
+        owner = _owner_for(log_path)
         with open(log_path, "a", encoding="utf-8") as f:
+            try:
+                _keep_owner(f.fileno(), owner)
+            except OSError:
+                pass  # the line is still worth writing
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
             try:
                 f.write(log_line + "\n")
@@ -1506,6 +1534,56 @@ def revoke_all_sessions() -> bool:
         return creds
 
     return _locked_update(_mutate)
+
+
+def _clear_all_failures_in(creds: dict[str, Any]) -> None:
+    """Forget every failed attempt and lockout: account-wide, per address, per device."""
+    creds["failed_attempts"] = 0
+    creds["last_failed_at"] = None
+    creds["locked_until"] = None
+    creds["failed_by_ip"] = {}
+    creds["failed_by_device"] = {}
+
+
+def admin_unlock() -> bool:
+    """Clear every lockout and failed-attempt counter (admin command). False if not saved."""
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
+        _clear_all_failures_in(creds)
+        return creds
+
+    return _locked_update(_mutate)
+
+
+def admin_reset_password(new_password: str) -> tuple[bool, str]:
+    """
+    Set a new password without the old one (admin command, run on the host).
+
+    The password rules apply. Every lockout is cleared, every session ends
+    and every remembered browser is forgotten. Two-step sign-in is left as
+    it is. Returns (success, message); the message never holds the password.
+    """
+    account = load_credentials()
+    if not account:
+        return False, "The account file cannot be read."
+    is_valid, error = validate_password(new_password, str(account.get("username", "")))
+    if not is_valid:
+        return False, error
+    try:
+        new_hash = hash_password(new_password)
+    except HashingBusy:
+        return False, BUSY_MESSAGE
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
+        creds["password_hash"] = new_hash
+        creds["updated_at"] = _now_iso()
+        _clear_all_failures_in(creds)
+        _end_all_sessions_in(creds)
+        return creds
+
+    if not _locked_update(_mutate):
+        return False, "The account file could not be saved."
+    return True, ""
 
 
 def _end_all_sessions_in(creds: dict[str, Any]) -> None:
