@@ -77,6 +77,14 @@ After 5 wrong passwords from one address within 15 minutes, that address must wa
 
 A browser that has signed in to BIND before (in the last 90 days, without being signed out everywhere since) is not blocked by these lockouts: it has its own limit of 5 wrong passwords. If someone else's wrong passwords lock you out, sign in from the browser you normally use. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
 
+### Lost the authenticator app (two-step sign-in)
+Sign in with one of your backup codes instead of the app's code; each works once. Then, on the Settings page, turn two-step sign-in off and on again with your new phone, or get new backup codes.
+
+If you have no backup code left: stop the container, open `credentials.json` in the data folder, replace the whole `"totp": {...}` entry with `"totp": {"enabled": false}`, save it and start the container. Sign in with the password, then set up two-step sign-in again. Keep a copy of the file before you edit it: a file BIND cannot read lets nobody sign in.
+
+### A code from the app is refused
+Codes depend on the time. Check that the phone's clock is set automatically. A code is accepted once only; wait for the next one. Wrong codes count toward the sign-in lockout like wrong passwords.
+
 ### Cannot sign in and setup says it is already complete
 BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
 

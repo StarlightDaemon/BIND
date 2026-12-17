@@ -43,15 +43,19 @@ from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
     BUSY_MESSAGE,
+    CODE_NEEDED_MESSAGE,
     DEVICE_COOKIE,
     DEVICE_DAYS,
     SESSION_ABSOLUTE_DAYS,
     SESSION_IDLE_MINUTES,
+    WRONG_CODE_MESSAGE,
     AuthResult,
+    backup_codes_left,
+    begin_totp_setup,
     change_password,
     check_password,
     check_session,
-    clear_failures,
+    disable_totp,
     end_session,
     forget_device,
     get_client_ip,
@@ -65,11 +69,17 @@ from src.security import (
     load_credentials,
     lockout_message,
     log_security_event,
+    new_pending_sign_in,
+    pending_sign_in_valid,
+    reauthenticate,
+    replace_backup_codes,
     revoke_all_sessions,
     revoke_session,
     save_credentials,
     start_session,
+    totp_enabled,
     trusted_device_id,
+    verify_second_factor,
 )
 
 logger = logging.getLogger("rss_server")
@@ -556,9 +566,55 @@ def api_login() -> Any:
     result = check_password(username, password, client_ip, device_id=device, purpose="login")
     if not result.ok:
         return _auth_refusal(result, "Invalid credentials")
-    # The password is right. A second sign-in step, when one is set up, goes
-    # here, before anything below marks the browser as signed in.
+    if totp_enabled(load_credentials()):
+        # The password is right, but the browser is not signed in until the
+        # code is too. The cookie only remembers that the password step was
+        # passed (5 minutes, this binding); it holds no session.
+        session.clear()
+        session["pending_2fa"] = new_pending_sign_in(result.binding, device)
+        generate_csrf_token()
+        return jsonify({"ok": True, "two_factor_required": True})
     return _finish_sign_in(client_ip, result.binding, device)
+
+
+_PENDING_EXPIRED_MESSAGE = "The sign-in took too long. Enter your password again."
+
+
+@app.route("/api/login/2fa", methods=["POST"])
+def api_login_2fa() -> Any:
+    data = _json_fields("code")
+    pending = session.get("pending_2fa")
+    if not pending_sign_in_valid(pending, load_credentials()):
+        session.pop("pending_2fa", None)
+        return jsonify(
+            {
+                "ok": False,
+                "error": _PENDING_EXPIRED_MESSAGE,
+                "message": _PENDING_EXPIRED_MESSAGE,
+                "reason": "pending_expired",
+            }
+        ), 401
+    code = data.get("code", "")
+    if not code:
+        return jsonify(
+            {"ok": False, "error": CODE_NEEDED_MESSAGE, "message": CODE_NEEDED_MESSAGE}
+        ), 400
+    client_ip = get_client_ip(request)
+    device = _trusted_device()
+    result = verify_second_factor(code, client_ip, device_id=device, purpose="login")
+    if not result.ok:
+        if result.unavailable:
+            session.pop("pending_2fa", None)
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": _PENDING_EXPIRED_MESSAGE,
+                    "message": _PENDING_EXPIRED_MESSAGE,
+                    "reason": "pending_expired",
+                }
+            ), 401
+        return _auth_refusal(result, WRONG_CODE_MESSAGE)
+    return _finish_sign_in(client_ip, cast(dict[str, Any], pending)["binding"], device)
 
 
 def _finish_sign_in(client_ip: str, binding: str, device: str | None) -> Any:
@@ -623,7 +679,7 @@ def api_me() -> Any:
         "authenticated": authenticated,
         "auth_enabled": auth_enabled,
         "username": creds.get("username") if signed_in else None,
-        "totp_enabled": False,
+        "totp_enabled": totp_enabled(creds),
         "idle_minutes": SESSION_IDLE_MINUTES,
     }
     if auth_enabled and not signed_in and reason:
@@ -860,33 +916,36 @@ _PROTECTION_KEYS = {
 }
 
 
-def _confirm_identity(data: dict[str, Any], purpose: str, ask: str) -> Any:
+def _confirm_identity(
+    data: dict[str, Any], purpose: str, ask: str, code_field: str = "totp_code"
+) -> Any:
     """
     Ask a signed-in user to prove it is them before a sensitive change.
 
-    Returns None when the password in ``current_password`` is right, else the
-    JSON answer to send. A wrong password counts toward the lockout. The
-    second sign-in step, once there is one, is checked here too, so every
-    caller gets it.
+    Returns None when the password in ``current_password`` (and, with
+    two-step sign-in on, the code in ``code_field``) is right, else the JSON
+    answer to send: 403 with ``reauth_required`` and ``totp_required`` when
+    something is missing or wrong, 429 when locked out, 503 when busy.
+    A wrong password or code counts toward the lockout.
     """
-    password = data.get("current_password", "")
-    if not password:
-        return jsonify(
-            {"ok": False, "reauth_required": True, "totp_required": False, "message": ask}
-        ), 403
-    client_ip = get_client_ip(request)
-    device = _trusted_device()
-    result = check_password(None, password, client_ip, device_id=device, purpose=purpose)
-    if not result.ok:
-        return _auth_refusal(
-            result,
-            "Wrong password. Nothing was saved.",
-            403,
-            reauth_required=True,
-            totp_required=False,
-        )
-    clear_failures(client_ip, device)
-    return None
+    result = reauthenticate(
+        data.get("current_password", ""),
+        data.get(code_field) or None,
+        get_client_ip(request),
+        purpose,
+        device_id=_trusted_device(),
+    )
+    if result.ok:
+        return None
+    flags = {"reauth_required": True, "totp_required": result.totp_required}
+    if result.missing:
+        return jsonify({"ok": False, **flags, "message": ask}), 403
+    wrong = (
+        "Wrong code. Nothing was saved."
+        if result.code_wrong
+        else "Wrong password. Nothing was saved."
+    )
+    return _auth_refusal(result, wrong, 403, **flags)
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -930,7 +989,8 @@ def api_settings_post() -> Any:
         refusal = _confirm_identity(
             data,
             "settings",
-            "Enter your password to turn off sign-in or the IP filter.",
+            "Enter your password (and your code, with two-step sign-in on) "
+            "to turn off sign-in or the IP filter.",
         )
         if refusal is not None:
             return refusal
@@ -1026,19 +1086,127 @@ def api_settings_trackers() -> Any:
 @app.route("/api/settings/password", methods=["POST"])
 @requires_session_auth
 def api_settings_password() -> Any:
-    data = _json_fields("current_password", "new_password", "confirm_new_password")
+    data = _json_fields("current_password", "new_password", "confirm_new_password", "totp_code")
     current_password = data.get("current_password", "")
     new_password = data.get("new_password", "")
     confirm_password = data.get("confirm_new_password", "")
     if new_password != confirm_password:
         return jsonify({"ok": False, "message": "New passwords do not match."}), 400
     success, message, status = change_password(
-        current_password, new_password, ip=get_client_ip(request), device_id=_trusted_device()
+        current_password,
+        new_password,
+        ip=get_client_ip(request),
+        device_id=_trusted_device(),
+        totp_code=data.get("totp_code") or None,
     )
     if success:
         session.clear()
         return jsonify({"ok": True, "message": message})
-    return jsonify({"ok": False, "message": message}), status
+    return jsonify(
+        {"ok": False, "message": message, "totp_required": totp_enabled(load_credentials())}
+    ), status
+
+
+# =============================================================================
+# JSON API — Two-step sign-in (auth required)
+# =============================================================================
+
+_TOTP_ON_MESSAGE = "Two-step sign-in is already on."
+_TOTP_OFF_MESSAGE = "Two-step sign-in is off."
+
+
+@app.route("/api/2fa/status")
+@requires_session_auth
+def api_2fa_status() -> Any:
+    creds = load_credentials()
+    return jsonify({"enabled": totp_enabled(creds), "backup_codes_left": backup_codes_left(creds)})
+
+
+@app.route("/api/2fa/setup", methods=["POST"])
+@requires_session_auth
+def api_2fa_setup() -> Any:
+    data = _json_fields("current_password")
+    if not is_setup_complete():
+        return jsonify({"ok": False, "message": "No account exists yet."}), 400
+    if totp_enabled(load_credentials()):
+        return jsonify({"ok": False, "message": _TOTP_ON_MESSAGE}), 409
+    refusal = _confirm_identity(data, "2fa", "Enter your password to set up two-step sign-in.")
+    if refusal is not None:
+        return refusal
+    started = begin_totp_setup()
+    if started is None:
+        return jsonify({"ok": False, "message": "Could not start the set-up. Try again."}), 409
+    secret, uri = started
+    return jsonify({"ok": True, "secret": secret, "otpauth_uri": uri})
+
+
+@app.route("/api/2fa/enable", methods=["POST"])
+@requires_session_auth
+def api_2fa_enable() -> Any:
+    data = _json_fields("code")
+    if totp_enabled(load_credentials()):
+        return jsonify({"ok": False, "message": _TOTP_ON_MESSAGE}), 409
+    code = data.get("code", "")
+    if not code:
+        return jsonify({"ok": False, "message": CODE_NEEDED_MESSAGE}), 400
+    client_ip = get_client_ip(request)
+    result = verify_second_factor(
+        code, client_ip, device_id=_trusted_device(), purpose="2fa_enable", enabling=True
+    )
+    if result.unavailable:
+        message = "The set-up has expired or was not started. Start again."
+        return jsonify({"ok": False, "message": message}), 400
+    if not result.ok:
+        return _auth_refusal(result, WRONG_CODE_MESSAGE, 400)
+    log_security_event("TOTP_ENABLED", _account_name(), client_ip)
+    return jsonify(
+        {
+            "ok": True,
+            "backup_codes": list(result.backup_codes),
+            "message": "Two-step sign-in is on. Keep the backup codes somewhere safe.",
+        }
+    )
+
+
+@app.route("/api/2fa/disable", methods=["POST"])
+@requires_session_auth
+def api_2fa_disable() -> Any:
+    data = _json_fields("current_password", "code")
+    if not totp_enabled(load_credentials()):
+        return jsonify({"ok": False, "message": _TOTP_OFF_MESSAGE}), 409
+    refusal = _confirm_identity(
+        data, "2fa", "Enter your password and a code to turn off two-step sign-in.", "code"
+    )
+    if refusal is not None:
+        return refusal
+    if not disable_totp():
+        return jsonify({"ok": False, "message": "Could not save. Nothing was changed."}), 500
+    log_security_event("TOTP_DISABLED", _account_name(), get_client_ip(request))
+    return jsonify({"ok": True, "message": "Two-step sign-in is off."})
+
+
+@app.route("/api/2fa/backup-codes", methods=["POST"])
+@requires_session_auth
+def api_2fa_backup_codes() -> Any:
+    data = _json_fields("current_password", "code")
+    if not totp_enabled(load_credentials()):
+        return jsonify({"ok": False, "message": _TOTP_OFF_MESSAGE}), 409
+    refusal = _confirm_identity(
+        data, "2fa", "Enter your password and a code to get new backup codes.", "code"
+    )
+    if refusal is not None:
+        return refusal
+    codes = replace_backup_codes()
+    if codes is None:
+        return jsonify({"ok": False, "message": "Could not save. Nothing was changed."}), 500
+    log_security_event("BACKUP_CODES_REPLACED", _account_name(), get_client_ip(request))
+    return jsonify(
+        {
+            "ok": True,
+            "backup_codes": codes,
+            "message": "New backup codes. The old ones no longer work.",
+        }
+    )
 
 
 # =============================================================================

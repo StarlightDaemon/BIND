@@ -126,7 +126,7 @@ If an older Docker container of yours mounted `/opt/bind/data`, check both `/app
 - **Settings UI** - Browser-based configuration at `/settings` — no file editing required
 
 ### 🔒 Security & deployment
-- **Authentication** - Setup wizard, password protection, and brute-force lockout
+- **Authentication** - Setup wizard, password protection, brute-force lockout, optional two-step sign-in (authenticator app codes and backup codes), and a list of signed-in devices
 - **One image** - The same Docker image on every platform, one data folder, and user and group IDs you choose
 
 ---

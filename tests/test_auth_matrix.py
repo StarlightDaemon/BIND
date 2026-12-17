@@ -37,11 +37,17 @@ PROTECTED_ROUTES: list[tuple[str, str, bool]] = [
     ("POST", "/api/sessions/0123456789abcdef/revoke", False),
     ("POST", "/api/sessions/revoke-all", False),
     ("POST", "/api/devices/0123456789abcdef/forget", False),
+    ("GET", "/api/2fa/status", False),
+    ("POST", "/api/2fa/setup", True),
+    ("POST", "/api/2fa/enable", True),
+    ("POST", "/api/2fa/disable", True),
+    ("POST", "/api/2fa/backup-codes", True),
 ]
 
 # Routes that are intentionally public (no session required).
 PUBLIC_API_ROUTES: set[str] = {
     "/api/login",
+    "/api/login/2fa",
     "/api/logout",
     "/api/me",
     "/api/csrf-token",

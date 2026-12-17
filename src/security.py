@@ -17,7 +17,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from threading import BoundedSemaphore, Lock
@@ -27,6 +27,9 @@ from argon2 import PasswordHasher
 from argon2 import Type as Argon2Type
 from argon2.exceptions import InvalidHashError, VerificationError
 from flask import Flask, Response, request
+from pyotp import TOTP
+from pyotp import random_base32 as _random_base32
+from pyotp.exceptions import OTPVerificationError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.config_manager import LiveConfig
@@ -72,6 +75,8 @@ _PROXY_WARNING_LOCK = Lock()
 _proxy_warning_logged = False
 
 BUSY_MESSAGE = "Busy, try again in a moment."
+CODE_NEEDED_MESSAGE = "Enter the code from your authenticator app, or a backup code."
+WRONG_CODE_MESSAGE = "The code is wrong. Check that your phone's clock is right and try again."
 
 # Security logger
 security_logger = logging.getLogger("BIND.security")
@@ -225,6 +230,17 @@ def _parse_credential_record(raw: bytes) -> dict[str, Any]:
             raise ValueError("Invalid account sessions")
     totp = record.get("totp", {})
     if not isinstance(totp, dict) or type(totp.get("enabled", False)) is not bool:
+        raise ValueError("Invalid two-step sign-in settings")
+    codes = totp.get("backup_codes", [])
+    if (
+        any(not isinstance(totp.get(key, ""), str) for key in ("secret", "pending_secret"))
+        or type(totp.get("last_step", 0)) is not int
+        or not isinstance(codes, list)
+        or any(not isinstance(code, str) for code in codes)
+        # Two-step sign-in that is on but has no secret fails closed: nobody
+        # can sign in, instead of the second step silently disappearing.
+        or (totp.get("enabled") and not totp.get("secret"))
+    ):
         raise ValueError("Invalid two-step sign-in settings")
     return record
 
@@ -718,6 +734,12 @@ class AuthResult:
     # Session binding of the record the password was checked against, so a
     # session started from this check ends if the record changes meanwhile.
     binding: str = ""
+    # Re-checks (``reauthenticate``) and second-factor codes:
+    missing: bool = False  # password or code not given; nothing was checked
+    totp_required: bool = False  # two-step sign-in is on, so a code is needed
+    code_wrong: bool = False  # the password was right, the code was not
+    unavailable: bool = False  # no code can be checked (two-step off, set-up expired)
+    backup_codes: tuple[str, ...] = ()  # new codes, shown once (enabling)
 
 
 def lockout_message(minutes: int | None) -> str:
@@ -826,7 +848,12 @@ def _rehash(verified_hash: str, password: str) -> None:
 
 
 def change_password(
-    current_password: str, new_password: str, ip: str = "", *, device_id: str | None = None
+    current_password: str,
+    new_password: str,
+    ip: str = "",
+    *,
+    device_id: str | None = None,
+    totp_code: str | None = None,
 ) -> tuple[bool, str, int]:
     """
     Change the admin password.
@@ -836,6 +863,8 @@ def change_password(
         new_password: New plain text password
         ip: Client IP for audit log (caller's responsibility to resolve)
         device_id: The browser's verified trusted device (its lockout bucket)
+        totp_code: The authenticator or backup code, needed when two-step
+            sign-in is on
 
     Returns:
         Tuple of (success, message, HTTP status). A wrong current password
@@ -852,16 +881,19 @@ def change_password(
     if not is_valid:
         return False, error, 400
 
-    result = check_password(
-        None, current_password, ip, device_id=device_id, purpose="password_change"
-    )
+    result = reauthenticate(current_password, totp_code, ip, "password_change", device_id=device_id)
     if result.busy:
         return False, BUSY_MESSAGE, 503
     if result.locked:
         return False, lockout_message(result.minutes), 429
+    if result.missing:
+        if current_password:
+            return False, CODE_NEEDED_MESSAGE, 403
+        return False, "Enter your current password.", 400
+    if result.code_wrong:
+        return False, WRONG_CODE_MESSAGE, 400
     if not result.ok:
         return False, "Current password is incorrect.", 400
-    clear_failures(ip, device_id)
 
     verified_binding = result.binding
     try:
@@ -1616,6 +1648,297 @@ def list_remembered_devices(creds: dict[str, Any]) -> list[dict[str, Any]]:
     ]
     out.sort(key=lambda item: str(item["last_used_at"]), reverse=True)
     return out
+
+
+# =============================================================================
+# Two-step sign-in (TOTP) and backup codes
+# =============================================================================
+
+TOTP_ISSUER = "BIND"
+TOTP_SETUP_MINUTES = 15  # a started set-up must be confirmed within this time
+TOTP_VALID_WINDOW = 1  # also accept the code of the previous and next 30 s
+PENDING_2FA_MINUTES = 5  # between a right password and the code at sign-in
+BACKUP_CODE_COUNT = 10
+# Crockford's base32 alphabet: no i, l, o or u. 10 characters = 50 bits.
+_BACKUP_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
+_BACKUP_TYPO_MAP = str.maketrans({"o": "0", "i": "1", "l": "1"})
+_CODE_INPUT_MAX = 64
+_TOTP_CODE_RE = re.compile(r"[0-9]{6}")
+
+
+def totp_enabled(creds: dict[str, Any]) -> bool:
+    totp = creds.get("totp")
+    return isinstance(totp, dict) and totp.get("enabled") is True and bool(totp.get("secret"))
+
+
+def backup_codes_left(creds: dict[str, Any]) -> int:
+    totp = creds.get("totp")
+    codes = totp.get("backup_codes") if isinstance(totp, dict) else None
+    return len(codes) if isinstance(codes, list) else 0
+
+
+def _backup_code_hash(normalised: str) -> str:
+    return hashlib.sha256(normalised.encode("ascii")).hexdigest()
+
+
+def _normalise_backup_code(code: str) -> str | None:
+    """Lower case, without dashes and spaces, common look-alikes fixed; None if not one."""
+    value = code.lower().replace("-", "").replace(" ", "").translate(_BACKUP_TYPO_MAP)
+    if len(value) != 10 or any(ch not in _BACKUP_ALPHABET for ch in value):
+        return None
+    return value
+
+
+def _new_backup_codes() -> tuple[list[str], list[str]]:
+    """Ten new codes as shown (``xxxxx-xxxxx``) and as stored (SHA-256 of the normalised code)."""
+    shown, stored = [], []
+    for _ in range(BACKUP_CODE_COUNT):
+        raw = "".join(secrets.choice(_BACKUP_ALPHABET) for _ in range(10))
+        shown.append(f"{raw[:5]}-{raw[5:]}")
+        stored.append(_backup_code_hash(raw))
+    return shown, stored
+
+
+def _matching_step(secret: str, code: str, last_step: Any) -> int | None:
+    """The time step a TOTP code belongs to, if right and newer than ``last_step``."""
+    digits = code.replace(" ", "")
+    if not _TOTP_CODE_RE.fullmatch(digits):
+        return None
+    try:
+        step = TOTP(secret).verify_and_get_timecode(
+            digits, for_time=_now(), valid_window=TOTP_VALID_WINDOW
+        )
+    except (OTPVerificationError, ValueError):
+        return None
+    # A code is accepted once: never again, nor any older one.
+    if type(last_step) is int and step <= last_step:
+        return None
+    return step
+
+
+def _pending_setup_secret(totp: dict[str, Any]) -> str | None:
+    secret = totp.get("pending_secret")
+    started = _parse_time(totp.get("pending_at"))
+    if not isinstance(secret, str) or not secret or started is None:
+        return None
+    age = _now() - started
+    if age < timedelta(0) or age >= timedelta(minutes=TOTP_SETUP_MINUTES):
+        return None
+    return secret
+
+
+def verify_second_factor(
+    code: str,
+    ip: str,
+    *,
+    device_id: str | None = None,
+    purpose: str = "login",
+    enabling: bool = False,
+) -> AuthResult:
+    """
+    Check a TOTP code or a backup code; with ``enabling``, the code of a set-up.
+
+    The lockout check, the code check, remembering the code's time step (so
+    it cannot be used twice, also not by two requests at once), removing a
+    used backup code and counting a wrong code all happen in one locked
+    write. A wrong code counts toward the lockout like a wrong password, in
+    the same bucket (the trusted device's, else the address's and the
+    account-wide one). Nothing is cleared on success: the caller does that.
+    """
+    code = code if isinstance(code, str) else ""
+    shown_codes, stored_codes = _new_backup_codes() if enabling else ([], [])
+    events: dict[str, Any] = {}
+    outcome: dict[str, Any] = {}
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        device = device_id if _is_trusted_device(creds, device_id) else None
+        outcome["device"] = device
+        minutes = _lock_state(creds, ip, device)
+        if minutes is not None:
+            outcome["locked"] = minutes
+            return None
+        totp = creds.get("totp")
+        totp = dict(totp) if isinstance(totp, dict) else {"enabled": False}
+        if enabling:
+            secret = None if totp.get("enabled") else _pending_setup_secret(totp)
+        else:
+            secret = totp.get("secret") if totp_enabled(creds) else None
+        if not secret:
+            outcome["unavailable"] = True
+            return None
+        candidate = code.strip()[:_CODE_INPUT_MAX] if len(code) <= _CODE_INPUT_MAX else ""
+        step = _matching_step(secret, candidate, None if enabling else totp.get("last_step"))
+        if step is not None:
+            if enabling:
+                totp = {
+                    "enabled": True,
+                    "secret": secret,
+                    "last_step": step,
+                    "backup_codes": stored_codes,
+                }
+            else:
+                totp["last_step"] = step
+            creds["totp"] = totp
+            outcome["ok"] = True
+            return creds
+        normalised = None if enabling else _normalise_backup_code(candidate)
+        if normalised is not None:
+            digest = _backup_code_hash(normalised)
+            remaining = [c for c in totp.get("backup_codes", []) if isinstance(c, str)]
+            for index, stored in enumerate(remaining):
+                if hmac.compare_digest(stored, digest):
+                    del remaining[index]
+                    totp["backup_codes"] = remaining
+                    creds["totp"] = totp
+                    outcome["ok"] = True
+                    outcome["backup_left"] = len(remaining)
+                    events["username"] = creds.get("username", "unknown")
+                    return creds
+        _count_failure_in(creds, ip, device, events)
+        outcome["wrong"] = True
+        return creds
+
+    if not _locked_update(_mutate):
+        return AuthResult(ok=False, unavailable=True)
+    device = outcome.get("device")
+    if "locked" in outcome:
+        return AuthResult(ok=False, locked=True, minutes=outcome["locked"])
+    if outcome.get("unavailable"):
+        return AuthResult(ok=False, unavailable=True)
+    if outcome.get("ok"):
+        if "backup_left" in outcome:
+            log_security_event(
+                "BACKUP_CODE_USED",
+                events.get("username", "unknown"),
+                ip,
+                f"purpose={purpose} remaining={outcome['backup_left']}",
+            )
+        return AuthResult(ok=True, backup_codes=tuple(shown_codes))
+    _log_failure(events, "TOTP_FAILED", ip, f"purpose={purpose}", device)
+    locked, minutes = is_account_locked(ip=ip or None, device_id=device)
+    return AuthResult(ok=False, code_wrong=True, locked=locked, minutes=minutes)
+
+
+def reauthenticate(
+    password: str,
+    code: str | None,
+    ip: str,
+    purpose: str,
+    *,
+    device_id: str | None = None,
+) -> AuthResult:
+    """
+    A signed-in user proves it is them: the password, and the code when two-step
+    sign-in is on.
+
+    The one re-check used by the settings that weaken protection, the
+    password change and the two-step sign-in settings. Missing input
+    (``missing=True``) is refused without checking or counting anything.
+    A wrong password or a wrong code counts toward the lockout. On success
+    the client's failed attempts are cleared.
+    """
+    creds = load_credentials()
+    if not creds:
+        return AuthResult(ok=False)
+    need_code = totp_enabled(creds)
+    if not password or (need_code and not code):
+        return AuthResult(ok=False, missing=True, totp_required=need_code)
+    result = check_password(None, password, ip, device_id=device_id, purpose=purpose)
+    if not result.ok:
+        return replace(result, totp_required=need_code)
+    if need_code:
+        second = verify_second_factor(code or "", ip, device_id=device_id, purpose=purpose)
+        if not second.ok:
+            return replace(second, totp_required=True)
+    clear_failures(ip, device_id if _is_trusted_device(creds, device_id) else None)
+    return replace(result, totp_required=need_code)
+
+
+def begin_totp_setup() -> tuple[str, str] | None:
+    """
+    Start setting up two-step sign-in: a new secret, valid for 15 minutes.
+
+    Returns (secret, otpauth URI) or None when it is already on or cannot be
+    saved. The secret is only used once a code from it is confirmed
+    (``verify_second_factor(..., enabling=True)``).
+    """
+    secret = _random_base32()
+    names: list[str] = []
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        totp = creds.get("totp")
+        totp = dict(totp) if isinstance(totp, dict) else {"enabled": False}
+        if totp.get("enabled"):
+            return None
+        totp["pending_secret"] = secret
+        totp["pending_at"] = _now_iso()
+        creds["totp"] = totp
+        names.append(str(creds.get("username", "")))
+        return creds
+
+    if not _locked_update(_mutate) or not names:
+        return None
+    uri = TOTP(secret).provisioning_uri(name=names[0], issuer_name=TOTP_ISSUER)
+    return secret, uri
+
+
+def disable_totp() -> bool:
+    """Turn two-step sign-in off and forget its secret and backup codes."""
+    done: list[bool] = []
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        if not totp_enabled(creds):
+            return None
+        creds["totp"] = {"enabled": False}
+        done.append(True)
+        return creds
+
+    return _locked_update(_mutate) and bool(done)
+
+
+def replace_backup_codes() -> list[str] | None:
+    """Ten new backup codes replace all old ones; returns them, to be shown once."""
+    shown, stored = _new_backup_codes()
+    done: list[bool] = []
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        if not totp_enabled(creds):
+            return None
+        totp = dict(creds["totp"])
+        totp["backup_codes"] = stored
+        creds["totp"] = totp
+        done.append(True)
+        return creds
+
+    if not _locked_update(_mutate) or not done:
+        return None
+    return shown
+
+
+def new_pending_sign_in(binding: str, device_id: str | None) -> dict[str, Any]:
+    """
+    What the signed cookie holds between a right password and the code.
+
+    It signs nobody in (it has no session id); ``pending_sign_in_valid``
+    accepts it for 5 minutes, and only while the account's binding is
+    unchanged.
+    """
+    return {"binding": binding, "at": _now().timestamp(), "device": device_id}
+
+
+def pending_sign_in_valid(pending: Any, creds: dict[str, Any]) -> bool:
+    if not isinstance(pending, dict) or not totp_enabled(creds):
+        return False
+    binding, started = pending.get("binding"), pending.get("at")
+    current = session_version(creds)
+    if not isinstance(binding, str) or current is None or not binding.isascii():
+        return False
+    if not hmac.compare_digest(binding, current):
+        return False
+    if not isinstance(started, (int, float)) or isinstance(started, bool):
+        return False
+    age = _now().timestamp() - started
+    return 0 <= age < PENDING_2FA_MINUTES * 60
 
 
 def verify_credentials(username: str, password: str, ip: str = "") -> bool:
