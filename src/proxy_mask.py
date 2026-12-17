@@ -6,6 +6,9 @@ the stored password. When the page sends that value back, the stored
 password of the stored entry with the same scheme, user, host and port is
 put back. A masked entry with no such stored entry is refused, so a page can
 never move a stored password to another host (where it could be read).
+An entry whose password is put back is written with the stored entry's
+scheme exactly as stored, so a value that differs only in letter case can
+never turn into a different (refused, and echoed) entry with the password in.
 """
 
 from collections.abc import Iterable
@@ -64,23 +67,24 @@ def unmask_proxies(submitted: str, stored_values: Iterable[str]) -> tuple[str | 
     Returns (value, "") or (None, message) when a masked entry has no stored
     entry with the same scheme, user, host and port.
     """
-    stored: dict[tuple[str, str, str], str] = {}
+    stored: dict[tuple[str, str, str], tuple[str, str]] = {}
     for value in stored_values:
         for entry in _entries(value):
             parts = _split(entry)
             if parts is not None and parts[2] is not None:
-                stored.setdefault(_identity(parts[0], parts[1], parts[3]), parts[2])
+                stored.setdefault(_identity(parts[0], parts[1], parts[3]), (parts[0], parts[2]))
     out = []
     for entry in _entries(submitted):
         parts = _split(entry)
         if parts is not None and parts[2] == MASK:
             scheme, user, _, host = parts
-            password = stored.get(_identity(scheme, user, host))
-            if password is None:
+            match = stored.get(_identity(scheme, user, host))
+            if match is None:
                 return None, (
                     f"The proxy password for {_join(scheme, user, MASK, host)} is hidden and "
                     "no saved password fits that address. Type the password again."
                 )
-            entry = _join(scheme, user, password, host)
+            stored_scheme, password = match
+            entry = _join(stored_scheme, user, password, host)
         out.append(entry)
     return ",".join(out), ""

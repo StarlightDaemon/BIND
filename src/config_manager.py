@@ -12,6 +12,8 @@ import tempfile
 import threading
 from typing import Any
 
+from src.proxy_mask import mask_proxies
+
 logger = logging.getLogger("ConfigManager")
 
 
@@ -256,9 +258,11 @@ class ConfigManager:
             for entry in value.split(","):
                 entry = entry.strip()
                 if entry and not re.match(r"^(https?|socks[45])://", entry):
+                    # Never echo a proxy password: the message reaches the page.
                     return (
                         False,
-                        f"{key}: '{entry}' is not a valid proxy URL (http/https/socks4/socks5).",
+                        f"{key}: '{mask_proxies(entry)}' is not a valid proxy URL "
+                        "(http/https/socks4/socks5).",
                     )
             return True, ""
 

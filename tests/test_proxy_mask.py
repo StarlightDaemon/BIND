@@ -60,7 +60,7 @@ class TestUnits:
             value, problem = unmask_proxies(other % MASK, stored)
             assert value is None and "Type the password again" in problem
             assert "pw" not in problem
-        assert unmask_proxies(f"HTTP://u:{MASK}@H:1", stored)[0] == "HTTP://u:pw@H:1"
+        assert unmask_proxies(f"HTTP://u:{MASK}@H:1", stored)[0] == "http://u:pw@H:1"
 
     def test_a_new_password_is_kept(self):
         assert unmask_proxies("http://u:new@h:1", ["http://u:old@h:1"]) == ("http://u:new@h:1", "")
@@ -126,3 +126,32 @@ class TestApi:
         assert body["ok"] is False and "Type the password again" in body["message"]
         assert SECRET not in body["message"]
         assert settings["config"].read_text() == before
+
+
+class TestNoLeakThroughMessages:
+    """A refused value never sends a stored proxy password back to the page."""
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("BIND_PROXIES", f"SOCKS5://alice:{MASK}@proxy.lan:1080"),
+            ("BIND_PROXIES", f"HTTP://bob:{MASK}@one.lan:3128"),
+            ("BIND_PROXY", f"SOCKS5://alice:{MASK}@proxy.lan:1080"),
+            ("BIND_PROXIES", f"Socks5://alice:{MASK}@PROXY.lan:1080"),
+        ],
+    )
+    def test_scheme_in_other_case(self, settings, key, value):
+        resp = _save(settings["client"], {key: value})
+        assert SECRET not in resp.get_data(as_text=True)
+        if resp.status_code == 200:
+            # Saved with the stored entry's own spelling of the scheme.
+            assert _stored(settings, key).split("://")[0].islower()
+
+    def test_unmask_keeps_the_stored_scheme(self):
+        stored = "socks5://u:pw@h:1080"
+        assert unmask_proxies(f"SOCKS5://u:{MASK}@h:1080", [stored]) == (stored, "")
+
+    def test_validator_message_masks_credentials(self):
+        ok, message = ConfigManager()._validate("BIND_PROXIES", "ftp://u:hunter22@h:21")
+        assert not ok
+        assert "hunter22" not in message and MASK in message
