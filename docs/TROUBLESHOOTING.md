@@ -69,6 +69,9 @@ Change the host side of the mapping, for example `-p 8080:5050`. The port inside
 ### Logged out after every restart
 Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
 
+### "Too many failed sign-in attempts"
+After 5 wrong passwords from one address within 15 minutes, that address must wait 15 minutes before it can try again. After 25 wrong passwords from all addresses together, every address waits 15 minutes. A wrong current password on the Settings page (for example when changing the password) counts the same as a wrong password on the sign-in page. Wait for the time shown in the message, then try again. The security log on the Logs page shows the failed attempts and their addresses.
+
 ### Cannot sign in and setup says it is already complete
 BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
 

@@ -321,8 +321,9 @@ class TestChangePassword:
         import src.security as _sec
 
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "none.json"))
-        ok, msg = _sec.change_password("old", "NewSecure1!")
+        ok, msg, status = _sec.change_password("old", "NewSecure1!")
         assert ok is False
+        assert status == 400
         assert "No credentials" in msg
 
     @patch("src.security.log_security_event")
@@ -333,8 +334,9 @@ class TestChangePassword:
         creds_file = tmp_path / "creds.json"
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, msg = _sec.change_password("WrongOld1!", "NewSecure1!")
+        ok, msg, status = _sec.change_password("WrongOld1!", "NewSecure1!")
         assert ok is False
+        assert status == 400
         assert "incorrect" in msg
 
     @patch("src.security.log_security_event")
@@ -345,7 +347,7 @@ class TestChangePassword:
         creds_file = tmp_path / "creds.json"
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, _ = _sec.change_password("Secure1!", "weak")
+        ok, _, _ = _sec.change_password("Secure1!", "weak")
         assert ok is False
 
     @patch("src.security.log_security_event")
@@ -357,8 +359,9 @@ class TestChangePassword:
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         with patch("src.security._save_credentials_raw", return_value=False):
-            ok, msg = _sec.change_password("Secure1!", "NewSecure1!")
+            ok, msg, status = _sec.change_password("Secure1!", "NewSecure1!")
         assert ok is False
+        assert status == 500
         assert "Failed" in msg
 
 
@@ -700,7 +703,7 @@ class TestRemainingBranches:
         }
         creds_file.write_text(json.dumps(creds))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        ok, msg = _sec.change_password("Secure1!", "NewSecure2@")
+        ok, msg, _ = _sec.change_password("Secure1!", "NewSecure2@")
         assert ok is True
         assert "changed" in msg.lower()
 

@@ -5,7 +5,17 @@ import pathlib
 
 import pytest
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
-from src.security import session_version
+from src.security import AuthResult, session_version
+
+
+def _accept_password(monkeypatch):
+    """Make /api/login accept any password without touching a credentials file."""
+    monkeypatch.setattr(
+        "src.rss_server.check_password",
+        lambda u, p, ip, **kw: AuthResult(ok=True, username=u, binding="test-version"),
+    )
+    monkeypatch.setattr("src.rss_server.record_successful_login", lambda ip: None)
+
 
 HASH_A = "a" * 40
 HASH_B = "b" * 40
@@ -374,7 +384,8 @@ class TestChangePasswordRoute:
 
     def test_change_password_success(self, client, monkeypatch):
         monkeypatch.setattr(
-            "src.rss_server.change_password", lambda old, new, ip="": (True, "Password changed.")
+            "src.rss_server.change_password",
+            lambda old, new, ip="": (True, "Password changed.", 200),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -388,7 +399,8 @@ class TestChangePasswordRoute:
 
     def test_change_password_current_incorrect(self, client, monkeypatch):
         monkeypatch.setattr(
-            "src.rss_server.change_password", lambda old, new, ip="": (False, "Wrong password.")
+            "src.rss_server.change_password",
+            lambda old, new, ip="": (False, "Wrong password.", 400),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -635,15 +647,15 @@ class TestLoginRoute:
         return client.post("/api/login", json=payload, headers={"X-CSRF-Token": token})
 
     def test_valid_credentials_returns_ok(self, client, monkeypatch):
-        monkeypatch.setattr(
-            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
-        )
+        _accept_password(monkeypatch)
         resp = self._post(client, {"username": "admin", "password": "secret"})
         assert resp.status_code == 200
         assert resp.get_json()["ok"] is True
 
     def test_invalid_credentials_returns_401(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.verify_session_credentials", lambda u, p, ip="": None)
+        monkeypatch.setattr(
+            "src.rss_server.check_password", lambda u, p, ip, **kw: AuthResult(ok=False)
+        )
         resp = self._post(client, {"username": "admin", "password": "wrong"})
         assert resp.status_code == 401
         assert "Invalid credentials" in resp.get_json()["error"]
@@ -926,9 +938,7 @@ class TestCsrfBindingDepth:
     def test_csrf_token_rotates_on_login(self, client, monkeypatch):
         """Rotation: the CSRF token before login differs from the one after a
         successful login."""
-        monkeypatch.setattr(
-            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
-        )
+        _accept_password(monkeypatch)
         # Establish a pre-login token.
         client.get("/api/csrf-token")
         with client.session_transaction() as sess:
@@ -948,9 +958,7 @@ class TestCsrfBindingDepth:
     def test_login_clears_pre_auth_session(self, client, monkeypatch):
         """Session-fixation hygiene: a planted pre-auth session key does not
         survive a successful login (session.clear() ran)."""
-        monkeypatch.setattr(
-            "src.rss_server.verify_session_credentials", lambda u, p, ip="": "test-version"
-        )
+        _accept_password(monkeypatch)
         with client.session_transaction() as sess:
             sess["csrf_token"] = "pre-login"
             sess["attacker_planted"] = "value"

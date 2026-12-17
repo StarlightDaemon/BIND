@@ -32,20 +32,23 @@ from src.core.storage import MagnetStore, strip_xml_control_chars
 from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
+    BUSY_MESSAGE,
+    AuthResult,
     change_password,
+    check_password,
     get_client_ip,
     get_data_dir,
     get_logs_dir,
     get_security_log_path,
     ip_allowlist_middleware,
-    is_account_locked,
     is_setup_complete,
     load_credentials,
+    lockout_message,
     log_security_event,
+    record_successful_login,
     rotate_session_epoch,
     save_credentials,
     session_version,
-    verify_session_credentials,
 )
 
 logger = logging.getLogger("rss_server")
@@ -449,35 +452,41 @@ def api_csrf_token() -> Any:
     return jsonify({"csrf_token": generate_csrf_token()})
 
 
+def _auth_refusal(result: AuthResult, wrong: str, wrong_status: int = 401) -> Any:
+    """JSON answer for a failed password check: busy, locked or wrong."""
+    if result.busy:
+        return jsonify({"ok": False, "error": BUSY_MESSAGE, "message": BUSY_MESSAGE}), 503
+    if result.locked:
+        # Say so when the refusal is a lockout, so a locked-out owner is not
+        # left guessing. The answer is the same for a right and a wrong
+        # password, so it tells an attacker nothing the lockout has not shown.
+        message = lockout_message(result.minutes)
+        return jsonify({"ok": False, "error": message, "message": message}), 429
+    return jsonify({"ok": False, "error": wrong, "message": wrong}), wrong_status
+
+
 @app.route("/api/login", methods=["POST"])
 def api_login() -> Any:
     data = _json_fields("username", "password")
     username = data.get("username", "")
     password = data.get("password", "")
     client_ip = get_client_ip(request)
-    version = verify_session_credentials(username, password, ip=client_ip)
-    if version:
-        # Session-fixation hygiene (SEC-9): drop any pre-auth session before
-        # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
-        # issued pre-login does not survive privilege elevation.
-        session.clear()
-        session["authenticated"] = True
-        session["credential_version"] = version
-        session.permanent = True
-        session.pop("csrf_token", None)
-        generate_csrf_token()
-        return jsonify({"ok": True})
-    # Say so when the refusal is a lockout, so a locked-out owner is not left
-    # guessing. The answer is the same for a right and a wrong password, so it
-    # tells an attacker nothing the lockout itself has not already shown.
-    locked, minutes = is_account_locked(ip=client_ip)
-    if locked:
-        return jsonify(
-            {
-                "error": f"Too many failed sign-in attempts. Try again in {minutes} minutes.",
-            }
-        ), 429
-    return jsonify({"error": "Invalid credentials"}), 401
+    result = check_password(username, password, client_ip, purpose="login")
+    if not result.ok:
+        return _auth_refusal(result, "Invalid credentials")
+    # The password is right. A second sign-in step, when one is set up, goes
+    # here, before anything below marks the browser as signed in.
+    record_successful_login(client_ip)
+    # Session-fixation hygiene (SEC-9): drop any pre-auth session before
+    # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
+    # issued pre-login does not survive privilege elevation.
+    session.clear()
+    session["authenticated"] = True
+    session["credential_version"] = result.binding
+    session.permanent = True
+    session.pop("csrf_token", None)
+    generate_csrf_token()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -774,11 +783,13 @@ def api_settings_password() -> Any:
     confirm_password = data.get("confirm_new_password", "")
     if new_password != confirm_password:
         return jsonify({"ok": False, "message": "New passwords do not match."}), 400
-    success, message = change_password(current_password, new_password, ip=get_client_ip(request))
+    success, message, status = change_password(
+        current_password, new_password, ip=get_client_ip(request)
+    )
     if success:
         session.clear()
         return jsonify({"ok": True, "message": message})
-    return jsonify({"ok": False, "message": message}), 400
+    return jsonify({"ok": False, "message": message}), status
 
 
 # =============================================================================

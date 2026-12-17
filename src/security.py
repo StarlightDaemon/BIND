@@ -6,6 +6,7 @@ Credentials storage with failed login protection and audit logging.
 
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -15,6 +16,7 @@ import secrets
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from threading import Lock
@@ -39,6 +41,9 @@ live_config = LiveConfig()
 CREDENTIALS_VERSION = 3
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_PATTERN = r"^(?=.*[0-9!@#$%^&*()\-_=+\[\]{}|;:,.<>?]).{8,}$"
+# Longest password that is checked at all. Anything longer is a wrong password
+# without being hashed, so a huge body cannot buy expensive hashing work.
+PASSWORD_CHECK_MAX_LENGTH = 1024
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_DURATION_MINUTES = 15
 # A distributed attack spread across many source IPs would never trip any single
@@ -53,6 +58,8 @@ _IP_BLOCKED_CACHE_LOCK = Lock()
 # One-time warning state for a proxy that is in front of BIND but not trusted.
 _PROXY_WARNING_LOCK = Lock()
 _proxy_warning_logged = False
+
+BUSY_MESSAGE = "Busy, try again in a moment."
 
 # Security logger
 security_logger = logging.getLogger("BIND.security")
@@ -104,8 +111,9 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
     """
     Log a security event to security.log.
 
-    Event types: LOGIN_SUCCESS, LOGIN_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED, ACCOUNT_CREATED,
-                 CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT, ACCOUNT_UNLOCKED
+    Event types: LOGIN_SUCCESS, LOGIN_FAILED, REAUTH_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED,
+                 ACCOUNT_CREATED, CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT,
+                 ACCOUNT_UNLOCKED
     """
     timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     fields = [timestamp, event_type, username, ip]
@@ -398,15 +406,113 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         return False, "Failed to save credentials."
 
 
-def _password_matches(creds: dict[str, Any], password: str) -> bool:
+def _hash_matches(stored_hash: Any, password: str) -> bool:
+    if not isinstance(stored_hash, str) or not stored_hash:
+        return False
     try:
-        return check_password_hash(creds["password_hash"], password)
+        return check_password_hash(stored_hash, password)
     except (ValueError, OverflowError):
         # An unreadable stored hash cannot authenticate a request.
         return False
 
 
-def change_password(current_password: str, new_password: str, ip: str = "") -> tuple[bool, str]:
+_dummy_hash_value: str | None = None
+_DUMMY_HASH_LOCK = Lock()
+
+
+def _dummy_hash() -> str:
+    """
+    A hash of a random secret, made the same way as a real password hash.
+
+    Checking a password against it takes as long as checking a real one and
+    never succeeds. It is used when the account name is wrong or no account
+    exists, so the response time does not tell which part was wrong.
+    """
+    global _dummy_hash_value
+    with _DUMMY_HASH_LOCK:
+        if _dummy_hash_value is None:
+            _dummy_hash_value = generate_password_hash(secrets.token_urlsafe(32))
+        return _dummy_hash_value
+
+
+@dataclass(frozen=True)
+class AuthResult:
+    """Outcome of one password check (see ``check_password``)."""
+
+    ok: bool
+    locked: bool = False
+    minutes: int | None = None  # when locked
+    busy: bool = False  # too many checks at once; nothing was counted
+    username: str = ""
+    # Session binding of the record the password was checked against, so a
+    # session started from this check ends if the record changes meanwhile.
+    binding: str = ""
+
+
+def lockout_message(minutes: int | None) -> str:
+    """The one message every refused-because-locked answer uses."""
+    return f"Too many failed sign-in attempts. Try again in {minutes or 1} minutes."
+
+
+def check_password(
+    username: str | None,
+    password: str,
+    ip: str,
+    *,
+    device_id: str | None = None,
+    purpose: str = "login",
+) -> AuthResult:
+    """
+    The only place a password is checked.
+
+    ``username=None`` checks the password of the account itself (a signed-in
+    user confirming who they are). A locked client gets ``locked=True`` with
+    no hashing work done. A wrong name or wrong password counts toward the
+    lockout; on a wrong name the password is still checked, against a dummy
+    hash, so timing does not reveal whether the name was right.
+
+    On success nothing is recorded: the caller decides. Sign-in calls
+    ``record_successful_login`` once every step is done; a re-check by a
+    signed-in user calls ``clear_failures``. ``device_id`` is reserved for
+    the per-device lockout bucket.
+    """
+    del device_id  # per-device lockout bucket: not used yet
+    creds = load_credentials()
+
+    if creds:
+        locked, minutes = is_account_locked(ip=ip or None)
+        if locked:
+            return AuthResult(ok=False, locked=True, minutes=minutes)
+
+    stored_name = creds.get("username", "") if creds else ""
+    if username is None:
+        name_ok = bool(creds)
+    else:
+        name_ok = bool(creds) and hmac.compare_digest(
+            username.encode("utf-8", "surrogatepass"),
+            str(stored_name).encode("utf-8", "surrogatepass"),
+        )
+    too_long = len(password) > PASSWORD_CHECK_MAX_LENGTH
+    target = creds.get("password_hash") if name_ok and not too_long else _dummy_hash()
+    matched = _hash_matches(target, "" if too_long else password)
+
+    if name_ok and not too_long and matched:
+        return AuthResult(ok=True, username=str(stored_name), binding=session_version(creds) or "")
+
+    if not creds:
+        # No (readable) account: nothing to count, and nothing can sign in.
+        return AuthResult(ok=False)
+    if purpose == "login":
+        record_failed_login(ip)
+    else:
+        record_failed_login(ip, event="REAUTH_FAILED", details=f"purpose={purpose}")
+    locked, minutes = is_account_locked(ip=ip or None)
+    return AuthResult(ok=False, locked=locked, minutes=minutes if locked else None)
+
+
+def change_password(
+    current_password: str, new_password: str, ip: str = ""
+) -> tuple[bool, str, int]:
     """
     Change the admin password.
 
@@ -416,45 +522,49 @@ def change_password(current_password: str, new_password: str, ip: str = "") -> t
         ip: Client IP for audit log (caller's responsibility to resolve)
 
     Returns:
-        Tuple of (success: bool, message: str)
+        Tuple of (success, message, HTTP status). A wrong current password
+        counts toward the lockout like a wrong sign-in; a locked client gets
+        status 429 with the lockout message.
     """
-    creds = load_credentials()
+    if not load_credentials():
+        return False, "No credentials found.", 400
 
-    if not creds:
-        return False, "No credentials found."
-
-    # Verify current password
-    if not _password_matches(creds, current_password):
-        log_security_event(
-            "PASSWORD_CHANGE_FAILED",
-            creds.get("username", "unknown"),
-            ip,
-            "invalid_current_password",
-        )
-        return False, "Current password is incorrect."
-
-    # Validate new password
+    # The new password is checked first: it costs no hashing and reveals
+    # nothing, and a typo in it should not use up a sign-in attempt.
     is_valid, error = validate_password(new_password)
     if not is_valid:
-        return False, error
+        return False, error, 400
 
+    result = check_password(None, current_password, ip, purpose="password_change")
+    if result.busy:
+        return False, BUSY_MESSAGE, 503
+    if result.locked:
+        return False, lockout_message(result.minutes), 429
+    if not result.ok:
+        return False, "Current password is incorrect.", 400
+    clear_failures(ip)
+
+    verified_binding = result.binding
     new_hash = generate_password_hash(new_password)
     changed = False
 
     def update(current: dict[str, Any]) -> dict[str, Any]:
         nonlocal changed
-        if current.get("password_hash") == creds["password_hash"]:
+        # Only if the record is still the one the current password was
+        # checked against: a password changed meanwhile must not be replaced
+        # on the strength of the old one.
+        if session_version(current) == verified_binding:
             current["password_hash"] = new_hash
             current["updated_at"] = _now_iso()
             changed = True
         return current
 
     if not _locked_update(update):
-        return False, "Failed to save new password."
+        return False, "Failed to save new password.", 500
     if not changed:
-        return False, "Current password is incorrect."
-    log_security_event("PASSWORD_CHANGED", creds.get("username", "unknown"), ip)
-    return True, "Password changed successfully."
+        return False, "Current password is incorrect.", 400
+    log_security_event("PASSWORD_CHANGED", result.username, ip)
+    return True, "Password changed successfully.", 200
 
 
 def _minutes_remaining(locked_until: Any) -> int:
@@ -531,7 +641,7 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
     return False, None
 
 
-def record_failed_login(ip: str) -> None:
+def record_failed_login(ip: str, *, event: str = "LOGIN_FAILED", details: str = "") -> None:
     """
     Record a failed login attempt.
 
@@ -596,7 +706,8 @@ def record_failed_login(ip: str) -> None:
         return
 
     username = events.get("username", "unknown")
-    log_security_event("LOGIN_FAILED", username, ip, f"attempt={events.get('ip_attempts')}")
+    attempt = f"attempt={events.get('ip_attempts')}"
+    log_security_event(event, username, ip, f"{details} {attempt}" if details else attempt)
     if events.get("ip_locked"):
         log_security_event(
             "ACCOUNT_LOCKED",
@@ -613,29 +724,47 @@ def record_failed_login(ip: str) -> None:
         )
 
 
+def _clear_failures_in(creds: dict[str, Any], ip: str) -> None:
+    creds["failed_attempts"] = 0
+    creds["last_failed_at"] = None
+    creds["locked_until"] = None
+    failed_by_ip = creds.get("failed_by_ip", {})
+    if isinstance(failed_by_ip, dict):
+        failed_by_ip.pop(ip, None)
+        creds["failed_by_ip"] = _prune_ip_entries(failed_by_ip)
+    else:
+        creds["failed_by_ip"] = {}
+
+
+def clear_failures(ip: str) -> None:
+    """
+    Forget failed attempts after the right password, without counting a sign-in.
+
+    Clears the global counter and lockout and this IP's entry. Other IPs'
+    counters are left alone (a right password from one source does not prove
+    that attempts from another source are benign). Used when a signed-in user
+    confirms their password; ``last_login`` is not touched.
+    """
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
+        _clear_failures_in(creds, ip)
+        return creds
+
+    _locked_update(_mutate)
+
+
 def record_successful_login(ip: str) -> None:
     """
     Record a successful login.
 
-    A successful auth proves the credential, so this clears the global counter
-    and lockout and removes this IP's failure entry. Other IPs' counters are
-    intentionally left intact (a successful login from one source does not prove
-    that concurrent attempts from a different source are benign). The full
-    read-modify-write runs under a single exclusive lock.
+    Clears failures like ``clear_failures`` and stamps ``last_login``. The
+    full read-modify-write runs under a single exclusive lock.
     """
     events: dict[str, Any] = {}
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
         events["username"] = creds.get("username", "unknown")
-        creds["failed_attempts"] = 0
-        creds["last_failed_at"] = None
-        creds["locked_until"] = None
-        failed_by_ip = creds.get("failed_by_ip", {})
-        if isinstance(failed_by_ip, dict):
-            failed_by_ip.pop(ip, None)
-            creds["failed_by_ip"] = _prune_ip_entries(failed_by_ip)
-        else:
-            creds["failed_by_ip"] = {}
+        _clear_failures_in(creds, ip)
         creds["last_login"] = _now_iso()
         creds["last_login_ip"] = ip
         return creds
@@ -678,32 +807,12 @@ def rotate_session_epoch() -> bool:
     return _locked_update(_rotate)
 
 
-def verify_session_credentials(username: str, password: str, ip: str = "") -> str | None:
-    """Verify username and password against stored credentials."""
-    creds = load_credentials()
-
-    if not creds:
-        return None
-
-    # Check if locked (per-IP + global ceiling)
-    is_locked, minutes = is_account_locked(ip=ip or None)
-    if is_locked:
-        return None
-
-    if creds.get("username") != username:
-        record_failed_login(ip)
-        return None
-
-    if _password_matches(creds, password):
-        record_successful_login(ip)
-        return session_version(creds)
-    else:
-        record_failed_login(ip)
-        return None
-
-
 def verify_credentials(username: str, password: str, ip: str = "") -> bool:
-    return verify_session_credentials(username, password, ip) is not None
+    """Check a name and password and, if right, record a sign-in."""
+    result = check_password(username, password, ip)
+    if result.ok:
+        record_successful_login(ip)
+    return result.ok
 
 
 # =============================================================================

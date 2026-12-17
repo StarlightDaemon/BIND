@@ -81,6 +81,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - Forced `esbuild >=0.28.1` via npm `overrides` to resolve GHSA-g7r4-m6w7-qqqr (F9).
 - BIND now writes a warning to the log, once, when a proxy in front of it is not listed in `BIND_TRUSTED_PROXIES`. Until it is listed, BIND cannot tell visitors apart.
 - BIND now sends a `Content-Security-Policy` header. The web page may only load its own scripts, styles, images and fonts, and may only talk to BIND itself.
+- Every password check (sign-in, password change) now goes through one place. A wrong current password on the Settings page counts toward the sign-in lockout, and a locked-out address gets the lockout message there too. A sign-in with a wrong user name takes as long as one with a wrong password, so the answer time no longer shows whether the name was right. Passwords longer than 1,024 characters are refused without being checked.
 
 ## [2.2.0] - 2026-06-04
 
