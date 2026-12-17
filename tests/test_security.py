@@ -925,3 +925,59 @@ def test_password_change_preserves_concurrent_login_bookkeeping(tmp_path, monkey
     monkeypatch.setattr(security, "hash_password", generate_while_login_occurs)
     assert security.change_password("Secure1!Staple", "NewSecure1!Staple")[0]
     assert security.load_credentials()["failed_attempts"] == 1
+
+
+class TestSecurityLogSize:
+    """security.log keeps the newest 10,000 lines and is read only when large."""
+
+    def test_small_log_is_never_read_back(self, tmp_path, monkeypatch):
+        import src.security as _sec
+
+        log_file = tmp_path / "security.log"
+        monkeypatch.setattr(_sec, "get_security_log_path", lambda: str(log_file))
+        calls = []
+        monkeypatch.setattr(_sec, "_rotate_log_if_needed", lambda *a, **kw: calls.append(a))
+        for _ in range(50):
+            _sec.log_security_event("LOGIN_FAILED", "admin", "1.2.3.4", "attempt=1")
+        assert calls == []
+        assert len(log_file.read_text().splitlines()) == 50
+
+    def test_large_log_is_trimmed_to_the_newest_lines(self, tmp_path, monkeypatch):
+        import src.security as _sec
+
+        log_file = tmp_path / "security.log"
+        monkeypatch.setattr(_sec, "get_security_log_path", lambda: str(log_file))
+        monkeypatch.setattr(_sec, "SECURITY_LOG_TRIM_BYTES", 4000)
+        monkeypatch.setattr(_sec, "SECURITY_LOG_KEEP_BYTES", 2000)
+        for i in range(100):
+            _sec.log_security_event("LOGIN_FAILED", "admin", "1.2.3.4", f"n={i:03d}")
+            assert log_file.stat().st_size <= 4000 + 200
+        lines = log_file.read_text().splitlines()
+        assert lines[-1].endswith("n=099")
+        assert all(line.split()[1] == "LOGIN_FAILED" for line in lines)  # only whole lines
+
+    def test_keeps_10000_lines(self, tmp_path):
+        import src.security as _sec
+
+        log_file = tmp_path / "security.log"
+        log_file.write_text("".join(f"line {i}\n" for i in range(12_000)))
+        _sec._rotate_log_if_needed(str(log_file))
+        lines = log_file.read_text().splitlines()
+        assert len(lines) == _sec.SECURITY_LOG_MAX_LINES == 10_000
+        assert lines[0] == "line 2000" and lines[-1] == "line 11999"
+
+    def test_byte_budget(self, tmp_path):
+        import src.security as _sec
+
+        log_file = tmp_path / "security.log"
+        log_file.write_text("".join(f"{i:09d}\n" for i in range(100)))  # 10 bytes each
+        _sec._rotate_log_if_needed(str(log_file), max_lines=50, max_bytes=95)
+        assert log_file.read_text().splitlines() == [f"{i:09d}" for i in range(91, 100)]
+
+    def test_damaged_bytes_do_not_stop_trimming(self, tmp_path):
+        import src.security as _sec
+
+        log_file = tmp_path / "security.log"
+        log_file.write_bytes(b"\xff\xfe bad\n" * 20 + b"good\n")
+        _sec._rotate_log_if_needed(str(log_file), max_lines=2)
+        assert log_file.read_bytes() == b"\xff\xfe bad\ngood\n"

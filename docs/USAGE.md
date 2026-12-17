@@ -49,4 +49,4 @@ curl http://localhost:5050/health
 ```bash
 docker logs -f bind
 ```
-Both the daemon and the web server write to the container log. The daemon and the security audit log are also kept as files in `/app/data/logs` (`bind.log`, `security.log`) and shown on the web UI's logs page.
+Both the daemon and the web server write to the container log. The daemon and the security audit log are also kept as files in `/app/data/logs` (`bind.log`, `security.log`) and shown on the web UI's logs page. `security.log` keeps the newest 10,000 lines (it is trimmed once it passes about 2 MiB); the logs page shows the newest 1,000.

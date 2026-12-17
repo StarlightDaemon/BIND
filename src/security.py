@@ -76,6 +76,13 @@ BUSY_MESSAGE = "Busy, try again in a moment."
 CODE_NEEDED_MESSAGE = "Enter the code from your authenticator app, or a backup code."
 WRONG_CODE_MESSAGE = "The code is wrong. Check that your phone's clock is right and try again."
 
+# security.log keeps the newest SECURITY_LOG_MAX_LINES lines. It is trimmed
+# only once it grows past SECURITY_LOG_TRIM_BYTES, down to at most
+# SECURITY_LOG_KEEP_BYTES, so a normal event costs one append and no read.
+SECURITY_LOG_MAX_LINES = 10_000
+SECURITY_LOG_TRIM_BYTES = 2 * 1024 * 1024
+SECURITY_LOG_KEEP_BYTES = 1536 * 1024
+
 # Security logger
 security_logger = logging.getLogger("BIND.security")
 
@@ -178,25 +185,43 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
             try:
                 f.write(log_line + "\n")
                 f.flush()
+                size = os.fstat(f.fileno()).st_size
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
-        # Rotate log if too large (keep last 1000 lines)
-        _rotate_log_if_needed(log_path, max_lines=1000)
+        # Only a file this large is read and trimmed: most events cost one append.
+        if size > SECURITY_LOG_TRIM_BYTES:
+            _rotate_log_if_needed(
+                log_path, max_lines=SECURITY_LOG_MAX_LINES, max_bytes=SECURITY_LOG_KEEP_BYTES
+            )
     except OSError:
         pass  # Don't fail on log write errors
 
 
-def _rotate_log_if_needed(log_path: str, max_lines: int = 1000) -> None:
-    """Rotate log file if it exceeds max_lines, holding an exclusive lock across read+write."""
+def _rotate_log_if_needed(
+    log_path: str, max_lines: int = SECURITY_LOG_MAX_LINES, max_bytes: int | None = None
+) -> None:
+    """
+    Keep only the newest ``max_lines`` lines (and at most ``max_bytes``) of a log.
+
+    Holds an exclusive lock across the read and the rewrite. Works on bytes,
+    so a damaged line cannot stop the trimming.
+    """
     try:
-        with open(log_path, "r+", encoding="utf-8") as f:
+        with open(log_path, "r+b") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
             try:
-                lines = f.readlines()
-                if len(lines) > max_lines:
+                lines = f.read().splitlines(keepends=True)
+                keep = lines[-max_lines:] if max_lines > 0 else []
+                if max_bytes is not None:
+                    total, start = 0, len(keep)
+                    while start > 0 and total + len(keep[start - 1]) <= max_bytes:
+                        start -= 1
+                        total += len(keep[start])
+                    keep = keep[start:]
+                if len(keep) < len(lines):
                     f.seek(0)
-                    f.writelines(lines[-max_lines:])
+                    f.write(b"".join(keep))
                     f.truncate()
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
