@@ -385,3 +385,33 @@ class TestContentSecurityPolicy:
         policy = client.get("/").headers["Content-Security-Policy"]
         script_src = next(p for p in policy.split("; ") if p.startswith("script-src"))
         assert script_src == "script-src 'self'"
+
+
+# --- Further response headers -------------------------------------------------
+
+
+class TestMoreHeaders:
+    @pytest.mark.parametrize("path", ["/", "/api/me", "/health", "/feed.xml"])
+    def test_on_every_response(self, client, path):
+        headers = client.get(path).headers
+        assert headers["Permissions-Policy"] == (
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        )
+        assert headers["Cross-Origin-Opener-Policy"] == "same-origin"
+        assert headers["X-Permitted-Cross-Domain-Policies"] == "none"
+
+    @pytest.mark.parametrize("path", ["/", "/api/me", "/health"])
+    def test_resource_policy(self, client, path):
+        assert client.get(path).headers["Cross-Origin-Resource-Policy"] == "same-origin"
+
+    def test_feed_can_be_read_from_other_sites(self, client):
+        assert "Cross-Origin-Resource-Policy" not in client.get("/feed.xml").headers
+
+    def test_no_hsts_over_plain_http(self, client):
+        assert "Strict-Transport-Security" not in client.get("/").headers
+
+    def test_hsts_with_secure_cookies(self, client, monkeypatch):
+        monkeypatch.setitem(client.application.config, "SESSION_COOKIE_SECURE", True)
+        for path in ("/", "/feed.xml"):
+            headers = client.get(path).headers
+            assert headers["Strict-Transport-Security"] == "max-age=31536000"

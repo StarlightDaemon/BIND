@@ -212,12 +212,26 @@ _CONTENT_SECURITY_POLICY = (
 )
 
 
+# The page needs none of these browser features.
+_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
 @app.after_request
 def _add_security_headers(response: Response) -> Response:
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
+    response.headers.setdefault("Permissions-Policy", _PERMISSIONS_POLICY)
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    if request.path != "/feed.xml":
+        # Feed readers on other sites may fetch the feed; nothing else is shared.
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    if app.config["SESSION_COOKIE_SECURE"]:
+        # Only when BIND is reached over HTTPS (BIND_COOKIE_SECURE=true):
+        # browsers then refuse plain HTTP to this host for a year.
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response

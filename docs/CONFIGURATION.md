@@ -160,6 +160,10 @@ Without it, the session cookie can leak over an accidental plain-HTTP hop. Like
 data folder, or in the container environment) and is intentionally **not** editable from the Settings UI; a UI save
 preserves whatever value is already on disk.
 
+With `true`, BIND also sends `Strict-Transport-Security: max-age=31536000`: for a
+year, browsers that saw it open this host name only over `https://`. Set it only
+when BIND is really reached over HTTPS at that name.
+
 ## Signing in and sessions
 
 Each sign-in is a session that BIND records in `credentials.json` in the data folder.
