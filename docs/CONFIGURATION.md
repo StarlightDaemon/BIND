@@ -158,6 +158,17 @@ Without it, the session cookie can leak over an accidental plain-HTTP hop. Like
 data folder, or in the container environment) and is intentionally **not** editable from the Settings UI; a UI save
 preserves whatever value is already on disk.
 
+## Signing in and sessions
+
+Each sign-in is a session that BIND records in `credentials.json` in the data folder.
+
+- A session ends after **30 minutes** without anything you do on the page (opening a page, clicking a button), and at the latest **7 days** after you signed in. Refreshes the page makes on its own (for example the dashboard's timer) do not keep a session alive. The sign-in page says why you were signed out.
+- **Sign out** ends the session on this browser only. Other browsers stay signed in.
+- The Settings page lists the signed-in devices (browser, address, last activity). You can sign out one of them, or **sign out everywhere**, which ends every session, this one included.
+- Changing the password signs out every session too.
+
+None of this can be changed in the settings.
+
 ## See Current Configuration
 
 The saved settings file:

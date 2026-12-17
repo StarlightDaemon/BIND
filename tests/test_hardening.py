@@ -65,7 +65,7 @@ class TestLogoutEndsSessions:
         assert _login(client).status_code == 200
         assert client.get("/api/settings").status_code == 200
 
-    def test_logout_ends_every_session(self, client, account):
+    def test_logout_ends_only_this_session(self, client, account):
         other = client.application.test_client()
         assert _login(client).status_code == 200
         assert _login(other).status_code == 200
@@ -73,7 +73,8 @@ class TestLogoutEndsSessions:
 
         _post(client, "/api/logout")
 
-        assert other.get("/api/settings").status_code == 401
+        assert client.get("/api/settings").status_code == 401
+        assert other.get("/api/settings").status_code == 200
 
     def test_anonymous_logout_does_not_rotate_epoch(self, client, account):
         assert _login(client).status_code == 200
@@ -83,12 +84,14 @@ class TestLogoutEndsSessions:
         assert json.loads(account.read_text()).get("session_epoch") == before
         assert client.get("/api/settings").status_code == 200
 
-    def test_logout_rotates_epoch_and_keeps_file_private(self, client, account):
+    def test_logout_deletes_record_keeps_epoch_and_file_private(self, client, account):
         assert _login(client).status_code == 200
-        before = json.loads(account.read_text()).get("session_epoch")
+        before = json.loads(account.read_text())
+        assert len(before["sessions"]) == 1
         _post(client, "/api/logout")
-        after = json.loads(account.read_text()).get("session_epoch")
-        assert after and after != before
+        after = json.loads(account.read_text())
+        assert after["session_epoch"] == before["session_epoch"]
+        assert after["sessions"] == {}
         assert (account.stat().st_mode & 0o777) == 0o600
 
     def test_version_3_file_without_epoch_still_logs_in(self, client, account):

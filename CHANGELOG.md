@@ -17,7 +17,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - **The image starts differently.** It starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`, the user earlier images ran as) and drops to that user. Set `PUID`/`PGID` to the owner of your data folder instead of changing the folder's owner. Containers started with `--user` keep working.
 - **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Upgrade a checkout-based install with `docker compose up -d --build --remove-orphans`; the data volume is reused. See `docs/MIGRATION.md`.
 - **Logs moved into the data folder** (`/app/data/logs`). A volume mounted at `/app/logs` is no longer used by the published image and can be removed. Old log files are not carried over.
-- Users sign in once after this update (the sign-in cookie changed). Changing the administrator password, or signing out, ends every existing session.
+- Users sign in once after this update (the sign-in cookie changed). Changing the administrator password, or "sign out everywhere", ends every existing session.
 - **The login file has a new format** (`credentials.json` version 4); older versions cannot read it. On the first start, BIND keeps a copy of the old file as `credentials.json.pre-v4` in the data folder. To go back to `3.0.0-rc.2` or older: stop the container, copy `credentials.json.pre-v4` over `credentials.json`, start the old image. A password changed after the upgrade is lost by that. See `docs/MIGRATION.md`.
 - Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`.
 - If the old interactive installer was used with an authenticated proxy, rotate that proxy credential: the installed unit file held it in plain text.
@@ -68,7 +68,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - Added missing config keys to `config.env.example`: `SCRAPING_ENABLED`, `BIND_PROXY_COOLDOWN`, `BIND_TRUSTED_PROXIES`, `BIND_COOKIE_SECURE` (F10).
 - Added `BIND_DB_PATH` to `config.env.example` with default and description (F-A2).
 - Removed obsolete `version: 3.8` field from `docker-compose.yml` (F18).
-- Signing out now ends the session on the server. Before, a copied login cookie kept working after sign-out. Signing out ends every session, on every browser.
+- Signing out now ends the session on the server. Before, a copied login cookie kept working after sign-out.
 - A very large `page` number on the magnet list no longer causes a server error. Page numbers are capped at 1,000,000.
 - Failed sign-in attempts are forgotten after 15 minutes. Before, a few wrong passwords spread over months could add up to a lockout.
 - The account-wide failed sign-in count is forgotten after 15 minutes too. Before, a few wrong passwords a month, from any addresses, could add up to 25 and lock everyone out.
@@ -86,6 +86,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - Turning off sign-in (`BIND_AUTH_ENABLED`) or the IP filter (`BIND_IP_FILTER`) on the Settings page now needs the account password. Someone who finds a browser left signed in can no longer switch the protection off. A wrong password counts toward the lockout. Switching either off or on is written to the security log.
 - New password rules, for the first account and for a password change: 12 to 256 characters, not one of the most common passwords (a list taken from SecLists, MIT licence, ships with BIND) and not containing the user name. The old "needs a number or symbol" rule is gone. Existing passwords keep working until they are changed.
 - Passwords are now stored as Argon2id hashes (46 MiB, one pass). An existing password hash is replaced at the next successful sign-in; nobody is signed out by that, because sessions are no longer tied to the password hash. At most two password checks run at once; a sign-in that cannot start one within five seconds gets "Busy, try again in a moment." and does not count as a failed attempt. When BIND writes `credentials.json` while running as root (for example a command run with `docker exec`), the file keeps its owner.
+- Sign-ins are now sessions recorded on the server. A session ends after 30 minutes without activity (refreshes a page makes on its own do not count) and 7 days after sign-in at the latest; before, a sign-in lasted 24 hours whatever happened. Signing out ends only this browser's session. New: a list of signed-in devices (`GET /api/sessions`), signing out one of them, and "sign out everywhere". A password change still signs out every session.
 
 ## [2.2.0] - 2026-06-04
 

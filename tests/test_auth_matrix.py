@@ -11,8 +11,9 @@ is not in the explicit PUBLIC_API_ROUTES allowlist, so adding a new route
 without updating this file causes a loud failure.
 """
 
+import re
+
 import pytest
-from src.security import session_version
 
 # ---------------------------------------------------------------------------
 # Route catalogue
@@ -32,6 +33,9 @@ PROTECTED_ROUTES: list[tuple[str, str, bool]] = [
     ("GET", "/api/logs", False),
     ("POST", "/api/trigger-scrape", False),
     ("GET", "/api/magnets", False),
+    ("GET", "/api/sessions", False),
+    ("POST", "/api/sessions/0123456789abcdef/revoke", False),
+    ("POST", "/api/sessions/revoke-all", False),
 ]
 
 # Routes that are intentionally public (no session required).
@@ -92,19 +96,11 @@ def test_returns_401_when_unauthenticated(method, path, needs_json_body, client,
 
 @pytest.mark.parametrize("method,path,needs_json_body", PROTECTED_ROUTES)
 def test_auth_guard_passes_when_authenticated(
-    method, path, needs_json_body, client, set_live_flag, monkeypatch
+    method, path, needs_json_body, client, set_live_flag, fake_session
 ):
     """Each protected route must not return 401 when auth is enabled + session authenticated."""
     set_live_flag("BIND_AUTH_ENABLED", "true")
-    monkeypatch.setattr(
-        "src.rss_server.load_credentials", lambda: {"session_salt": "test", "session_epoch": "test"}
-    )
-    with client.session_transaction() as sess:
-        sess["credential_version"] = session_version(
-            {"session_salt": "test", "session_epoch": "test"}
-        )
-        sess["csrf_token"] = "test-csrf-token"
-        sess["authenticated"] = True
+    fake_session(client, "test-csrf-token")
     resp = _make_request(client, method, path, needs_json_body)
     assert resp.status_code != 401, (
         f"{method} {path} returned 401 even with an authenticated session"
@@ -130,7 +126,14 @@ def test_protected_routes_covers_all_api_rules(flask_app):
         if path.startswith("/api/"):
             registered.add(path)
 
-    unclassified = registered - PUBLIC_API_ROUTES - protected_paths
+    def covered(rule: str) -> bool:
+        if rule in PUBLIC_API_ROUTES or rule in protected_paths:
+            return True
+        # A rule with a variable part (/api/x/<id>/y) is covered by a concrete path.
+        pattern = re.sub(r"<[^>]+>", "[^/]+", rule)
+        return any(re.fullmatch(pattern, path) for path in protected_paths)
+
+    unclassified = {rule for rule in registered if not covered(rule)}
     assert not unclassified, (
         f"The following /api/ routes are neither in PUBLIC_API_ROUTES nor in "
         f"PROTECTED_ROUTES: {sorted(unclassified)}\n"

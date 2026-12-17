@@ -23,7 +23,17 @@ from functools import wraps
 from typing import Any, TypeVar, cast
 from xml.sax.saxutils import escape, quoteattr
 
-from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory, session
+from flask import (
+    Flask,
+    Response,
+    abort,
+    g,
+    jsonify,
+    redirect,
+    request,
+    send_from_directory,
+    session,
+)
 
 from src.config_manager import ConfigManager, LiveConfig
 from src.core.magnet import generate_magnet
@@ -33,23 +43,28 @@ from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
     BUSY_MESSAGE,
+    SESSION_ABSOLUTE_DAYS,
+    SESSION_IDLE_MINUTES,
     AuthResult,
     change_password,
     check_password,
+    check_session,
     clear_failures,
+    end_session,
     get_client_ip,
     get_data_dir,
     get_logs_dir,
     get_security_log_path,
     ip_allowlist_middleware,
     is_setup_complete,
+    list_sessions,
     load_credentials,
     lockout_message,
     log_security_event,
-    record_successful_login,
-    rotate_session_epoch,
+    revoke_all_sessions,
+    revoke_session,
     save_credentials,
-    session_version,
+    start_session,
 )
 
 logger = logging.getLogger("rss_server")
@@ -165,7 +180,9 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # Startup-only read: Flask copies cookie config at request time, but flipping
 # cookie security live would invalidate sessions mid-flight — restart to apply.
 app.config["SESSION_COOKIE_SECURE"] = live_config.get("BIND_COOKIE_SECURE").lower() == "true"
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
+# The cookie lives as long as the longest session; the server-side record
+# decides whether it still signs anyone in (idle and absolute limits).
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=SESSION_ABSOLUTE_DAYS)
 
 
 # The single-page app loads only its own scripts, styles, fonts and API. Mantine
@@ -278,11 +295,47 @@ def csrf_protect() -> None:
 F = TypeVar("F", bound=Callable[..., Any])
 
 
+# Requests a page makes on its own (timers, polling) send this header. They
+# never extend a session, so a page left open still signs out when idle.
+BACKGROUND_HEADER = "X-BIND-Background"
+
+
+def _session_status() -> tuple[bool, str | None]:
+    """
+    Whether this request carries a signed-in session, checked once per request.
+
+    The signed cookie holds the session id and the binding (salt and epoch);
+    the record in credentials.json must exist and be within the idle and
+    absolute limits. Returns (signed_in, reason) with reason "idle" or
+    "expired" when the session ended by time.
+    """
+    cached = g.get("bind_session_status")
+    if cached is not None:
+        return cast(tuple[bool, str | None], cached)
+    status: tuple[bool, str | None] = (False, None)
+    sid = session.get("sid")
+    if sid:
+        status = check_session(
+            load_credentials(),
+            sid,
+            session.get("binding"),
+            ip=get_client_ip(request),
+            touch=request.headers.get(BACKGROUND_HEADER) != "1",
+        )
+    g.bind_session_status = status
+    return status
+
+
 def _authenticated_session() -> bool:
-    version = session.get("credential_version")
-    return bool(
-        session.get("authenticated") and version and version == session_version(load_credentials())
-    )
+    return _session_status()[0]
+
+
+def _auth_required_response() -> tuple[Response, int]:
+    body: dict[str, Any] = {"error": "Authentication required"}
+    reason = _session_status()[1]
+    if reason:
+        body["reason"] = reason
+    return jsonify(body), 401
 
 
 def requires_session_auth(f: F) -> F:
@@ -293,7 +346,7 @@ def requires_session_auth(f: F) -> F:
         if not live_config.get_bool("BIND_AUTH_ENABLED"):
             return f(*args, **kwargs)
         if not _authenticated_session():
-            return jsonify({"error": "Authentication required"}), 401
+            return _auth_required_response()
         return f(*args, **kwargs)
 
     return cast(F, decorated)
@@ -480,28 +533,45 @@ def api_login() -> Any:
         return _auth_refusal(result, "Invalid credentials")
     # The password is right. A second sign-in step, when one is set up, goes
     # here, before anything below marks the browser as signed in.
-    record_successful_login(client_ip)
+    return _finish_sign_in(client_ip, result.binding)
+
+
+def _finish_sign_in(client_ip: str, binding: str) -> Any:
+    """Start a server-side session for a complete sign-in and hand out its cookie."""
+    sid = start_session(client_ip, request.headers.get("User-Agent", ""), binding)
+    if sid is None:
+        # The account changed between the password check and now (password
+        # changed, or signed out everywhere), or it could not be saved.
+        session.clear()
+        message = "Sign-in could not be completed. Try again."
+        return jsonify({"ok": False, "error": message, "message": message}), 409
     # Session-fixation hygiene (SEC-9): drop any pre-auth session before
     # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
     # issued pre-login does not survive privilege elevation.
     session.clear()
-    session["authenticated"] = True
-    session["credential_version"] = result.binding
+    session["sid"] = sid
+    session["binding"] = binding
     session.permanent = True
-    session.pop("csrf_token", None)
     generate_csrf_token()
     return jsonify({"ok": True})
 
 
+def _account_name() -> str:
+    return str(load_credentials().get("username", "-"))
+
+
 @app.route("/api/logout", methods=["POST"])
 def api_logout() -> Any:
-    if session.get("authenticated"):
-        log_security_event("LOGOUT", "-", get_client_ip(request))
-    # Only a valid session may end the others: an anonymous visitor must not be
-    # able to sign the owner out. Rotating the epoch invalidates every copy of
-    # the signed cookie, which a client-side clear cannot do.
-    if _authenticated_session():
-        rotate_session_epoch()
+    # Deleting the server-side record ends this session for every copy of
+    # the cookie, which clearing the browser's cookie cannot do. Only a valid
+    # cookie names a record, so a visitor cannot sign anyone else out.
+    # Other sessions (other browsers) stay signed in.
+    signed_in = _authenticated_session()
+    sid = session.get("sid")
+    if sid and (signed_in or _session_status()[1]):
+        end_session(sid)
+    if signed_in:
+        log_security_event("LOGOUT", _account_name(), get_client_ip(request))
     session.clear()
     return jsonify({"ok": True})
 
@@ -509,12 +579,71 @@ def api_logout() -> Any:
 @app.route("/api/me")
 def api_me() -> Any:
     auth_enabled = live_config.get_bool("BIND_AUTH_ENABLED")
-    return jsonify(
-        {
-            "authenticated": not auth_enabled or _authenticated_session(),
-            "auth_enabled": auth_enabled,
-        }
+    signed_in, reason = _session_status() if auth_enabled else (False, None)
+    authenticated = not auth_enabled or signed_in
+    creds = load_credentials() if signed_in else {}
+    body: dict[str, Any] = {
+        "authenticated": authenticated,
+        "auth_enabled": auth_enabled,
+        "username": creds.get("username") if signed_in else None,
+        "totp_enabled": False,
+        "idle_minutes": SESSION_IDLE_MINUTES,
+    }
+    if auth_enabled and not signed_in and reason:
+        body["reason"] = reason
+    return jsonify(body)
+
+
+# =============================================================================
+# JSON API — Sessions (signed-in devices)
+# =============================================================================
+
+_NO_SESSIONS_MESSAGE = "Sign-in is turned off, so there are no sessions."
+
+
+def _sessions_off() -> Any:
+    return jsonify({"ok": False, "message": _NO_SESSIONS_MESSAGE}), 400
+
+
+@app.route("/api/sessions")
+@requires_session_auth
+def api_sessions() -> Any:
+    if not live_config.get_bool("BIND_AUTH_ENABLED"):
+        return jsonify({"sessions": [], "remembered": []})
+    creds = load_credentials()
+    return jsonify({"sessions": list_sessions(creds, session.get("sid")), "remembered": []})
+
+
+@app.route("/api/sessions/<session_id>/revoke", methods=["POST"])
+@requires_session_auth
+def api_session_revoke(session_id: str) -> Any:
+    if not live_config.get_bool("BIND_AUTH_ENABLED"):
+        return _sessions_off()
+    if len(session_id) != 16 or not session_id.isascii():
+        return jsonify({"ok": False, "message": "No such session."}), 404
+    removed = revoke_session(session_id)
+    if removed is None:
+        return jsonify({"ok": False, "message": "No such session."}), 404
+    current = removed["sid"] == session.get("sid")
+    log_security_event(
+        "SESSION_REVOKED", _account_name(), get_client_ip(request), f"session={session_id}"
     )
+    if current:
+        session.clear()
+    return jsonify({"ok": True, "current": current, "message": "Signed out on that device."})
+
+
+@app.route("/api/sessions/revoke-all", methods=["POST"])
+@requires_session_auth
+def api_sessions_revoke_all() -> Any:
+    if not live_config.get_bool("BIND_AUTH_ENABLED"):
+        return _sessions_off()
+    name = _account_name()
+    if not revoke_all_sessions():
+        return jsonify({"ok": False, "message": "Could not save. Nobody was signed out."}), 500
+    log_security_event("SESSIONS_REVOKED_ALL", name, get_client_ip(request))
+    session.clear()
+    return jsonify({"ok": True, "message": "Signed out everywhere, this browser included."})
 
 
 # =============================================================================

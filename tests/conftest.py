@@ -134,3 +134,35 @@ def real_password_hashing(monkeypatch):
 
     monkeypatch.setattr(security, "_PASSWORD_HASHER", security._PRODUCTION_HASHER)
     monkeypatch.setattr(security, "_dummy_hashes", {})
+
+
+@pytest.fixture
+def fake_session(monkeypatch):
+    """Sign a test client in against an in-memory account record.
+
+    ``src.rss_server.load_credentials`` returns a record with one live
+    session, and the client's cookie carries that session. Returns the record
+    so a test can change it (for example remove the session).
+    """
+    from datetime import datetime, timezone
+
+    from src.security import session_version
+
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    record = {
+        "username": "admin",
+        "session_salt": "test",
+        "session_epoch": "test",
+        "sessions": {"test-sid": {"created_at": now, "last_seen_at": now}},
+    }
+    monkeypatch.setattr("src.rss_server.load_credentials", lambda: record)
+
+    def _sign_in(client, csrf_token: str | None = None):
+        with client.session_transaction() as sess:
+            sess["sid"] = "test-sid"
+            sess["binding"] = session_version(record)
+            if csrf_token is not None:
+                sess["csrf_token"] = csrf_token
+        return record
+
+    return _sign_in

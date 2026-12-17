@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
-from src.security import AuthResult, session_version
+from src.security import AuthResult
 
 
 def _accept_password(monkeypatch):
@@ -14,7 +14,7 @@ def _accept_password(monkeypatch):
         "src.rss_server.check_password",
         lambda u, p, ip, **kw: AuthResult(ok=True, username=u, binding="test-version"),
     )
-    monkeypatch.setattr("src.rss_server.record_successful_login", lambda ip: None)
+    monkeypatch.setattr("src.rss_server.start_session", lambda *a, **kw: "test-sid")
 
 
 HASH_A = "a" * 40
@@ -679,41 +679,28 @@ class TestMeRoute:
         assert data["auth_enabled"] is True
         assert data["authenticated"] is False
 
-    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag, monkeypatch):
-        monkeypatch.setattr(
-            "src.rss_server.load_credentials",
-            lambda: {"session_salt": "test", "session_epoch": "test"},
-        )
+    def test_me_auth_enabled_with_valid_session(self, client, set_live_flag, fake_session):
         set_live_flag("BIND_AUTH_ENABLED", "true")
-        with client.session_transaction() as sess:
-            sess["authenticated"] = True
-            sess["credential_version"] = session_version(
-                {"session_salt": "test", "session_epoch": "test"}
-            )
+        fake_session(client)
         resp = client.get("/api/me")
         data = resp.get_json()
         assert data["auth_enabled"] is True
         assert data["authenticated"] is True
+        assert data["username"] == "admin"
+        assert data["idle_minutes"] == 30
+        assert data["totp_enabled"] is False
+        assert "reason" not in data
 
 
 class TestSessionAuthProceedsWhenAuthenticated:
     """Covers requires_session_auth line 224: auth enabled + authenticated session → proceed."""
 
     def test_authenticated_session_returns_200_when_auth_enabled(
-        self, client, tmp_path, monkeypatch, set_live_flag
+        self, client, tmp_path, monkeypatch, set_live_flag, fake_session
     ):
         set_live_flag("BIND_AUTH_ENABLED", "true")
         monkeypatch.setattr("src.rss_server._data_dir", str(tmp_path))
-        with client.session_transaction() as sess:
-            sess["csrf_token"] = "test-token"
-            sess["authenticated"] = True
-            sess["credential_version"] = session_version(
-                {"session_salt": "test", "session_epoch": "test"}
-            )
-        monkeypatch.setattr(
-            "src.rss_server.load_credentials",
-            lambda: {"session_salt": "test", "session_epoch": "test"},
-        )
+        fake_session(client, "test-token")
         resp = client.post("/api/trigger-scrape", headers={"X-CSRF-Token": "test-token"})
         assert resp.status_code == 200
 
@@ -980,7 +967,7 @@ class TestCsrfBindingDepth:
         assert resp.status_code == 200
         with client.session_transaction() as sess:
             assert "attacker_planted" not in sess
-            assert sess.get("authenticated") is True
+            assert sess.get("sid") == "test-sid"
 
 
 # ---------------------------------------------------------------------------

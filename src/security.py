@@ -125,7 +125,9 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
 
     Event types: LOGIN_SUCCESS, LOGIN_FAILED, REAUTH_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED,
                  ACCOUNT_CREATED, CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT,
-                 ACCOUNT_UNLOCKED
+                 ACCOUNT_UNLOCKED, SESSION_REVOKED, SESSIONS_REVOKED_ALL
+
+    Never pass a secret (password, session id, code) in any field.
     """
     timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     fields = [timestamp, event_type, username, ip]
@@ -386,12 +388,15 @@ def _write_pre_v4_copy(raw: bytes) -> None:
         os.unlink(temp_path)
 
 
-def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
+def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any] | None]) -> bool:
     """
     Serialize mutations on a stable lock inode while replacing the JSON atomically.
 
     The mutator must not hash passwords or call anything that takes this
     lock again (``load_credentials`` may): it runs while the lock is held.
+    A mutator that has nothing to change returns None without touching the
+    record, and the file is left as it is. Ended sessions and devices are
+    dropped whenever the file is written.
     """
     if not is_setup_complete():
         return False
@@ -405,15 +410,40 @@ def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
             record = _parse_credential_record(raw)
             if record.get("version", 1) < 4:
                 _write_pre_v4_copy(raw)
+            migrating = record.get("version", 1) < CREDENTIALS_VERSION
             creds = _migrate_credentials(record)
-            return _save_credentials_raw(mutator(creds))
+            updated = mutator(creds)
+            if updated is None:
+                if not migrating:
+                    return True
+                updated = creds  # unchanged by the mutator; the migration is saved
+            _prune_records(updated)
+            return _save_credentials_raw(updated)
     except (OSError, ValueError, RecursionError):
         return False
 
 
+def _now() -> datetime:
+    """The current UTC time: the one clock for lockouts and sessions (tests replace it)."""
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(stamp: Any) -> datetime | None:
+    """A stored ISO time as an aware datetime, or None when absent or unreadable."""
+    if not stamp or not isinstance(stamp, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
 def _now_iso() -> str:
     """Return the current UTC time as a 'Z'-suffixed ISO-8601 string."""
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return _now().isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def _is_locked_until(locked_until: Any) -> bool:
@@ -426,7 +456,7 @@ def _is_locked_until(locked_until: Any) -> bool:
         return False
     if locked_time.tzinfo is None:
         locked_time = locked_time.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) < locked_time
+    return _now() < locked_time
 
 
 def _failure_is_stale(entry: dict[str, Any]) -> bool:
@@ -446,7 +476,7 @@ def _failure_is_stale(entry: dict[str, Any]) -> bool:
         return True
     if failed_at.tzinfo is None:
         failed_at = failed_at.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) - failed_at > timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+    return _now() - failed_at > timedelta(minutes=LOCKOUT_DURATION_MINUTES)
 
 
 def _prune_ip_entries(failed_by_ip: dict[str, Any]) -> dict[str, Any]:
@@ -539,7 +569,7 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
     if not is_valid:
         return False, error
 
-    now = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    now = _now().isoformat(timespec="microseconds").replace("+00:00", "Z")
     try:
         password_hash = hash_password(password)
     except HashingBusy:
@@ -836,7 +866,7 @@ def change_password(
             current["password_hash"] = new_hash
             current["updated_at"] = _now_iso()
             # A new epoch ends every session, this one included.
-            current["session_epoch"] = secrets.token_hex(16)
+            _end_all_sessions_in(current)
             changed = True
         return current
 
@@ -851,7 +881,7 @@ def change_password(
 def _minutes_remaining(locked_until: Any) -> int:
     """Whole minutes (rounded up, min 1) until the given ISO lockout expires."""
     locked_time = datetime.fromisoformat(str(locked_until).replace("Z", "+00:00"))
-    remaining = (locked_time - datetime.now(timezone.utc)).total_seconds() / 60
+    remaining = (locked_time - _now()).total_seconds() / 60
     return int(remaining) + 1
 
 
@@ -964,7 +994,7 @@ def record_failed_login(ip: str, *, event: str = "LOGIN_FAILED", details: str = 
 
         # Per-IP lockout
         if entry["count"] >= MAX_FAILED_ATTEMPTS:
-            lock_time = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+            lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
             entry["locked_until"] = lock_time.isoformat(timespec="microseconds").replace(
                 "+00:00", "Z"
             )
@@ -976,7 +1006,7 @@ def record_failed_login(ip: str, *, event: str = "LOGIN_FAILED", details: str = 
 
         # Global ceiling lockout
         if creds["failed_attempts"] >= GLOBAL_MAX_FAILED_ATTEMPTS:
-            lock_time = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+            lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
             creds["locked_until"] = lock_time.isoformat(timespec="microseconds").replace(
                 "+00:00", "Z"
             )
@@ -1086,6 +1116,242 @@ def rotate_session_epoch() -> bool:
         return creds
 
     return _locked_update(_rotate)
+
+
+# =============================================================================
+# Sessions
+# =============================================================================
+
+# A sign-in lasts at most SESSION_ABSOLUTE_DAYS and ends after
+# SESSION_IDLE_MINUTES without a request the user caused. The last-seen time
+# is written at most once per SESSION_TOUCH_SECONDS, so an active page does not
+# cost a file write per request.
+SESSION_IDLE_MINUTES = 30
+SESSION_ABSOLUTE_DAYS = 7
+SESSION_TOUCH_SECONDS = 60
+MAX_SESSIONS = 50
+_USER_AGENT_MAX = 200
+_SID_MAX_LENGTH = 128
+
+
+def session_public_id(sid: str) -> str:
+    """The id a session is shown and revoked by. The session id itself is never shown."""
+    return hashlib.sha256(sid.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _clean_user_agent(value: Any) -> str:
+    text = value if isinstance(value, str) else ""
+    return "".join(ch for ch in text if ch.isprintable())[:_USER_AGENT_MAX]
+
+
+def _session_end_reason(entry: Any, now: datetime) -> str | None:
+    """None for a live session record, else why it ended: "expired" or "idle"."""
+    if not isinstance(entry, dict):
+        return "expired"
+    created = _parse_time(entry.get("created_at"))
+    if created is None or now - created >= timedelta(days=SESSION_ABSOLUTE_DAYS):
+        return "expired"
+    last_seen = _parse_time(entry.get("last_seen_at"))
+    if last_seen is None or now - last_seen >= timedelta(minutes=SESSION_IDLE_MINUTES):
+        return "idle"
+    return None
+
+
+def _prune_sessions(creds: dict[str, Any]) -> None:
+    sessions = creds.get("sessions")
+    if not isinstance(sessions, dict):
+        creds["sessions"] = {}
+        return
+    now = _now()
+    live = {
+        sid: entry for sid, entry in sessions.items() if _session_end_reason(entry, now) is None
+    }
+    if len(live) > MAX_SESSIONS:
+        newest = sorted(live, key=lambda sid: str(live[sid].get("last_seen_at")), reverse=True)
+        live = {sid: live[sid] for sid in newest[:MAX_SESSIONS]}
+    creds["sessions"] = live
+
+
+def _prune_records(creds: dict[str, Any]) -> None:
+    """Drop what no longer counts before every write (see ``_locked_update``)."""
+    _prune_sessions(creds)
+
+
+def start_session(
+    ip: str,
+    user_agent: str,
+    binding: str,
+    *,
+    record_login: bool = True,
+) -> str | None:
+    """
+    Record a new sign-in and return its session id.
+
+    Only if the record is still the one the password was checked against
+    (``binding``): a password change or "sign out everywhere" meanwhile
+    voids the sign-in. With ``record_login`` the failed-attempt counters are
+    cleared and ``last_login`` is stamped in the same write, and
+    LOGIN_SUCCESS is logged. Returns None when nothing was started.
+    """
+    sid = secrets.token_urlsafe(32)
+    events: dict[str, Any] = {}
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        current = session_version(creds)
+        if not binding or current is None or not hmac.compare_digest(current, binding):
+            return None
+        stamp = _now_iso()
+        if record_login:
+            _clear_failures_in(creds, ip)
+            creds["last_login"] = stamp
+            creds["last_login_ip"] = ip
+        sessions = creds.get("sessions")
+        if not isinstance(sessions, dict):
+            sessions = {}
+        sessions[sid] = {
+            "created_at": stamp,
+            "last_seen_at": stamp,
+            "ip": ip,
+            "last_ip": ip,
+            "user_agent": _clean_user_agent(user_agent),
+            "device": None,
+        }
+        creds["sessions"] = sessions
+        events["username"] = creds.get("username", "unknown")
+        return creds
+
+    if not _locked_update(_mutate) or "username" not in events:
+        return None
+    if record_login:
+        log_security_event("LOGIN_SUCCESS", events["username"], ip)
+    return sid
+
+
+def check_session(
+    creds: dict[str, Any], sid: Any, binding: Any, *, ip: str, touch: bool
+) -> tuple[bool, str | None]:
+    """
+    Whether a cookie's session is signed in, from an already loaded record.
+
+    Returns (signed_in, reason); reason is "idle" or "expired" when the
+    session existed but ended by time, else None. With ``touch`` (a request
+    the user caused) the last-seen time is moved on, written at most once a
+    minute; background requests never extend a session.
+    """
+    if not creds or not isinstance(sid, str) or not isinstance(binding, str):
+        return False, None
+    if not sid or len(sid) > _SID_MAX_LENGTH or not binding.isascii():
+        return False, None
+    current = session_version(creds)
+    if current is None or not hmac.compare_digest(current, binding):
+        return False, None
+    sessions = creds.get("sessions")
+    entry = sessions.get(sid) if isinstance(sessions, dict) else None
+    if entry is None:
+        return False, None
+    now = _now()
+    reason = _session_end_reason(entry, now)
+    if reason is not None:
+        return False, reason
+    if touch:
+        last_seen = _parse_time(entry.get("last_seen_at"))
+        if last_seen is None or now - last_seen >= timedelta(seconds=SESSION_TOUCH_SECONDS):
+            _touch_session(sid, ip)
+    return True, None
+
+
+def _touch_session(sid: str, ip: str) -> None:
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        sessions = creds.get("sessions")
+        entry = sessions.get(sid) if isinstance(sessions, dict) else None
+        # Re-checked under the lock: an ended session is never revived.
+        if entry is None or _session_end_reason(entry, _now()) is not None:
+            return None
+        entry["last_seen_at"] = _now_iso()
+        entry["last_ip"] = ip
+        return creds
+
+    _locked_update(_mutate)
+
+
+def end_session(sid: Any) -> bool:
+    """Delete one session record (sign-out on this browser). True if one was removed."""
+    if not isinstance(sid, str) or not sid:
+        return False
+    removed: list[str] = []
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        sessions = creds.get("sessions")
+        if not isinstance(sessions, dict) or sid not in sessions:
+            return None
+        del sessions[sid]
+        removed.append(sid)
+        return creds
+
+    return _locked_update(_mutate) and bool(removed)
+
+
+def list_sessions(creds: dict[str, Any], current_sid: Any) -> list[dict[str, Any]]:
+    """The live sessions for the devices list, newest activity first. No secrets."""
+    sessions = creds.get("sessions")
+    if not isinstance(sessions, dict):
+        return []
+    now = _now()
+    out = []
+    for sid, entry in sessions.items():
+        if _session_end_reason(entry, now) is not None:
+            continue
+        out.append(
+            {
+                "id": session_public_id(sid),
+                "current": isinstance(current_sid, str) and hmac.compare_digest(sid, current_sid),
+                "created_at": entry.get("created_at"),
+                "last_seen_at": entry.get("last_seen_at"),
+                "ip": entry.get("last_ip") or entry.get("ip"),
+                "user_agent": _clean_user_agent(entry.get("user_agent")),
+            }
+        )
+    out.sort(key=lambda item: str(item["last_seen_at"]), reverse=True)
+    return out
+
+
+def revoke_session(public_id: str) -> dict[str, Any] | None:
+    """
+    End the session shown as ``public_id``.
+
+    Returns the removed record (with its ``sid``) or None when there is none.
+    """
+    removed: dict[str, Any] = {}
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        sessions = creds.get("sessions")
+        if not isinstance(sessions, dict):
+            return None
+        for sid in list(sessions):
+            if hmac.compare_digest(session_public_id(sid), public_id):
+                removed.update(sessions.pop(sid), sid=sid)
+                return creds
+        return None
+
+    if not _locked_update(_mutate) or not removed:
+        return None
+    return removed
+
+
+def revoke_all_sessions() -> bool:
+    """Sign out everywhere: new epoch, no sessions, no remembered devices."""
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
+        _end_all_sessions_in(creds)
+        return creds
+
+    return _locked_update(_mutate)
+
+
+def _end_all_sessions_in(creds: dict[str, Any]) -> None:
+    creds["session_epoch"] = secrets.token_hex(16)
+    creds["sessions"] = {}
+    creds["trusted_devices"] = {}
 
 
 def verify_credentials(username: str, password: str, ip: str = "") -> bool:
