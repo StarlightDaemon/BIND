@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import { Switch, Tabs } from '@mantine/core';
 import { ReauthDialog, type ReauthInput } from '../components/ReauthDialog';
 import { TwoStepSection } from '../components/TwoStepSection';
+import { DevicesSection } from '../components/DevicesSection';
 import { BindShell }    from '../components/BindShell';
 import { SectionHeader } from '../fujin/components/SectionHeader';
 import { FormShell }     from '../fujin/components/FormShell';
@@ -208,16 +209,18 @@ export default function SettingsPage() {
       <SectionHeader title="Settings" description="Configure BIND daemon behaviour." />
 
       <div style={{ marginTop: 20 }}>
-        <Tabs defaultValue="scraping" variant="outline">
+        {/* The devices list is fetched again each time its tab is opened. */}
+        <Tabs defaultValue="scraping" variant="outline" keepMounted={false}>
           <Tabs.List>
             <Tabs.Tab value="scraping">Scraping</Tabs.Tab>
             <Tabs.Tab value="network">Network</Tabs.Tab>
             <Tabs.Tab value="trackers">Trackers</Tabs.Tab>
             <Tabs.Tab value="access">Access &amp; Security</Tabs.Tab>
+            <Tabs.Tab value="devices">Devices</Tabs.Tab>
           </Tabs.List>
 
           {/* ── Scraping ─────────────────────────────────────────────────── */}
-          <Tabs.Panel value="scraping" pt="md">
+          <Tabs.Panel value="scraping" pt="md" keepMounted>
             <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
               <Field pinnedNote={isPinned('ABB_URL') ? PINNED_NOTE : undefined} label="Target URL" helper="AudioBookBay domain (e.g., http://audiobookbay.lu)">
                 <input type="url" style={INPUT} disabled={isPinned('ABB_URL')} value={c('ABB_URL')} onChange={set('ABB_URL')} required />
@@ -235,7 +238,7 @@ export default function SettingsPage() {
           </Tabs.Panel>
 
           {/* ── Network ──────────────────────────────────────────────────── */}
-          <Tabs.Panel value="network" pt="md">
+          <Tabs.Panel value="network" pt="md" keepMounted>
             <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
               <Field pinnedNote={isPinned('BIND_PROXY') ? PINNED_NOTE : undefined} label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
                 <input type="text" style={INPUT} disabled={isPinned('BIND_PROXY')} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />
@@ -253,7 +256,7 @@ export default function SettingsPage() {
           </Tabs.Panel>
 
           {/* ── Trackers ─────────────────────────────────────────────────── */}
-          <Tabs.Panel value="trackers" pt="md">
+          <Tabs.Panel value="trackers" pt="md" keepMounted>
             <FormShell onSubmit={handleTrackers} submitLabel="Update Trackers" loading={savingTrackers}>
               <Field label="Magnet Trackers" helper="One tracker URL per line. Supported: udp://, http://, https://. Changes apply retroactively.">
                 <textarea
@@ -267,7 +270,7 @@ export default function SettingsPage() {
           </Tabs.Panel>
 
           {/* ── Access & Security ────────────────────────────────────────── */}
-          <Tabs.Panel value="access" pt="md">
+          <Tabs.Panel value="access" pt="md" keepMounted>
             <div style={{ background: 'var(--fujin-bg-surface)', border: '1px solid var(--fujin-border-subtle)', padding: 16, display: 'flex', flexDirection: 'column', gap: 20 }}>
               <div>
                 <Switch
@@ -317,6 +320,11 @@ export default function SettingsPage() {
             </div>
 
             <TwoStepSection />
+          </Tabs.Panel>
+
+          {/* ── Signed-in devices ────────────────────────────────────────── */}
+          <Tabs.Panel value="devices" pt="md">
+            <DevicesSection />
           </Tabs.Panel>
 
         </Tabs>
