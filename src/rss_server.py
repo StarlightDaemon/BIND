@@ -21,6 +21,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Any, TypeVar, cast
+from urllib.parse import urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 from flask import (
@@ -65,6 +66,7 @@ from src.security import (
     get_security_log_path,
     ip_allowlist_middleware,
     is_setup_complete,
+    is_trusted_proxy,
     list_remembered_devices,
     list_sessions,
     load_credentials,
@@ -292,6 +294,119 @@ def check_setup_required() -> Any:
     if request.path not in ["/setup"] and not is_setup_complete():
         return redirect("/setup")
     return None
+
+
+# =============================================================================
+# Origin check
+# =============================================================================
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_ORIGIN_REJECTED_MESSAGE = (
+    "This request came from a page on another address, so it was refused. "
+    "If you open BIND through another address or a reverse proxy, set BASE_URL "
+    "to that address, or list the proxy in BIND_TRUSTED_PROXIES."
+)
+
+
+def _host_key(netloc: str, scheme: str = "") -> str | None:
+    """
+    ``host[:port]`` in one comparable form, or None when it is not a plain host.
+
+    The port is left out when it is the default of ``scheme`` (the scheme
+    itself is not compared: TLS may end at a proxy). Anything with user
+    info, spaces or a bad port is None, so a malformed value never matches.
+    """
+    if not netloc or len(netloc) > 300 or not netloc.isascii() or "@" in netloc:
+        return None
+    if any(ch.isspace() or ch in ",/\\?#" for ch in netloc):
+        return None
+    try:
+        parts = urlsplit("//" + netloc)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == _DEFAULT_PORTS.get(scheme):
+        return host
+    return f"{host}:{port}"
+
+
+def _url_host_key(url: str, *, origin: bool = False) -> str | None:
+    """The host key of an http(s) URL; with ``origin``, nothing may follow the host."""
+    if not url or len(url) > 4096 or not url.isascii() or any(ch.isspace() for ch in url):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS:
+        return None
+    if origin and (parts.path or parts.query or parts.fragment or url.endswith(("?", "#"))):
+        return None
+    return _host_key(parts.netloc, scheme)
+
+
+def _allowed_hosts() -> set[str]:
+    """The addresses a browser may send a POST from: this one, the proxy's, BASE_URL's."""
+    allowed = {_host_key(request.host)}
+    forwarded = request.headers.get("X-Forwarded-Host")
+    if forwarded and is_trusted_proxy((request.remote_addr or "").strip()):
+        # The first entry is the address the browser used.
+        allowed.add(_host_key(forwarded.split(",")[0].strip()))
+    base_url = live_config.get("BASE_URL")
+    if base_url:
+        allowed.add(_url_host_key(base_url.strip()))
+    allowed.discard(None)
+    return cast(set[str], allowed)
+
+
+def _origin_problem() -> str | None:
+    """
+    None when the POST may go on, else what was wrong (for the security log).
+
+    ``Origin`` is checked when present, else ``Referer``. Both absent is
+    allowed (a client that is not a browser; the CSRF token still applies).
+    ``Origin: null`` and malformed values are refused.
+    """
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        if origin.strip().lower() == "null":
+            return "origin=null"
+        key, source = _url_host_key(origin.strip(), origin=True), "origin"
+        shown = origin
+    else:
+        referer = request.headers.get("Referer")
+        if referer is None:
+            return None
+        key, source = _url_host_key(referer.strip()), "referer"
+        shown = referer
+    if key is None:
+        return f"{source}=malformed"
+    if key in _allowed_hosts():
+        return None
+    return f"{source}={shown[:200]}"
+
+
+@app.before_request
+def check_origin() -> Any:
+    """Refuse a POST sent by a page on another address (in addition to the CSRF token)."""
+    if request.method != "POST":
+        return None
+    problem = _origin_problem()
+    if problem is None:
+        return None
+    log_security_event(
+        "ORIGIN_REJECTED", "-", get_client_ip(request), f"{problem} path={request.path}"
+    )
+    if request.path.startswith("/api/"):
+        return jsonify(
+            {"ok": False, "error": _ORIGIN_REJECTED_MESSAGE, "message": _ORIGIN_REJECTED_MESSAGE}
+        ), 403
+    return Response(_ORIGIN_REJECTED_MESSAGE, status=403, mimetype="text/plain")
 
 
 @app.before_request

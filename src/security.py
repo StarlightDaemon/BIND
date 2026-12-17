@@ -2161,6 +2161,11 @@ def get_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6N
     return nets
 
 
+def is_trusted_proxy(ip_str: str) -> bool:
+    """True if ``ip_str`` is an address in ``BIND_TRUSTED_PROXIES``."""
+    return _is_trusted_proxy(ip_str)
+
+
 def _is_trusted_proxy(ip_str: str) -> bool:
     """Return True if ip_str parses and falls inside the trusted-proxy set."""
     try:

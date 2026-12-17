@@ -61,6 +61,8 @@ Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list 
 ### RSS Server Base URL (`BASE_URL`)
 Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`.
 
+It also tells BIND which address the web page is opened at. Every save or sign-in on the web page (a POST) is refused with "This request came from a page on another address" unless the browser says it came from the address the request was sent to, from `BASE_URL`'s address, or (only from a proxy listed in `BIND_TRUSTED_PROXIES`) from the address in the proxy's `X-Forwarded-Host` header. The scheme (`http`/`https`) is not compared. If you open BIND through a reverse proxy that changes the host name and you see that message, set `BASE_URL` to the address you type in the browser, or list the proxy in `BIND_TRUSTED_PROXIES`.
+
 ### Web UI / RSS Port
 The port is not a setting. The container always listens on 5050. Change the host side of the port mapping, for example `-p 8080:5050`.
 

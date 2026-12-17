@@ -69,6 +69,9 @@ Change the host side of the mapping, for example `-p 8080:5050`. The port inside
 ### Logged out after every restart
 Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
 
+### "This request came from a page on another address"
+BIND refuses a save or sign-in sent by a page on another web address, so another site cannot act in your name. Behind a reverse proxy that changes the host name, BIND may take your own page for another one. Set `BASE_URL` to the address you open BIND at (for example `https://bind.example.com`), or list the proxy in `BIND_TRUSTED_PROXIES` so its `X-Forwarded-Host` header counts. See [Configuration](CONFIGURATION.md#rss-server-base-url-base_url). Each refusal is written to the security log as `ORIGIN_REJECTED`.
+
 ### Signed out after a while
 A session ends after 30 minutes without anything you do on the page, and 7 days after you signed in at the latest. A page left open does not keep it alive. Sign in again. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
 
