@@ -56,7 +56,7 @@ docker run -d --name bind -e ABB_URL=http://audiobookbay.new-domain ... starligh
 ```
 
 ### Proxy Settings
-Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence. Proxy credentials saved on the Settings page are stored in `config.env` in the data folder; keep that folder private. `BIND_PROXY_COOLDOWN` (seconds a failed proxy stays out of rotation, default 1800) is read only from the container environment.
+Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence. Proxy credentials saved on the Settings page are stored in `config.env` in the data folder; keep that folder private. The Settings page shows a saved proxy password as `********` and never sends it to the browser. Saving the page with `********` left in place keeps the saved password, but only for the same scheme, user, host and port; for any other address, type the password again. `BIND_PROXY_COOLDOWN` (seconds a failed proxy stays out of rotation, default 1800) is read only from the container environment.
 
 ### RSS Server Base URL (`BASE_URL`)
 Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`.

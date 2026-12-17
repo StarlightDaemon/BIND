@@ -41,6 +41,7 @@ from src.core.scraper import BindScraper
 from src.core.storage import MagnetStore, strip_xml_control_chars
 from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
+from src.proxy_mask import PROXY_KEYS, mask_proxies, unmask_proxies
 from src.security import (
     BUSY_MESSAGE,
     CODE_NEEDED_MESSAGE,
@@ -898,6 +899,10 @@ def api_settings_get() -> Any:
     for key in pinned:
         if key in config:
             config[key] = live_config.get(key)
+    # A signed-in page never gets a stored proxy password back.
+    for key in PROXY_KEYS:
+        if config.get(key):
+            config[key] = mask_proxies(config[key])
     trackers = tracker_manager.get_trackers()
     return jsonify(
         {
@@ -975,8 +980,15 @@ def api_settings_post() -> Any:
     pinned = set(live_config.pinned_keys())
     skipped = [key for key in ui_keys if key in data and key in pinned]
     changed = [key for key in ui_keys if key in data and key not in pinned]
+    stored_proxies = [new_config.get(key, "") for key in PROXY_KEYS]
     for key in changed:
         new_config[key] = str(data[key]).strip()
+        if key in PROXY_KEYS:
+            # The page shows proxy passwords as ******** and sends that back.
+            value, problem = unmask_proxies(new_config[key], stored_proxies)
+            if value is None:
+                return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400
+            new_config[key] = value
     # Effective value before the change (container variable, file or default).
     was_on = {key: live_config.get_bool(key) for key in _PROTECTION_KEYS}
     now_on = {
