@@ -174,20 +174,6 @@ class TestClearFailures:
         assert events[-1][0] == "LOGIN_SUCCESS"
 
 
-class TestVerifyCredentials:
-    def test_goes_through_check_password(self, account, monkeypatch):
-        calls = []
-        original = security.check_password
-        monkeypatch.setattr(
-            security,
-            "check_password",
-            lambda *a, **kw: calls.append(a) or original(*a, **kw),
-        )
-        assert security.verify_credentials("admin", PASSWORD, "10.0.0.1")
-        assert calls == [("admin", PASSWORD, "10.0.0.1")]
-        assert _record(account)["last_login_ip"] == "10.0.0.1"
-
-
 class TestChangePasswordLockout:
     def test_wrong_current_password_counts(self, account, events):
         ok, message, status = security.change_password(

@@ -24,6 +24,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
 
 ### Removed
+- Unused code for HTTP Basic sign-in (`requires_auth`, `check_auth`, `verify_credentials` in `src/security.py`). No page used it; the web UI signs in with sessions only.
 - The old Unraid template `unraid/bind.xml` in the repository root. It pre-filled two app settings, which locked them on the Settings page, and named a fixed user. `platforms/unraid/bind.xml` replaces it.
 - The root `Dockerfile` and the two-container Compose setup (D-007, replaces D-004). One recipe, `docker/Dockerfile.single`, builds everything.
 - The Proxmox LXC installer, the shell installers, the update script, the host cleanup script and the systemd units (`scripts/install*.sh`, `scripts/update.sh`, `scripts/cleanup-proxmox-host.sh`, `deployment/`), and the `/opt/bind` special cases in the code. `/opt/bind/config.env` is no longer looked for: settings live in `config.env` in the data folder.

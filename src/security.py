@@ -1,6 +1,7 @@
 """
 BIND Security Module
-IP Allowlist, Basic Authentication, and First-Time Setup for Web UI protection.
+IP allowlist, sign-in (passwords, sessions, trusted devices, two-step sign-in)
+and first-time setup for the web UI.
 Credentials storage with failed login protection and audit logging.
 """
 
@@ -19,9 +20,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from functools import wraps
 from threading import BoundedSemaphore, Lock
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from argon2 import PasswordHasher
 from argon2 import Type as Argon2Type
@@ -33,8 +33,6 @@ from pyotp.exceptions import OTPVerificationError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.config_manager import LiveConfig
-
-F = TypeVar("F", bound=Callable[..., Any])
 
 # Live view of config.env (SEC-2). security.py must not import rss_server, so
 # it owns its own instance; both read the same file. BIND_IP_FILTER and
@@ -2065,14 +2063,6 @@ def pending_sign_in_valid(pending: Any, creds: dict[str, Any]) -> bool:
     return 0 <= age < PENDING_2FA_MINUTES * 60
 
 
-def verify_credentials(username: str, password: str, ip: str = "") -> bool:
-    """Check a name and password and, if right, record a sign-in."""
-    result = check_password(username, password, ip)
-    if result.ok:
-        record_successful_login(ip)
-    return result.ok
-
-
 # =============================================================================
 # IP Allowlist
 # =============================================================================
@@ -2316,71 +2306,3 @@ def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> Non
             )
 
         return None
-
-
-# =============================================================================
-# Authentication
-# =============================================================================
-
-
-def check_auth(username: str, password: str) -> bool:
-    """
-    Validate username and password.
-
-    Uses stored credentials if setup is complete. Fails closed if
-    first-time setup has not been completed.
-    """
-    client_ip = get_client_ip(request)
-
-    # If setup is complete, use stored credentials (verify_credentials checks lock internally)
-    if is_setup_complete():
-        return verify_credentials(username, password, client_ip)
-
-    return False  # setup not complete — fail closed
-
-
-def requires_auth(f: F) -> F:
-    """
-    Decorator to require Basic Authentication on a route.
-
-    If BIND_AUTH_ENABLED is 'false', auth is skipped.
-
-    Usage:
-        @app.route('/settings')
-        @requires_auth
-        def settings():
-            ...
-    """
-
-    @wraps(f)
-    def decorated(*args: Any, **kwargs: Any) -> Any:
-        # Read live per request (SEC-2): applies within seconds of a change.
-        if not live_config.get_bool("BIND_AUTH_ENABLED"):
-            return f(*args, **kwargs)
-
-        # Check if locked (per-IP for this client + global ceiling)
-        is_locked, minutes = is_account_locked(ip=get_client_ip(request))
-        if is_locked:
-            return Response(
-                f"Account locked. Try again in {minutes} minutes.",
-                status=403,
-                mimetype="text/plain",
-            )
-
-        auth = request.authorization
-
-        if (
-            not auth
-            or not auth.username
-            or not auth.password
-            or not check_auth(auth.username, auth.password)
-        ):
-            return Response(
-                "Authentication required.",
-                status=401,
-                headers={"WWW-Authenticate": 'Basic realm="BIND Settings"'},
-            )
-
-        return f(*args, **kwargs)
-
-    return cast(F, decorated)

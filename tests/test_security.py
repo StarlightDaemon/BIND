@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from src.security import (
     MAX_FAILED_ATTEMPTS,
     _rotate_log_if_needed,
+    check_password,
     get_client_ip,
     is_account_locked,
     is_ip_allowed,
@@ -12,7 +13,6 @@ from src.security import (
     record_failed_login,
     save_credentials,
     validate_password,
-    verify_credentials,
 )
 
 
@@ -184,33 +184,32 @@ class TestAccountLockout:
         assert is_account_locked(ip="9.9.9.9")[0] is False
 
 
-class TestVerifyCredentials:
+class TestCheckPasswordBasics:
     @patch("src.security.get_client_ip", return_value="127.0.0.1")
     @patch("src.security.log_security_event")
     def test_correct_credentials_returns_true(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
         save_credentials("admin", "Secure1!Staple")
-        assert verify_credentials("admin", "Secure1!Staple", ip="127.0.0.1") is True
+        assert check_password("admin", "Secure1!Staple", "127.0.0.1").ok is True
 
     @patch("src.security.get_client_ip", return_value="127.0.0.1")
     @patch("src.security.log_security_event")
     def test_wrong_password_returns_false(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
         save_credentials("admin", "Secure1!Staple")
-        assert verify_credentials("admin", "WrongPass1!", ip="127.0.0.1") is False
+        assert check_password("admin", "WrongPass1!", "127.0.0.1").ok is False
 
     @patch("src.security.get_client_ip", return_value="127.0.0.1")
     @patch("src.security.log_security_event")
     def test_wrong_username_returns_false(self, mock_log, mock_ip, monkeypatch, tmp_path):
         monkeypatch.setattr("src.security.CREDENTIALS_FILE", str(tmp_path / "creds.json"))
         save_credentials("admin", "Secure1!Staple")
-        assert verify_credentials("wronguser", "Secure1!Staple", ip="127.0.0.1") is False
+        assert check_password("wronguser", "Secure1!Staple", "127.0.0.1").ok is False
 
 
 # ---------------------------------------------------------------------------
 # Additional coverage: edge-case branches in src/security.py
 # ---------------------------------------------------------------------------
-import pytest  # noqa: E402
 
 
 class TestGetSecurityLogPath:
@@ -400,12 +399,12 @@ class TestRecordSuccessfulLoginNoCreds:
         _sec.record_successful_login("127.0.0.1")  # must not raise
 
 
-class TestVerifyCredentialsEdgeCases:
+class TestCheckPasswordEdgeCases:
     def test_no_creds_returns_false(self, monkeypatch, tmp_path):
         import src.security as _sec
 
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "none.json"))
-        assert _sec.verify_credentials("admin", "Secure1!Staple") is False
+        assert _sec.check_password("admin", "Secure1!Staple", "").ok is False
 
     @patch("src.security.log_security_event")
     def test_locked_account_returns_false(self, mock_log, monkeypatch, tmp_path):
@@ -429,7 +428,7 @@ class TestVerifyCredentialsEdgeCases:
         }
         creds_file.write_text(json.dumps(creds))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        assert _sec.verify_credentials("admin", "Secure1!Staple", ip="127.0.0.1") is False
+        assert _sec.check_password("admin", "Secure1!Staple", "127.0.0.1").ok is False
 
 
 class TestGetAllowedNetworksEnv:
@@ -510,142 +509,6 @@ class TestIpAllowlistMiddleware:
         assert resp.status_code == 403
 
 
-class TestCheckAuth:
-    def _write_creds(self, tmp_path, locked=False):
-        from werkzeug.security import generate_password_hash as _gph
-
-        locked_until = None
-        if locked:
-            locked_until = (
-                (datetime.now(timezone.utc) + timedelta(minutes=10))
-                .isoformat(timespec="microseconds")
-                .replace("+00:00", "Z")
-            )
-        creds = {
-            "version": 2,
-            "username": "admin",
-            "password_hash": _gph("Secure1!Staple"),
-            "failed_attempts": 5 if locked else 0,
-            "locked_until": locked_until,
-            "last_login": None,
-            "last_login_ip": None,
-            "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
-        }
-        creds_file = tmp_path / "creds.json"
-        creds_file.write_text(json.dumps(creds))
-        return creds_file
-
-    @patch("src.security.log_security_event")
-    def test_locked_account_returns_false(self, mock_log, monkeypatch, tmp_path):
-        import src.security as _sec
-        from flask import Flask
-
-        creds_file = self._write_creds(tmp_path, locked=True)
-        monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        app = Flask(__name__)
-        with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!Staple") is False
-
-    @patch("src.security.log_security_event")
-    def test_setup_complete_valid_creds_returns_true(self, mock_log, monkeypatch, tmp_path):
-        import src.security as _sec
-        from flask import Flask
-
-        creds_file = self._write_creds(tmp_path)
-        monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        app = Flask(__name__)
-        with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!Staple") is True
-
-
-class TestRequiresAuth:
-    @pytest.fixture
-    def auth_client(self, tmp_path, monkeypatch):
-        import src.security as _sec
-        from flask import Flask
-        from werkzeug.security import generate_password_hash as _gph
-
-        # Flip the live flag on the module's LiveConfig snapshot — setenv after
-        # import no longer affects it (Wave 5-B precedence).
-        monkeypatch.setitem(_sec.live_config.env_snapshot, "BIND_AUTH_ENABLED", "true")
-        creds_file = tmp_path / "creds.json"
-        creds = {
-            "version": 2,
-            "username": "admin",
-            "password_hash": _gph("Secure1!Staple"),
-            "failed_attempts": 0,
-            "locked_until": None,
-            "last_login": None,
-            "last_login_ip": None,
-            "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
-        }
-        creds_file.write_text(json.dumps(creds))
-        monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-        monkeypatch.setattr(_sec, "log_security_event", lambda *a, **kw: None)
-
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-
-        @app.route("/protected")
-        @_sec.requires_auth
-        def protected():
-            return "ok", 200
-
-        return app.test_client()
-
-    def test_no_auth_returns_401(self, auth_client):
-        assert auth_client.get("/protected").status_code == 401
-
-    def test_wrong_password_returns_401(self, auth_client):
-        import base64
-
-        token = base64.b64encode(b"admin:WrongPass1!").decode()
-        resp = auth_client.get("/protected", headers={"Authorization": f"Basic {token}"})
-        assert resp.status_code == 401
-
-    def test_correct_credentials_returns_200(self, auth_client):
-        import base64
-
-        token = base64.b64encode(b"admin:Secure1!Staple").decode()
-        resp = auth_client.get("/protected", headers={"Authorization": f"Basic {token}"})
-        assert resp.status_code == 200
-
-    def test_locked_account_returns_403(self, tmp_path, monkeypatch):
-        import src.security as _sec
-        from flask import Flask
-
-        monkeypatch.setitem(_sec.live_config.env_snapshot, "BIND_AUTH_ENABLED", "true")
-        creds_file = tmp_path / "locked.json"
-        future = (
-            (datetime.now(timezone.utc) + timedelta(minutes=10))
-            .isoformat(timespec="microseconds")
-            .replace("+00:00", "Z")
-        )
-        creds = {
-            "version": 2,
-            "username": "admin",
-            "password_hash": "x",
-            "failed_attempts": 5,
-            "locked_until": future,
-            "last_login": None,
-            "last_login_ip": None,
-        }
-        creds_file.write_text(json.dumps(creds))
-        monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
-
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-
-        @app.route("/protected")
-        @_sec.requires_auth
-        def protected():
-            return "ok", 200
-
-        assert app.test_client().get("/protected").status_code == 403
-
-
 class TestRemainingBranches:
     """Five small tests for the last uncovered branches."""
 
@@ -724,33 +587,6 @@ class TestRemainingBranches:
             return "ok"
 
         resp = app.test_client().get("/probe", environ_base={"REMOTE_ADDR": "127.0.0.1"})
-        assert resp.status_code == 200
-
-    # 504: check_auth returns False when setup is not complete
-    def test_check_auth_setup_not_complete_returns_false(self, monkeypatch, tmp_path):
-        import src.security as _sec
-        from flask import Flask
-
-        monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(tmp_path / "no_creds.json"))
-        app = Flask(__name__)
-        with app.test_request_context("/"):
-            assert _sec.check_auth("admin", "Secure1!Staple") is False
-
-    # 523: requires_auth skips auth when BIND_AUTH_ENABLED=false
-    def test_requires_auth_disabled_passes_through(self, monkeypatch):
-        import src.security as _sec
-        from flask import Flask
-
-        monkeypatch.setitem(_sec.live_config.env_snapshot, "BIND_AUTH_ENABLED", "false")
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-
-        @app.route("/open")
-        @_sec.requires_auth
-        def open_route():
-            return "ok", 200
-
-        resp = app.test_client().get("/open")
         assert resp.status_code == 200
 
 

@@ -16,7 +16,7 @@ Python 3.11.5 or later on Linux or macOS. CI tests the minimum version and Pytho
 
 The code imports `fcntl`, so the pytest suite runs only on Linux or macOS; on Windows, collection fails with `No module named 'fcntl'` (ruff still works). CI (`.github/workflows/ci.yml`, Ubuntu) runs all of the above on every push and pull request. `docker-publish.yml` builds and publishes the Docker image.
 
-Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_auth` passes every request in tests. `src/security.py` reads `CREDENTIALS_FILE` at import time, so any test touching credentials must monkeypatch `src.security.CREDENTIALS_FILE` to `tmp_path`.
+Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_session_auth` passes every request in tests. `src/security.py` reads `CREDENTIALS_FILE` at import time, so any test touching credentials must monkeypatch `src.security.CREDENTIALS_FILE` to `tmp_path`.
 
 ## Layout
 
