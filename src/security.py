@@ -740,6 +740,8 @@ class AuthResult:
     code_wrong: bool = False  # the password was right, the code was not
     unavailable: bool = False  # no code can be checked (two-step off, set-up expired)
     backup_codes: tuple[str, ...] = ()  # new codes, shown once (enabling)
+    # Enabling: other sessions ended and other trusted devices forgotten.
+    ended: tuple[int, int] = (0, 0)
 
 
 def lockout_message(minutes: int | None) -> str:
@@ -1512,6 +1514,36 @@ def _end_all_sessions_in(creds: dict[str, Any]) -> None:
     creds["trusted_devices"] = {}
 
 
+def _end_other_sessions_in(creds: dict[str, Any], keep_sid: Any) -> tuple[int, int]:
+    """
+    End every session but ``keep_sid`` and forget every trusted device but its own.
+
+    The epoch is rotated, so anything else bound to the old one (a copied
+    cookie, a pending sign-in) ends too; the kept session must take the new
+    binding (``session_version``). Without a live ``keep_sid`` everything
+    ends. Returns how many sessions ended and how many devices were forgotten.
+    """
+    sessions = creds.get("sessions")
+    sessions = sessions if isinstance(sessions, dict) else {}
+    devices = creds.get("trusted_devices")
+    devices = devices if isinstance(devices, dict) else {}
+    kept = sessions.get(keep_sid) if isinstance(keep_sid, str) and keep_sid else None
+    if not isinstance(kept, dict) or _session_end_reason(kept, _now()) is not None:
+        kept = None
+    kept_device = kept.get("device") if kept is not None else None
+    creds["session_epoch"] = secrets.token_hex(16)
+    creds["sessions"] = {keep_sid: kept} if kept is not None else {}
+    creds["trusted_devices"] = (
+        {kept_device: devices[kept_device]}
+        if isinstance(kept_device, str) and isinstance(devices.get(kept_device), dict)
+        else {}
+    )
+    return (
+        len(sessions) - len(creds["sessions"]),
+        len(devices) - len(creds["trusted_devices"]),
+    )
+
+
 # =============================================================================
 # Trusted devices
 # =============================================================================
@@ -1734,9 +1766,16 @@ def verify_second_factor(
     device_id: str | None = None,
     purpose: str = "login",
     enabling: bool = False,
+    keep_sid: str | None = None,
 ) -> AuthResult:
     """
     Check a TOTP code or a backup code; with ``enabling``, the code of a set-up.
+
+    Turning two-step sign-in on also ends every session but ``keep_sid`` (the
+    caller's) and forgets every trusted device but that session's, in the same
+    write: a session or browser that got in with the password alone must not
+    stay signed in. The result's ``binding`` is then the new one for the
+    kept session.
 
     The lockout check, the code check, remembering the code's time step (so
     it cannot be used twice, also not by two requests at once), removing a
@@ -1776,6 +1815,8 @@ def verify_second_factor(
                     "last_step": step,
                     "backup_codes": stored_codes,
                 }
+                outcome["ended"] = _end_other_sessions_in(creds, keep_sid)
+                outcome["binding"] = session_version(creds) or ""
             else:
                 totp["last_step"] = step
             creds["totp"] = totp
@@ -1813,7 +1854,12 @@ def verify_second_factor(
                 ip,
                 f"purpose={purpose} remaining={outcome['backup_left']}",
             )
-        return AuthResult(ok=True, backup_codes=tuple(shown_codes))
+        return AuthResult(
+            ok=True,
+            backup_codes=tuple(shown_codes),
+            binding=outcome.get("binding", ""),
+            ended=outcome.get("ended", (0, 0)),
+        )
     _log_failure(events, "TOTP_FAILED", ip, f"purpose={purpose}", device)
     locked, minutes = is_account_locked(ip=ip or None, device_id=device)
     return AuthResult(ok=False, code_wrong=True, locked=locked, minutes=minutes)

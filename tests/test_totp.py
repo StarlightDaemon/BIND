@@ -147,11 +147,71 @@ class TestSetup:
         ]
         text = account.read_text()
         assert not any(c in text or c.replace("-", "") in text for c in codes)
-        assert ("TOTP_ENABLED", "admin", "127.0.0.1") in events
+        assert (
+            "TOTP_ENABLED",
+            "admin",
+            "127.0.0.1",
+            "other_sessions_ended=0 devices_forgotten=0",
+        ) in events
         assert not any(c in repr(events) for c in codes)
         status = signed_in.get("/api/2fa/status").get_json()
         assert status == {"enabled": True, "backup_codes_left": 10}
         assert signed_in.get("/api/me").get_json()["totp_enabled"] is True
+
+    def test_enable_signs_out_every_other_device(self, signed_in, client, account, clock, events):
+        other = _fresh_browser(client)
+        assert _login(other).status_code == 200
+        third = _fresh_browser(client)
+        assert _login(third).status_code == 200
+        assert _post(third, "/api/logout").status_code == 200  # remembered, no session
+        before = _record(account)
+        assert len(before["sessions"]) == 2 and len(before["trusted_devices"]) == 3
+        own_device = signed_in.get_cookie(security.DEVICE_COOKIE).value.split(".")[0]
+        own_sid = next(sid for sid, e in before["sessions"].items() if e["device"] == own_device)
+        secret = _post(signed_in, "/api/2fa/setup", {"current_password": PASSWORD}).get_json()[
+            "secret"
+        ]
+        resp = _post(signed_in, "/api/2fa/enable", {"code": _code(secret, clock)})
+        assert resp.status_code == 200
+        record = _record(account)
+        assert list(record["sessions"]) == [own_sid]
+        assert list(record["trusted_devices"]) == [own_device]
+        assert record["session_epoch"] != before["session_epoch"]
+        # The caller stays signed in; the other browser is signed out, and the
+        # remembered one no longer counts as trusted.
+        assert signed_in.get("/api/2fa/status").status_code == 200
+        assert signed_in.get("/api/me").get_json()["authenticated"] is True
+        assert other.get("/api/2fa/status").status_code == 401
+        third_cookie = third.get_cookie(security.DEVICE_COOKIE).value
+        assert security.trusted_device_id(record, third_cookie) is None
+        assert (
+            "TOTP_ENABLED",
+            "admin",
+            "127.0.0.1",
+            "other_sessions_ended=1 devices_forgotten=2",
+        ) in events
+
+    def test_enable_with_a_wrong_code_does_not_sign_anyone_out(self, signed_in, client, account):
+        other = _fresh_browser(client)
+        assert _login(other).status_code == 200
+        _post(signed_in, "/api/2fa/setup", {"current_password": PASSWORD})
+        assert _post(signed_in, "/api/2fa/enable", {"code": "000000"}).status_code == 400
+        assert len(_record(account)["sessions"]) == 2
+        assert other.get("/api/2fa/status").status_code == 200
+
+    def test_enable_with_sign_in_off_ends_every_session(
+        self, signed_in, client, account, clock, set_live_flag
+    ):
+        secret = _post(signed_in, "/api/2fa/setup", {"current_password": PASSWORD}).get_json()[
+            "secret"
+        ]
+        set_live_flag("BIND_AUTH_ENABLED", "false")
+        anonymous = _fresh_browser(client)
+        assert (
+            _post(anonymous, "/api/2fa/enable", {"code": _code(secret, clock)}).status_code == 200
+        )
+        record = _record(account)
+        assert record["sessions"] == {} and record["trusted_devices"] == {}
 
     def test_enable_with_a_wrong_code_counts(self, signed_in, account, clock, events):
         _post(signed_in, "/api/2fa/setup", {"current_password": PASSWORD})

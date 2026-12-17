@@ -1150,20 +1150,37 @@ def api_2fa_enable() -> Any:
     if not code:
         return jsonify({"ok": False, "message": CODE_NEEDED_MESSAGE}), 400
     client_ip = get_client_ip(request)
+    # Every other session and remembered browser ends in the same write:
+    # whoever got in with the password alone must now pass the second step.
+    signed_in = _authenticated_session()
     result = verify_second_factor(
-        code, client_ip, device_id=_trusted_device(), purpose="2fa_enable", enabling=True
+        code,
+        client_ip,
+        device_id=_trusted_device(),
+        purpose="2fa_enable",
+        enabling=True,
+        keep_sid=session.get("sid") if signed_in else None,
     )
     if result.unavailable:
         message = "The set-up has expired or was not started. Start again."
         return jsonify({"ok": False, "message": message}), 400
     if not result.ok:
         return _auth_refusal(result, WRONG_CODE_MESSAGE, 400)
-    log_security_event("TOTP_ENABLED", _account_name(), client_ip)
+    if signed_in:
+        session["binding"] = result.binding
+    ended_sessions, forgotten_devices = result.ended
+    log_security_event(
+        "TOTP_ENABLED",
+        _account_name(),
+        client_ip,
+        f"other_sessions_ended={ended_sessions} devices_forgotten={forgotten_devices}",
+    )
     return jsonify(
         {
             "ok": True,
             "backup_codes": list(result.backup_codes),
-            "message": "Two-step sign-in is on. Keep the backup codes somewhere safe.",
+            "message": "Two-step sign-in is on. Every other device was signed out. "
+            "Keep the backup codes somewhere safe.",
         }
     )
 
