@@ -36,6 +36,9 @@ def setup(client, tmp_path, monkeypatch, events):
         headers={"X-CSRF-Token": csrf},
     )
     assert resp.status_code == 200
+    # Without the trusted-device cookie, so the address's lockout bucket
+    # applies (devices: tests/test_trusted_devices.py).
+    client.delete_cookie("bind_device")
     events.clear()
     return {"client": client, "creds": creds, "config": config, "live": live}
 

@@ -43,6 +43,8 @@ from src.core.tracker_manager import TrackerManager
 from src.healthcheck import HEARTBEAT_MAX_AGE_S
 from src.security import (
     BUSY_MESSAGE,
+    DEVICE_COOKIE,
+    DEVICE_DAYS,
     SESSION_ABSOLUTE_DAYS,
     SESSION_IDLE_MINUTES,
     AuthResult,
@@ -51,12 +53,14 @@ from src.security import (
     check_session,
     clear_failures,
     end_session,
+    forget_device,
     get_client_ip,
     get_data_dir,
     get_logs_dir,
     get_security_log_path,
     ip_allowlist_middleware,
     is_setup_complete,
+    list_remembered_devices,
     list_sessions,
     load_credentials,
     lockout_message,
@@ -65,6 +69,7 @@ from src.security import (
     revoke_session,
     save_credentials,
     start_session,
+    trusted_device_id,
 )
 
 logger = logging.getLogger("rss_server")
@@ -330,6 +335,25 @@ def _authenticated_session() -> bool:
     return _session_status()[0]
 
 
+def _trusted_device() -> str | None:
+    """The trusted device this browser's ``bind_device`` cookie proves, checked once."""
+    if "bind_device" not in g:
+        g.bind_device = trusted_device_id(load_credentials(), request.cookies.get(DEVICE_COOKIE))
+    return cast(str | None, g.bind_device)
+
+
+def _set_device_cookie(response: Response, value: str) -> None:
+    response.set_cookie(
+        DEVICE_COOKIE,
+        value,
+        max_age=int(timedelta(days=DEVICE_DAYS).total_seconds()),
+        path="/",
+        secure=bool(app.config["SESSION_COOKIE_SECURE"]),
+        httponly=True,
+        samesite="Strict",
+    )
+
+
 def _auth_required_response() -> tuple[Response, int]:
     body: dict[str, Any] = {"error": "Authentication required"}
     reason = _session_status()[1]
@@ -528,18 +552,27 @@ def api_login() -> Any:
     username = data.get("username", "")
     password = data.get("password", "")
     client_ip = get_client_ip(request)
-    result = check_password(username, password, client_ip, purpose="login")
+    device = _trusted_device()
+    result = check_password(username, password, client_ip, device_id=device, purpose="login")
     if not result.ok:
         return _auth_refusal(result, "Invalid credentials")
     # The password is right. A second sign-in step, when one is set up, goes
     # here, before anything below marks the browser as signed in.
-    return _finish_sign_in(client_ip, result.binding)
+    return _finish_sign_in(client_ip, result.binding, device)
 
 
-def _finish_sign_in(client_ip: str, binding: str) -> Any:
-    """Start a server-side session for a complete sign-in and hand out its cookie."""
-    sid = start_session(client_ip, request.headers.get("User-Agent", ""), binding)
-    if sid is None:
+def _finish_sign_in(client_ip: str, binding: str, device: str | None) -> Any:
+    """
+    Start a server-side session for a complete sign-in and hand out its cookies.
+
+    The browser becomes (or stays) a trusted device: a valid device cookie
+    is kept and sent again so it lasts another 90 days; otherwise a new one
+    is made.
+    """
+    started = start_session(
+        client_ip, request.headers.get("User-Agent", ""), binding, device_id=device
+    )
+    if started is None:
         # The account changed between the password check and now (password
         # changed, or signed out everywhere), or it could not be saved.
         session.clear()
@@ -549,11 +582,15 @@ def _finish_sign_in(client_ip: str, binding: str) -> Any:
     # marking authenticated. Then rotate the CSRF token (SEC-8) so a token
     # issued pre-login does not survive privilege elevation.
     session.clear()
-    session["sid"] = sid
+    session["sid"] = started.sid
     session["binding"] = binding
     session.permanent = True
     generate_csrf_token()
-    return jsonify({"ok": True})
+    response = jsonify({"ok": True})
+    device_cookie = started.device_cookie or request.cookies.get(DEVICE_COOKIE)
+    if device_cookie:
+        _set_device_cookie(response, device_cookie)
+    return response
 
 
 def _account_name() -> str:
@@ -611,7 +648,12 @@ def api_sessions() -> Any:
     if not live_config.get_bool("BIND_AUTH_ENABLED"):
         return jsonify({"sessions": [], "remembered": []})
     creds = load_credentials()
-    return jsonify({"sessions": list_sessions(creds, session.get("sid")), "remembered": []})
+    return jsonify(
+        {
+            "sessions": list_sessions(creds, session.get("sid")),
+            "remembered": list_remembered_devices(creds),
+        }
+    )
 
 
 @app.route("/api/sessions/<session_id>/revoke", methods=["POST"])
@@ -624,13 +666,29 @@ def api_session_revoke(session_id: str) -> Any:
     removed = revoke_session(session_id)
     if removed is None:
         return jsonify({"ok": False, "message": "No such session."}), 404
-    current = removed["sid"] == session.get("sid")
-    log_security_event(
-        "SESSION_REVOKED", _account_name(), get_client_ip(request), f"session={session_id}"
-    )
+    # Also true when this browser's session ended with the device it shares.
+    own_sid = session.get("sid")
+    current = removed["sid"] == own_sid or own_sid not in load_credentials().get("sessions", {})
+    name, client_ip = _account_name(), get_client_ip(request)
+    log_security_event("SESSION_REVOKED", name, client_ip, f"session={session_id}")
+    if removed.get("device"):
+        log_security_event("DEVICE_FORGOTTEN", name, client_ip, f"device={removed['device']}")
     if current:
         session.clear()
     return jsonify({"ok": True, "current": current, "message": "Signed out on that device."})
+
+
+@app.route("/api/devices/<device_id>/forget", methods=["POST"])
+@requires_session_auth
+def api_device_forget(device_id: str) -> Any:
+    if not live_config.get_bool("BIND_AUTH_ENABLED"):
+        return _sessions_off()
+    if not forget_device(device_id):
+        return jsonify({"ok": False, "message": "No such device."}), 404
+    log_security_event(
+        "DEVICE_FORGOTTEN", _account_name(), get_client_ip(request), f"device={device_id}"
+    )
+    return jsonify({"ok": True, "message": "Device forgotten."})
 
 
 @app.route("/api/sessions/revoke-all", methods=["POST"])
@@ -817,7 +875,8 @@ def _confirm_identity(data: dict[str, Any], purpose: str, ask: str) -> Any:
             {"ok": False, "reauth_required": True, "totp_required": False, "message": ask}
         ), 403
     client_ip = get_client_ip(request)
-    result = check_password(None, password, client_ip, purpose=purpose)
+    device = _trusted_device()
+    result = check_password(None, password, client_ip, device_id=device, purpose=purpose)
     if not result.ok:
         return _auth_refusal(
             result,
@@ -826,7 +885,7 @@ def _confirm_identity(data: dict[str, Any], purpose: str, ask: str) -> Any:
             reauth_required=True,
             totp_required=False,
         )
-    clear_failures(client_ip)
+    clear_failures(client_ip, device)
     return None
 
 
@@ -974,7 +1033,7 @@ def api_settings_password() -> Any:
     if new_password != confirm_password:
         return jsonify({"ok": False, "message": "New passwords do not match."}), 400
     success, message, status = change_password(
-        current_password, new_password, ip=get_client_ip(request)
+        current_password, new_password, ip=get_client_ip(request), device_id=_trusted_device()
     )
     if success:
         session.clear()

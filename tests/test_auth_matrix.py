@@ -36,6 +36,7 @@ PROTECTED_ROUTES: list[tuple[str, str, bool]] = [
     ("GET", "/api/sessions", False),
     ("POST", "/api/sessions/0123456789abcdef/revoke", False),
     ("POST", "/api/sessions/revoke-all", False),
+    ("POST", "/api/devices/0123456789abcdef/forget", False),
 ]
 
 # Routes that are intentionally public (no session required).

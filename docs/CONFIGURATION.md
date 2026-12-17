@@ -167,6 +167,8 @@ Each sign-in is a session that BIND records in `credentials.json` in the data fo
 - The Settings page lists the signed-in devices (browser, address, last activity). You can sign out one of them, or **sign out everywhere**, which ends every session, this one included.
 - Changing the password signs out every session too.
 
+**Remembered browsers.** A browser that signed in successfully is remembered for 90 days (a cookie named `bind_device`; it is kept while you use it). It never lets anyone in without the password. It only means that wrong passwords typed elsewhere cannot lock you out: after 5 wrong passwords from one address, that address waits 15 minutes, and after 25 from anywhere, every address waits; a remembered browser is not affected by either, and has its own limit of 5 wrong tries. Signing out keeps the browser remembered. Signing out that device from the devices list, "sign out everywhere" and a password change forget it. Remembered browsers without a session are listed on the Settings page, where you can forget them.
+
 None of this can be changed in the settings.
 
 ## See Current Configuration

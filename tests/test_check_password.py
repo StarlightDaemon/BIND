@@ -233,8 +233,8 @@ class TestChangePasswordLockout:
     def test_record_changed_meanwhile_is_not_overwritten(self, account, monkeypatch):
         original = security.clear_failures
 
-        def change_elsewhere(ip):
-            original(ip)
+        def change_elsewhere(ip, device_id=None):
+            original(ip, device_id)
             record = _record(account)
             # What a password change elsewhere does: new hash, new epoch.
             record["password_hash"] = security.hash_password("OtherPass3#")
@@ -284,6 +284,7 @@ class TestRoutes:
             self._post(web, "/api/login", {"username": "admin", "password": PASSWORD}).status_code
             == 200
         )
+        web.delete_cookie("bind_device")  # the address's bucket applies
         for _ in range(security.MAX_FAILED_ATTEMPTS):
             security.record_failed_login("127.0.0.1")
         resp = self._post(

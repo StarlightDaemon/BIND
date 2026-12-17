@@ -75,6 +75,8 @@ A session ends after 30 minutes without anything you do on the page, and 7 days 
 ### "Too many failed sign-in attempts"
 After 5 wrong passwords from one address within 15 minutes, that address must wait 15 minutes before it can try again. After 25 wrong passwords from all addresses together, every address waits 15 minutes. A wrong current password on the Settings page (for example when changing the password) counts the same as a wrong password on the sign-in page. Wait for the time shown in the message, then try again. The security log on the Logs page shows the failed attempts and their addresses.
 
+A browser that has signed in to BIND before (in the last 90 days, without being signed out everywhere since) is not blocked by these lockouts: it has its own limit of 5 wrong passwords. If someone else's wrong passwords lock you out, sign in from the browser you normally use. See [Signing in and sessions](CONFIGURATION.md#signing-in-and-sessions).
+
 ### Cannot sign in and setup says it is already complete
 BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
 

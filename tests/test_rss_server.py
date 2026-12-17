@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 from src.rss_server import _date_to_rfc2822, _resolve_secret_key
-from src.security import AuthResult
+from src.security import AuthResult, SessionStart
 
 
 def _accept_password(monkeypatch):
@@ -14,7 +14,10 @@ def _accept_password(monkeypatch):
         "src.rss_server.check_password",
         lambda u, p, ip, **kw: AuthResult(ok=True, username=u, binding="test-version"),
     )
-    monkeypatch.setattr("src.rss_server.start_session", lambda *a, **kw: "test-sid")
+    monkeypatch.setattr(
+        "src.rss_server.start_session",
+        lambda *a, **kw: SessionStart(sid="test-sid", device_id="0" * 16, device_cookie=None),
+    )
 
 
 HASH_A = "a" * 40
@@ -385,7 +388,7 @@ class TestChangePasswordRoute:
     def test_change_password_success(self, client, monkeypatch):
         monkeypatch.setattr(
             "src.rss_server.change_password",
-            lambda old, new, ip="": (True, "Password changed.", 200),
+            lambda old, new, ip="", **kw: (True, "Password changed.", 200),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -400,7 +403,7 @@ class TestChangePasswordRoute:
     def test_change_password_current_incorrect(self, client, monkeypatch):
         monkeypatch.setattr(
             "src.rss_server.change_password",
-            lambda old, new, ip="": (False, "Wrong password.", 400),
+            lambda old, new, ip="", **kw: (False, "Wrong password.", 400),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"

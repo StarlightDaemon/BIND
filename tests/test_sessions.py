@@ -82,7 +82,7 @@ class TestSignIn:
         entry = next(iter(sessions.values()))
         assert entry["ip"] == entry["last_ip"] == "127.0.0.1"
         assert entry["user_agent"] == "TestBrowser/1.0"
-        assert entry["device"] is None
+        assert entry["device"] in _record(account)["trusted_devices"]
         assert entry["created_at"] == entry["last_seen_at"]
         with client.session_transaction() as sess:
             assert next(iter(sessions)) == sess["sid"]
@@ -237,8 +237,9 @@ class TestLimits:
         assert security._parse_time(entry["last_seen_at"]) == clock.now
 
     def test_touch_does_not_revive_an_ended_session(self, account, clock):
-        sid = security.start_session("10.0.0.1", "ua", security.session_version(_record(account)))
-        assert sid
+        sid = security.start_session(
+            "10.0.0.1", "ua", security.session_version(_record(account))
+        ).sid
         clock.advance(minutes=31)
         before = account.read_text()
         security._touch_session(sid, "10.0.0.1")
@@ -262,9 +263,9 @@ class TestLimits:
 class TestPruning:
     def test_ended_sessions_are_dropped_on_write(self, account, clock):
         binding = security.session_version(_record(account))
-        old = security.start_session("10.0.0.1", "ua", binding)
+        old = security.start_session("10.0.0.1", "ua", binding).sid
         clock.advance(minutes=31)
-        new = security.start_session("10.0.0.2", "ua", binding)
+        new = security.start_session("10.0.0.2", "ua", binding).sid
         sessions = _record(account)["sessions"]
         assert old not in sessions and new in sessions
 
@@ -273,7 +274,7 @@ class TestPruning:
         sids = []
         for _ in range(security.MAX_SESSIONS + 3):
             clock.advance(seconds=1)
-            sids.append(security.start_session("10.0.0.1", "ua", binding))
+            sids.append(security.start_session("10.0.0.1", "ua", binding).sid)
         sessions = _record(account)["sessions"]
         assert len(sessions) == security.MAX_SESSIONS
         assert set(sids[3:]) == set(sessions)

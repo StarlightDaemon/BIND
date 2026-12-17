@@ -743,27 +743,36 @@ def check_password(
     hash, so timing does not reveal whether the name was right.
 
     On success nothing is recorded: the caller decides. Sign-in calls
-    ``record_successful_login`` once every step is done; a re-check by a
-    signed-in user calls ``clear_failures``. ``device_id`` is reserved for
-    the per-device lockout bucket.
+    ``start_session`` once every step is done; a re-check by a signed-in
+    user calls ``clear_failures``.
+
+    ``device_id`` is the id of a trusted-device cookie the caller has
+    verified (``trusted_device_id``). It only changes which lockout bucket
+    applies: that device's own, instead of the address's and the
+    account-wide one. An id the record does not know is ignored.
     """
-    del device_id  # per-device lockout bucket: not used yet
     creds = load_credentials()
+    device = device_id if _is_trusted_device(creds, device_id) else None
     try:
         with _hash_slot():
             # Everything from the lockout check to counting a failure happens
             # while holding a hashing slot, so parallel guesses from one
             # address cannot all pass the lockout check before any is counted.
-            return _check_password_in_slot(creds, username, password, ip, purpose)
+            return _check_password_in_slot(creds, username, password, ip, purpose, device)
     except HashingBusy:
         return AuthResult(ok=False, busy=True)
 
 
 def _check_password_in_slot(
-    creds: dict[str, Any], username: str | None, password: str, ip: str, purpose: str
+    creds: dict[str, Any],
+    username: str | None,
+    password: str,
+    ip: str,
+    purpose: str,
+    device: str | None,
 ) -> AuthResult:
     if creds:
-        locked, minutes = is_account_locked(ip=ip or None)
+        locked, minutes = is_account_locked(ip=ip or None, device_id=device)
         if locked:
             return AuthResult(ok=False, locked=True, minutes=minutes)
 
@@ -789,10 +798,12 @@ def _check_password_in_slot(
         # No (readable) account: nothing to count, and nothing can sign in.
         return AuthResult(ok=False)
     if purpose == "login":
-        record_failed_login(ip)
+        record_failed_login(ip, device_id=device)
     else:
-        record_failed_login(ip, event="REAUTH_FAILED", details=f"purpose={purpose}")
-    locked, minutes = is_account_locked(ip=ip or None)
+        record_failed_login(
+            ip, device_id=device, event="REAUTH_FAILED", details=f"purpose={purpose}"
+        )
+    locked, minutes = is_account_locked(ip=ip or None, device_id=device)
     return AuthResult(ok=False, locked=locked, minutes=minutes if locked else None)
 
 
@@ -815,7 +826,7 @@ def _rehash(verified_hash: str, password: str) -> None:
 
 
 def change_password(
-    current_password: str, new_password: str, ip: str = ""
+    current_password: str, new_password: str, ip: str = "", *, device_id: str | None = None
 ) -> tuple[bool, str, int]:
     """
     Change the admin password.
@@ -824,6 +835,7 @@ def change_password(
         current_password: Current plain text password for verification
         new_password: New plain text password
         ip: Client IP for audit log (caller's responsibility to resolve)
+        device_id: The browser's verified trusted device (its lockout bucket)
 
     Returns:
         Tuple of (success, message, HTTP status). A wrong current password
@@ -840,14 +852,16 @@ def change_password(
     if not is_valid:
         return False, error, 400
 
-    result = check_password(None, current_password, ip, purpose="password_change")
+    result = check_password(
+        None, current_password, ip, device_id=device_id, purpose="password_change"
+    )
     if result.busy:
         return False, BUSY_MESSAGE, 503
     if result.locked:
         return False, lockout_message(result.minutes), 429
     if not result.ok:
         return False, "Current password is incorrect.", 400
-    clear_failures(ip)
+    clear_failures(ip, device_id)
 
     verified_binding = result.binding
     try:
@@ -885,7 +899,33 @@ def _minutes_remaining(locked_until: Any) -> int:
     return int(remaining) + 1
 
 
-def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
+def _bucket_lock_minutes(entry: Any) -> int | None:
+    """Minutes left on a counter entry's lockout, or None when it is not locked."""
+    if isinstance(entry, dict) and _is_locked_until(entry.get("locked_until")):
+        return _minutes_remaining(entry["locked_until"])
+    return None
+
+
+def _lock_state(creds: dict[str, Any], ip: str | None, device_id: str | None) -> int | None:
+    """
+    Minutes left when this client is locked out, from a loaded record, else None.
+
+    A trusted device has its own bucket and is neither blocked by the per-IP
+    lockout nor by the account-wide ceiling. Everyone else is checked against
+    the ceiling and their address's bucket.
+    """
+    if device_id:
+        return _bucket_lock_minutes(creds.get("failed_by_device", {}).get(device_id))
+    if _is_locked_until(creds.get("locked_until")):
+        return _minutes_remaining(creds["locked_until"])
+    if ip:
+        return _bucket_lock_minutes(creds.get("failed_by_ip", {}).get(ip))
+    return None
+
+
+def is_account_locked(
+    ip: str | None = None, device_id: str | None = None
+) -> tuple[bool, int | None]:
     """
     Check whether authentication is currently locked.
 
@@ -896,6 +936,9 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
          no longer DoS the only account.
       2. Per-IP lockout (``failed_by_ip[ip]``): today's semantics (5 failures →
          15 min) scoped to the requesting source IP.
+
+    With ``device_id`` (a browser holding a valid trusted-device cookie) only
+    that device's own bucket ``failed_by_device[device_id]`` counts instead.
 
     When ``ip`` is None only the global ceiling is checked (used by callers that
     have no request context).
@@ -912,10 +955,7 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
 
     # --- Global ceiling -----------------------------------------------------
     global_locked_until = creds.get("locked_until")
-    if global_locked_until:
-        if _is_locked_until(global_locked_until):
-            return True, _minutes_remaining(global_locked_until)
-
+    if global_locked_until and not _is_locked_until(global_locked_until):
         # Global lockout expired — clear it (and reset the global counter) under
         # the lock, preserving the ACCOUNT_UNLOCKED audit event.
         cleared: dict[str, bool] = {}
@@ -943,23 +983,112 @@ def is_account_locked(ip: str | None = None) -> tuple[bool, int | None]:
                 client_ip,
             )
 
-    # --- Per-IP lockout -----------------------------------------------------
-    if ip:
-        entry = creds.get("failed_by_ip", {}).get(ip)
-        if entry and _is_locked_until(entry.get("locked_until")):
-            return True, _minutes_remaining(entry["locked_until"])
-
-    return False, None
+    minutes = _lock_state(creds, ip, device_id)
+    return (True, minutes) if minutes is not None else (False, None)
 
 
-def record_failed_login(ip: str, *, event: str = "LOGIN_FAILED", details: str = "") -> None:
+def _bump_counter(entry: Any) -> tuple[dict[str, Any], bool]:
+    """One more failure on a per-IP or per-device entry; True when it locks now."""
+    if not isinstance(entry, dict):
+        entry = {"count": 0, "locked_until": None}
+    if entry.get("locked_until") and not _is_locked_until(entry.get("locked_until")):
+        # The previous lockout has expired: start a fresh set of attempts.
+        entry = {"count": 0, "locked_until": None}
+    elif not entry.get("locked_until") and _failure_is_stale(entry):
+        # Old failures outside the lockout window no longer count.
+        entry = {"count": 0, "locked_until": None}
+    entry["count"] = int(entry.get("count", 0)) + 1
+    entry["last_failed_at"] = _now_iso()
+    locked_now = False
+    if entry["count"] >= MAX_FAILED_ATTEMPTS and not _is_locked_until(entry.get("locked_until")):
+        lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+        entry["locked_until"] = lock_time.isoformat(timespec="microseconds").replace("+00:00", "Z")
+        locked_now = True
+    return entry, locked_now
+
+
+def _count_failure_in(
+    creds: dict[str, Any], ip: str, device_id: str | None, events: dict[str, Any]
+) -> None:
+    """
+    Count one failed attempt in a record held under the lock.
+
+    A trusted device counts only in its own bucket. Anyone else counts in
+    their address's bucket and toward the account-wide ceiling.
+    """
+    events["username"] = creds.get("username", "unknown")
+    if device_id:
+        buckets = creds.get("failed_by_device", {})
+        if not isinstance(buckets, dict):
+            buckets = {}
+        entry, locked_now = _bump_counter(buckets.get(device_id))
+        buckets[device_id] = entry
+        creds["failed_by_device"] = _prune_ip_entries(buckets)
+        events["attempts"] = entry["count"]
+        if locked_now:
+            events["locked_scopes"] = ["device"]
+        return
+
+    # Global counter. Failures older than the lockout window no longer
+    # count, so a slow trickle (a few per month) cannot reach the ceiling.
+    # A file from an older version has no stamp, so its count restarts.
+    if _failure_is_stale(creds) and not _is_locked_until(creds.get("locked_until")):
+        creds["failed_attempts"] = 0
+    creds["failed_attempts"] = int(creds.get("failed_attempts", 0)) + 1
+    creds["last_failed_at"] = _now_iso()
+
+    failed_by_ip = creds.get("failed_by_ip", {})
+    if not isinstance(failed_by_ip, dict):
+        failed_by_ip = {}
+    entry, ip_locked = _bump_counter(failed_by_ip.get(ip))
+    failed_by_ip[ip] = entry
+    # Prune stale entries (expired + zero count); the active entry survives.
+    creds["failed_by_ip"] = _prune_ip_entries(failed_by_ip)
+    events["attempts"] = entry["count"]
+    scopes = ["ip"] if ip_locked else []
+
+    # Global ceiling lockout
+    if creds["failed_attempts"] >= GLOBAL_MAX_FAILED_ATTEMPTS:
+        lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
+        creds["locked_until"] = lock_time.isoformat(timespec="microseconds").replace("+00:00", "Z")
+        scopes.append("global")
+    if scopes:
+        events["locked_scopes"] = scopes
+
+
+def _log_failure(
+    events: dict[str, Any], event: str, ip: str, details: str, device_id: str | None
+) -> None:
+    username = events.get("username", "unknown")
+    parts = [details] if details else []
+    if device_id:
+        parts.append(f"device={device_id}")
+    parts.append(f"attempt={events.get('attempts')}")
+    log_security_event(event, username, ip, " ".join(parts))
+    for scope in events.get("locked_scopes", []):
+        log_security_event(
+            "ACCOUNT_LOCKED",
+            username,
+            ip,
+            f"scope={scope} duration={LOCKOUT_DURATION_MINUTES}min",
+        )
+
+
+def record_failed_login(
+    ip: str,
+    *,
+    device_id: str | None = None,
+    event: str = "LOGIN_FAILED",
+    details: str = "",
+) -> None:
     """
     Record a failed login attempt.
 
     Increments both the per-IP counter (locking that IP at MAX_FAILED_ATTEMPTS)
     and the global counter (locking the whole account at the
-    GLOBAL_MAX_FAILED_ATTEMPTS ceiling). The full read-modify-write runs under a
-    single exclusive lock so concurrent workers cannot lose an increment.
+    GLOBAL_MAX_FAILED_ATTEMPTS ceiling); for a trusted device only that
+    device's counter. The full read-modify-write runs under a single
+    exclusive lock so concurrent workers cannot lose an increment.
 
     Audit events (LOGIN_FAILED, ACCOUNT_LOCKED) are emitted after the locked
     write using the values captured during mutation.
@@ -967,75 +1096,24 @@ def record_failed_login(ip: str, *, event: str = "LOGIN_FAILED", details: str = 
     events: dict[str, Any] = {}
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
-        # Global counter. Failures older than the lockout window no longer
-        # count, so a slow trickle (a few per month) cannot reach the ceiling.
-        # A file from an older version has no stamp, so its count restarts.
-        if _failure_is_stale(creds) and not _is_locked_until(creds.get("locked_until")):
-            creds["failed_attempts"] = 0
-        creds["failed_attempts"] = int(creds.get("failed_attempts", 0)) + 1
-        creds["last_failed_at"] = _now_iso()
-        events["global_attempts"] = creds["failed_attempts"]
-        events["username"] = creds.get("username", "unknown")
-
-        # Per-IP counter
-        failed_by_ip = creds.get("failed_by_ip", {})
-        if not isinstance(failed_by_ip, dict):
-            failed_by_ip = {}
-        entry = failed_by_ip.get(ip) or {"count": 0, "locked_until": None}
-        if entry.get("locked_until") and not _is_locked_until(entry.get("locked_until")):
-            # The previous lockout has expired: start a fresh set of attempts.
-            entry = {"count": 0, "locked_until": None}
-        elif not entry.get("locked_until") and _failure_is_stale(entry):
-            # Old failures outside the lockout window no longer count.
-            entry = {"count": 0, "locked_until": None}
-        entry["count"] = int(entry.get("count", 0)) + 1
-        entry["last_failed_at"] = _now_iso()
-        events["ip_attempts"] = entry["count"]
-
-        # Per-IP lockout
-        if entry["count"] >= MAX_FAILED_ATTEMPTS:
-            lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
-            entry["locked_until"] = lock_time.isoformat(timespec="microseconds").replace(
-                "+00:00", "Z"
-            )
-            events["ip_locked"] = True
-        failed_by_ip[ip] = entry
-
-        # Prune stale entries (expired + zero count); the active entry survives.
-        creds["failed_by_ip"] = _prune_ip_entries(failed_by_ip)
-
-        # Global ceiling lockout
-        if creds["failed_attempts"] >= GLOBAL_MAX_FAILED_ATTEMPTS:
-            lock_time = _now() + timedelta(minutes=LOCKOUT_DURATION_MINUTES)
-            creds["locked_until"] = lock_time.isoformat(timespec="microseconds").replace(
-                "+00:00", "Z"
-            )
-            events["global_locked"] = True
+        _count_failure_in(creds, ip, device_id, events)
         return creds
 
-    if not _locked_update(_mutate):
+    if _locked_update(_mutate):
+        _log_failure(events, event, ip, details, device_id)
+
+
+def _clear_failures_in(creds: dict[str, Any], ip: str, device_id: str | None = None) -> None:
+    if device_id:
+        # A trusted device never counted in the shared buckets, so its success
+        # does not clear them either.
+        buckets = creds.get("failed_by_device", {})
+        if isinstance(buckets, dict):
+            buckets.pop(device_id, None)
+            creds["failed_by_device"] = _prune_ip_entries(buckets)
+        else:
+            creds["failed_by_device"] = {}
         return
-
-    username = events.get("username", "unknown")
-    attempt = f"attempt={events.get('ip_attempts')}"
-    log_security_event(event, username, ip, f"{details} {attempt}" if details else attempt)
-    if events.get("ip_locked"):
-        log_security_event(
-            "ACCOUNT_LOCKED",
-            username,
-            ip,
-            f"scope=ip duration={LOCKOUT_DURATION_MINUTES}min",
-        )
-    if events.get("global_locked"):
-        log_security_event(
-            "ACCOUNT_LOCKED",
-            username,
-            ip,
-            f"scope=global duration={LOCKOUT_DURATION_MINUTES}min",
-        )
-
-
-def _clear_failures_in(creds: dict[str, Any], ip: str) -> None:
     creds["failed_attempts"] = 0
     creds["last_failed_at"] = None
     creds["locked_until"] = None
@@ -1047,18 +1125,19 @@ def _clear_failures_in(creds: dict[str, Any], ip: str) -> None:
         creds["failed_by_ip"] = {}
 
 
-def clear_failures(ip: str) -> None:
+def clear_failures(ip: str, device_id: str | None = None) -> None:
     """
     Forget failed attempts after the right password, without counting a sign-in.
 
     Clears the global counter and lockout and this IP's entry. Other IPs'
     counters are left alone (a right password from one source does not prove
-    that attempts from another source are benign). Used when a signed-in user
-    confirms their password; ``last_login`` is not touched.
+    that attempts from another source are benign). For a trusted device only
+    that device's counter is cleared. Used when a signed-in user confirms
+    their password; ``last_login`` is not touched.
     """
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
-        _clear_failures_in(creds, ip)
+        _clear_failures_in(creds, ip, device_id)
         return creds
 
     _locked_update(_mutate)
@@ -1175,6 +1254,18 @@ def _prune_sessions(creds: dict[str, Any]) -> None:
 def _prune_records(creds: dict[str, Any]) -> None:
     """Drop what no longer counts before every write (see ``_locked_update``)."""
     _prune_sessions(creds)
+    _prune_devices(creds)
+
+
+@dataclass(frozen=True)
+class SessionStart:
+    """A started session and the trusted device it was started on."""
+
+    sid: str
+    device_id: str
+    # The value for the trusted-device cookie: a new one, or None when the
+    # browser's valid cookie was kept.
+    device_cookie: str | None
 
 
 def start_session(
@@ -1182,27 +1273,51 @@ def start_session(
     user_agent: str,
     binding: str,
     *,
+    device_id: str | None = None,
     record_login: bool = True,
-) -> str | None:
+) -> SessionStart | None:
     """
-    Record a new sign-in and return its session id.
+    Record a complete sign-in: a new session, and the browser as a trusted device.
 
     Only if the record is still the one the password was checked against
     (``binding``): a password change or "sign out everywhere" meanwhile
-    voids the sign-in. With ``record_login`` the failed-attempt counters are
-    cleared and ``last_login`` is stamped in the same write, and
-    LOGIN_SUCCESS is logged. Returns None when nothing was started.
+    voids the sign-in. ``device_id`` is the browser's verified trusted-device
+    id; it is kept and its last use refreshed. Without one (or when it was
+    forgotten meanwhile) a new device is made and its cookie value returned.
+    With ``record_login`` the failed-attempt counters are cleared and
+    ``last_login`` is stamped in the same write, and LOGIN_SUCCESS is logged.
+    Returns None when nothing was started.
     """
     sid = secrets.token_urlsafe(32)
+    new_id = secrets.token_hex(8)
+    new_secret = secrets.token_urlsafe(32)
     events: dict[str, Any] = {}
+    clean_agent = _clean_user_agent(user_agent)
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
         current = session_version(creds)
         if not binding or current is None or not hmac.compare_digest(current, binding):
             return None
         stamp = _now_iso()
+        devices = creds.get("trusted_devices")
+        if not isinstance(devices, dict):
+            devices = {}
+        if device_id and isinstance(devices.get(device_id), dict):
+            device = device_id
+            devices[device]["last_used_at"] = stamp
+        else:
+            device = new_id
+            devices[device] = {
+                "secret_hash": _device_secret_hash(new_secret),
+                "created_at": stamp,
+                "last_used_at": stamp,
+                "user_agent": clean_agent,
+                "ip": ip,
+            }
+            events["new_device"] = device
+        creds["trusted_devices"] = devices
         if record_login:
-            _clear_failures_in(creds, ip)
+            _clear_failures_in(creds, ip, device_id if device == device_id else None)
             creds["last_login"] = stamp
             creds["last_login_ip"] = ip
         sessions = creds.get("sessions")
@@ -1213,18 +1328,24 @@ def start_session(
             "last_seen_at": stamp,
             "ip": ip,
             "last_ip": ip,
-            "user_agent": _clean_user_agent(user_agent),
-            "device": None,
+            "user_agent": clean_agent,
+            "device": device,
         }
         creds["sessions"] = sessions
         events["username"] = creds.get("username", "unknown")
+        events["device"] = device
         return creds
 
     if not _locked_update(_mutate) or "username" not in events:
         return None
+    username = events["username"]
     if record_login:
-        log_security_event("LOGIN_SUCCESS", events["username"], ip)
-    return sid
+        log_security_event("LOGIN_SUCCESS", username, ip)
+    cookie = None
+    if events.get("new_device"):
+        cookie = f"{new_id}.{new_secret}"
+        log_security_event("DEVICE_TRUSTED", username, ip, f"device={new_id}")
+    return SessionStart(sid=sid, device_id=events["device"], device_cookie=cookie)
 
 
 def check_session(
@@ -1319,7 +1440,9 @@ def revoke_session(public_id: str) -> dict[str, Any] | None:
     """
     End the session shown as ``public_id``.
 
-    Returns the removed record (with its ``sid``) or None when there is none.
+    Its trusted device, if any, is forgotten too, and every other session on
+    that device ends. Returns the removed record (with its ``sid``) or None
+    when there is none.
     """
     removed: dict[str, Any] = {}
 
@@ -1330,6 +1453,9 @@ def revoke_session(public_id: str) -> dict[str, Any] | None:
         for sid in list(sessions):
             if hmac.compare_digest(session_public_id(sid), public_id):
                 removed.update(sessions.pop(sid), sid=sid)
+                # Signing out one device also forgets it as a trusted device,
+                # with every other session it holds.
+                _forget_device_in(creds, removed.get("device"), end_sessions=True)
                 return creds
         return None
 
@@ -1352,6 +1478,144 @@ def _end_all_sessions_in(creds: dict[str, Any]) -> None:
     creds["session_epoch"] = secrets.token_hex(16)
     creds["sessions"] = {}
     creds["trusted_devices"] = {}
+
+
+# =============================================================================
+# Trusted devices
+# =============================================================================
+
+# A browser that completed a sign-in gets a cookie that marks it as a
+# trusted device. It never replaces the password or the second step: it only
+# gives that browser its own lockout bucket, so someone else's wrong
+# passwords (one address, or the whole account) cannot lock the owner out.
+DEVICE_COOKIE = "bind_device"
+DEVICE_DAYS = 90
+MAX_TRUSTED_DEVICES = 20
+_DEVICE_ID_RE = re.compile(r"[0-9a-f]{16}")
+_DEVICE_SECRET_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_DUMMY_DEVICE_HASH = hashlib.sha256(b"no such device").hexdigest()
+
+
+def _device_secret_hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode("ascii")).hexdigest()
+
+
+def _device_is_stale(entry: Any, now: datetime) -> bool:
+    if not isinstance(entry, dict):
+        return True
+    used = _parse_time(entry.get("last_used_at")) or _parse_time(entry.get("created_at"))
+    return used is None or now - used >= timedelta(days=DEVICE_DAYS)
+
+
+def _is_trusted_device(creds: dict[str, Any], device_id: Any) -> bool:
+    if not isinstance(device_id, str) or not device_id:
+        return False
+    devices = creds.get("trusted_devices")
+    entry = devices.get(device_id) if isinstance(devices, dict) else None
+    return entry is not None and not _device_is_stale(entry, _now())
+
+
+def trusted_device_id(creds: dict[str, Any], cookie_value: Any) -> str | None:
+    """
+    The id of the trusted device a ``bind_device`` cookie proves, else None.
+
+    The cookie is ``<id>.<secret>``. Only the secret's SHA-256 is stored and
+    it is compared in constant time; a cookie with a wrong secret, an unknown
+    or stale id, or a malformed value is treated as no cookie at all.
+    """
+    if not isinstance(cookie_value, str) or len(cookie_value) > 100:
+        return None
+    device_id, _, secret = cookie_value.partition(".")
+    if not _DEVICE_ID_RE.fullmatch(device_id) or not _DEVICE_SECRET_RE.fullmatch(secret):
+        return None
+    devices = creds.get("trusted_devices")
+    entry = devices.get(device_id) if isinstance(devices, dict) else None
+    stored = entry.get("secret_hash") if isinstance(entry, dict) else None
+    expected = stored if isinstance(stored, str) and stored.isascii() else _DUMMY_DEVICE_HASH
+    matches = hmac.compare_digest(_device_secret_hash(secret), expected)
+    if not matches or expected is _DUMMY_DEVICE_HASH or _device_is_stale(entry, _now()):
+        return None
+    return device_id
+
+
+def _prune_devices(creds: dict[str, Any]) -> None:
+    devices = creds.get("trusted_devices")
+    if not isinstance(devices, dict):
+        devices = {}
+    now = _now()
+    live = {dev: entry for dev, entry in devices.items() if not _device_is_stale(entry, now)}
+    if len(live) > MAX_TRUSTED_DEVICES:
+        newest = sorted(live, key=lambda dev: str(live[dev].get("last_used_at")), reverse=True)
+        live = {dev: live[dev] for dev in newest[:MAX_TRUSTED_DEVICES]}
+    creds["trusted_devices"] = live
+    buckets = creds.get("failed_by_device")
+    if not isinstance(buckets, dict):
+        buckets = {}
+    creds["failed_by_device"] = _prune_ip_entries(
+        {dev: entry for dev, entry in buckets.items() if dev in live}
+    )
+
+
+def _forget_device_in(creds: dict[str, Any], device_id: Any, *, end_sessions: bool) -> bool:
+    devices = creds.get("trusted_devices")
+    if not isinstance(device_id, str) or not isinstance(devices, dict):
+        return False
+    found = devices.pop(device_id, None) is not None
+    sessions = creds.get("sessions")
+    if isinstance(sessions, dict):
+        for sid in list(sessions):
+            entry = sessions[sid]
+            if isinstance(entry, dict) and entry.get("device") == device_id:
+                if end_sessions:
+                    del sessions[sid]
+                else:
+                    entry["device"] = None
+    return found
+
+
+def forget_device(device_id: str) -> bool:
+    """
+    Forget one trusted device ("remembered devices" list). True if it existed.
+
+    Its sessions stay signed in; they simply no longer belong to a trusted
+    device. The browser's cookie then counts as no cookie.
+    """
+    found: list[bool] = []
+
+    def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
+        if not _forget_device_in(creds, device_id, end_sessions=False):
+            return None
+        found.append(True)
+        return creds
+
+    return _locked_update(_mutate) and bool(found)
+
+
+def list_remembered_devices(creds: dict[str, Any]) -> list[dict[str, Any]]:
+    """Trusted devices without a live session, most recently used first. No secrets."""
+    devices = creds.get("trusted_devices")
+    if not isinstance(devices, dict):
+        return []
+    now = _now()
+    sessions = creds.get("sessions")
+    in_use = {
+        entry.get("device")
+        for entry in (sessions.values() if isinstance(sessions, dict) else [])
+        if _session_end_reason(entry, now) is None
+    }
+    out = [
+        {
+            "id": dev,
+            "created_at": entry.get("created_at"),
+            "last_used_at": entry.get("last_used_at"),
+            "user_agent": _clean_user_agent(entry.get("user_agent")),
+            "ip": entry.get("ip"),
+        }
+        for dev, entry in devices.items()
+        if dev not in in_use and not _device_is_stale(entry, now)
+    ]
+    out.sort(key=lambda item: str(item["last_used_at"]), reverse=True)
+    return out
 
 
 def verify_credentials(username: str, password: str, ip: str = "") -> bool:
