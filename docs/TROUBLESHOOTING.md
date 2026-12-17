@@ -87,6 +87,9 @@ The way back in: run `docker exec -it bind python -m src.admin unlock` (or `rese
 
 This only gets you back in. To stop the attack for good, do not expose BIND to the internet: reach it through a VPN or keep its port closed, and keep the IP filter on (`BIND_IP_FILTER`) with `BIND_ALLOWED_IPS` set to the addresses you use. See [CONFIGURATION.md](CONFIGURATION.md).
 
+### "Busy, try again in a moment" every time you sign in
+BIND answers this when two sign-ins are already being checked; it passes within seconds. If it never passes, BIND cannot save `credentials.json` in the data folder (the disk is full, or the folder is read-only or owned by another user). BIND then cannot count failed sign-ins, so it refuses every sign-in, with the right password too, instead of allowing unlimited guessing. The container log says "The account file ... cannot be saved". Free some disk space or fix the folder's owner and permissions (see `PUID`/`PGID` in [CONFIGURATION.md](CONFIGURATION.md)); signing in works again at once, without a restart.
+
 ### Lost the authenticator app (two-step sign-in)
 Sign in with one of your backup codes instead of the app's code; each works once. Then, on the Settings page, turn two-step sign-in off and on again with your new phone, or get new backup codes.
 

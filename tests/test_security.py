@@ -358,11 +358,18 @@ class TestChangePassword:
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         # Upgrade the record (and its hash) first; only the password save fails.
         assert _sec.check_password("admin", "Secure1!Staple", "127.0.0.1").ok
-        with patch("src.security._save_credentials_raw", return_value=False):
+        # Clearing the failed attempts is saved; the new password is not.
+        with patch("src.security._save_credentials_raw", side_effect=[True, False]):
             ok, msg, status = _sec.change_password("Secure1!Staple", "NewSecure1!Staple")
         assert ok is False
         assert status == 500
         assert "Failed" in msg
+        # Nothing can be saved: the right password gets the "busy" answer a
+        # wrong one gets then, so it does not show the password was right.
+        with patch("src.security._save_credentials_raw", return_value=False):
+            right = _sec.change_password("Secure1!Staple", "NewSecure1!Staple")
+            wrong = _sec.change_password("Wrong-password-1", "NewSecure1!Staple")
+        assert right == wrong == (False, _sec.BUSY_MESSAGE, 503)
 
 
 class TestIsAccountLockedParseError:

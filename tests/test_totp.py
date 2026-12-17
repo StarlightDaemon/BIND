@@ -732,3 +732,52 @@ class TestSecondStepFromTheCheckedRecord:
         result = security.reauthenticate(PASSWORD, None, "10.0.0.1", "settings")
         assert not result.ok
         assert result.missing and result.totp_required
+
+
+class TestAccountFileNotWritable:
+    """A full disk or read-only folder never allows uncounted guesses or shows a right password."""
+
+    @pytest.fixture
+    def unwritable(self, monkeypatch, caplog):
+        monkeypatch.setattr(security, "_not_writable_logged", False, raising=False)
+        monkeypatch.setattr(security, "_save_credentials_raw", lambda *a, **k: False)
+        caplog.set_level("ERROR", logger="BIND.security")
+        return caplog
+
+    @staticmethod
+    def _answer(resp):
+        return resp.status_code, resp.get_json(), resp.headers.get_all("Set-Cookie")
+
+    def test_wrong_and_right_password_answer_alike(self, client, account, unwritable):
+        wrong = [self._answer(_login(client, WRONG)) for _ in range(12)]
+        right = self._answer(_login(client))
+        assert all(answer == wrong[0] for answer in wrong)
+        assert right == wrong[0]
+        assert right[0] == 503 and right[1]["message"] == security.BUSY_MESSAGE
+        errors = [r for r in unwritable.records if "cannot be saved" in r.getMessage()]
+        assert len(errors) == 1
+        assert client.get("/api/me").get_json()["authenticated"] is False
+
+    def test_right_password_with_two_step_answers_busy(self, client, two_step, unwritable):
+        browser = _fresh_browser(client)
+        wrong = self._answer(_login(browser, WRONG))
+        right = self._answer(_login(browser))
+        assert right == wrong and right[0] == 503
+
+    def test_code_step_answers_busy(self, client, two_step, clock, monkeypatch):
+        browser = _fresh_browser(client)
+        _start_sign_in(browser)
+        monkeypatch.setattr(security, "_save_credentials_raw", lambda *a, **k: False)
+        wrong = _post(browser, "/api/login/2fa", {"code": "000000"})
+        right = _post(browser, "/api/login/2fa", {"code": _code(two_step["secret"], clock)})
+        assert wrong.status_code == right.status_code == 503
+        assert wrong.get_json() == right.get_json()
+
+    def test_reauth_answers_busy(self, signed_in, unwritable):
+        wrong = _post(signed_in, "/api/2fa/setup", {"current_password": WRONG})
+        right = _post(signed_in, "/api/2fa/setup", {"current_password": PASSWORD})
+        assert wrong.status_code == right.status_code == 503
+        assert wrong.get_json() == right.get_json()
+
+    def test_record_failed_login_reports_the_save(self, account, unwritable):
+        assert security.record_failed_login("10.0.0.1") is False

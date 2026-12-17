@@ -76,6 +76,9 @@ _IP_BLOCKED_CACHE_LOCK = Lock()
 # One-time warning state for a proxy that is in front of BIND but not trusted.
 _PROXY_WARNING_LOCK = Lock()
 _proxy_warning_logged = False
+# One-time error state for an account file that cannot be written.
+_NOT_WRITABLE_LOCK = Lock()
+_not_writable_logged = False
 
 BUSY_MESSAGE = "Busy, try again in a moment."
 CODE_NEEDED_MESSAGE = "Enter the code from your authenticator app, or a backup code."
@@ -498,6 +501,33 @@ def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any] | None]) -
         return False
 
 
+class AccountNotSaved(Exception):
+    """The account file could not be written (full disk, read-only folder)."""
+
+
+def _report_not_writable() -> None:
+    """Log, once per process, that sign-in data cannot be saved."""
+    global _not_writable_logged
+    with _NOT_WRITABLE_LOCK:
+        if _not_writable_logged:
+            return
+        _not_writable_logged = True
+    security_logger.error(
+        "The account file %s cannot be saved: the data folder is not writable or the "
+        "disk is full. Failed sign-ins cannot be counted, so every sign-in is refused "
+        "as busy until the folder can be written again.",
+        CREDENTIALS_FILE,
+    )
+
+
+def _account_file_writable() -> bool:
+    """Write the record back unchanged: True when the account file can be saved."""
+    if _locked_update(lambda creds: creds):
+        return True
+    _report_not_writable()
+    return False
+
+
 def _now() -> datetime:
     """The current UTC time: the one clock for lockouts and sessions (tests replace it)."""
     return datetime.now(timezone.utc)
@@ -903,6 +933,10 @@ def _check_password_in_slot(
     if name_ok and not too_long and matched:
         if _needs_rehash(stored_hash):
             _rehash(stored_hash, password)
+        if purpose == "login" and totp_enabled(creds) and not _account_file_writable():
+            # The answer to a right password must not differ from the one to
+            # a wrong password while failures cannot be counted.
+            return AuthResult(ok=False, busy=True)
         return AuthResult(
             ok=True,
             username=str(stored_name),
@@ -914,11 +948,15 @@ def _check_password_in_slot(
         # No (readable) account: nothing to count, and nothing can sign in.
         return AuthResult(ok=False)
     if purpose == "login":
-        record_failed_login(ip, device_id=device)
+        saved = record_failed_login(ip, device_id=device)
     else:
-        record_failed_login(
+        saved = record_failed_login(
             ip, device_id=device, event="REAUTH_FAILED", details=f"purpose={purpose}"
         )
+    if not saved:
+        # An uncounted failure would allow unlimited guessing: refuse as busy.
+        _report_not_writable()
+        return AuthResult(ok=False, busy=True)
     locked, minutes = is_account_locked(ip=ip or None, device_id=device)
     return AuthResult(ok=False, locked=locked, minutes=minutes if locked else None)
 
@@ -1206,9 +1244,9 @@ def record_failed_login(
     device_id: str | None = None,
     event: str = "LOGIN_FAILED",
     details: str = "",
-) -> None:
+) -> bool:
     """
-    Record a failed login attempt.
+    Record a failed login attempt. Returns False when it could not be saved.
 
     Increments both the per-IP counter (locking that IP at MAX_FAILED_ATTEMPTS)
     and the global counter (locking the whole account at the
@@ -1225,8 +1263,10 @@ def record_failed_login(
         _count_failure_in(creds, ip, device_id, events)
         return creds
 
-    if _locked_update(_mutate):
-        _log_failure(events, event, ip, details, device_id)
+    if not _locked_update(_mutate):
+        return False
+    _log_failure(events, event, ip, details, device_id)
+    return True
 
 
 def _clear_failures_in(creds: dict[str, Any], ip: str, device_id: str | None = None) -> None:
@@ -1251,7 +1291,7 @@ def _clear_failures_in(creds: dict[str, Any], ip: str, device_id: str | None = N
         creds["failed_by_ip"] = {}
 
 
-def clear_failures(ip: str, device_id: str | None = None) -> None:
+def clear_failures(ip: str, device_id: str | None = None) -> bool:
     """
     Forget failed attempts after the right password, without counting a sign-in.
 
@@ -1259,14 +1299,15 @@ def clear_failures(ip: str, device_id: str | None = None) -> None:
     counters are left alone (a right password from one source does not prove
     that attempts from another source are benign). For a trusted device only
     that device's counter is cleared. Used when a signed-in user confirms
-    their password; ``last_login`` is not touched.
+    their password; ``last_login`` is not touched. Returns False when the
+    change could not be saved.
     """
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any]:
         _clear_failures_in(creds, ip, device_id)
         return creds
 
-    _locked_update(_mutate)
+    return _locked_update(_mutate)
 
 
 def record_successful_login(ip: str) -> None:
@@ -1416,7 +1457,8 @@ def start_session(
     forgotten meanwhile) a new device is made and its cookie value returned.
     With ``record_login`` the failed-attempt counters are cleared and
     ``last_login`` is stamped in the same write, and LOGIN_SUCCESS is logged.
-    Returns None when nothing was started.
+    Returns None when nothing was started; raises AccountNotSaved when the
+    account file could not be read or written.
     """
     sid = secrets.token_urlsafe(32)
     new_id = secrets.token_hex(8)
@@ -1472,7 +1514,10 @@ def start_session(
     saved = _locked_update(_mutate)
     if events.get("second_factor_missing"):
         security_logger.error("A sign-in without the second step was refused.")
-    if not saved or "username" not in events:
+    if not saved:
+        _report_not_writable()
+        raise AccountNotSaved
+    if "username" not in events:
         return None
     username = events["username"]
     if record_login:
@@ -2000,7 +2045,10 @@ def verify_second_factor(
         return creds
 
     if not _locked_update(_mutate):
-        return AuthResult(ok=False, unavailable=True)
+        # Nothing could be checked and counted: the same answer for a right
+        # and a wrong code.
+        _report_not_writable()
+        return AuthResult(ok=False, busy=True)
     device = outcome.get("device")
     if "locked" in outcome:
         return AuthResult(ok=False, locked=True, minutes=outcome["locked"])
@@ -2061,7 +2109,10 @@ def reauthenticate(
         second = verify_second_factor(code or "", ip, device_id=device_id, purpose=purpose)
         if not second.ok:
             return replace(second, totp_required=True)
-    clear_failures(ip, device_id if _is_trusted_device(creds, device_id) else None)
+    if not clear_failures(ip, device_id if _is_trusted_device(creds, device_id) else None):
+        # Same answer as a wrong password that could not be counted.
+        _report_not_writable()
+        return AuthResult(ok=False, busy=True, totp_required=need_code)
     return replace(result, totp_required=need_code)
 
 

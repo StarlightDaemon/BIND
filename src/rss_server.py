@@ -51,6 +51,7 @@ from src.security import (
     SESSION_ABSOLUTE_DAYS,
     SESSION_IDLE_MINUTES,
     WRONG_CODE_MESSAGE,
+    AccountNotSaved,
     AuthResult,
     backup_codes_left,
     begin_totp_setup,
@@ -761,13 +762,19 @@ def _finish_sign_in(
     is kept and sent again so it lasts another 90 days; otherwise a new one
     is made.
     """
-    started = start_session(
-        client_ip,
-        request.headers.get("User-Agent", ""),
-        binding,
-        device_id=device,
-        second_factor_done=second_factor_done,
-    )
+    try:
+        started = start_session(
+            client_ip,
+            request.headers.get("User-Agent", ""),
+            binding,
+            device_id=device,
+            second_factor_done=second_factor_done,
+        )
+    except AccountNotSaved:
+        # Exactly the answer a wrong password gets while failures cannot be
+        # saved (no cookie change either), so it does not show the password
+        # was right.
+        return _auth_refusal(AuthResult(ok=False, busy=True), "")
     if started is None:
         # The account changed between the password check and now (password
         # changed, or signed out everywhere), or it could not be saved.
