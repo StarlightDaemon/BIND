@@ -109,6 +109,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - When `credentials.json` cannot be saved (full disk, read-only data folder), failed sign-ins were not counted, so guessing was unlimited, and a right password got a different answer than a wrong one. Now every sign-in, code and password re-check then answers "Busy, try again in a moment." (HTTP 503), right or wrong, and the container log says once that the account file cannot be saved.
 - Times written while the system clock was wrong no longer count: a lockout that would end more than 15 minutes from now is treated as over, a failed attempt stamped in the future no longer counts toward a lockout, and a session or remembered browser stamped more than 2 minutes in the future has ended. Before, a lockout set with a clock a year ahead lasted a year after the clock was corrected.
 - `ORIGIN_REJECTED` and `CSRF_FAILED` are now written to `security.log` at most once a minute per address (like `IP_BLOCKED`), and the logged path is cut at 128 characters, so a client the IP filter lets through can no longer flood the log and push real events out of it.
+- A refused security token on an `/api/` request now answers JSON (HTTP 403, `reason: "csrf"`, with a plain message) instead of an HTML error page. The page still fetches a fresh token and tries once more; any other 403, such as the `Origin` check's, is shown with the server's own message (which names `BASE_URL` and `BIND_TRUSTED_PROXIES`).
 
 ## [2.2.0] - 2026-06-04
 

@@ -82,11 +82,16 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
   };
 
   let res = await send();
-  // A refused form token answers 403 without JSON (for example after the
-  // server started a new session). Fetch a fresh token and try once more.
-  if (res.status === 403 && needsToken && !(await readBody(res.clone()))) {
-    invalidateCsrf();
-    res = await send();
+  // A refused form token (for example after the server started a new
+  // session) answers 403 with reason "csrf" (older servers: without JSON).
+  // Fetch a fresh token and try once more. Other 403 answers, such as the
+  // Origin check's, carry a message and are shown as they are.
+  if (res.status === 403 && needsToken) {
+    const refused = await readBody(res.clone());
+    if (!refused || refused.reason === 'csrf') {
+      invalidateCsrf();
+      res = await send();
+    }
   }
 
   if (res.ok) return res.json() as Promise<T>;

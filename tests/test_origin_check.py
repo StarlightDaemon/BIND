@@ -208,3 +208,25 @@ class TestLogFlooding:
         for event in events:
             path = event[3].split("path=", 1)[1]
             assert path == long_path[:128]
+
+
+class TestJsonRefusals:
+    """The page shows the server's own message for a refused /api/ POST."""
+
+    def test_origin_refusal_is_json_with_message_and_error(self, client, events):
+        resp = _post(client, {"Origin": "http://evil.example"})
+        assert resp.status_code == 403 and resp.is_json
+        body = resp.get_json()
+        assert body["ok"] is False
+        assert body["error"] == body["message"]
+        assert "BASE_URL" in body["error"] and "BIND_TRUSTED_PROXIES" in body["error"]
+        assert body.get("reason") != "csrf"  # the page must not retry it
+
+    @pytest.mark.parametrize("headers", [{}, {"X-CSRF-Token": "wrong"}, {"X-CSRF-Token": "é"}])
+    def test_csrf_refusal_is_json(self, client, events, headers):
+        client.get("/api/csrf-token")
+        resp = client.post("/api/logout", headers=headers)
+        assert resp.status_code == 403 and resp.is_json
+        body = resp.get_json()
+        assert body["ok"] is False and body["reason"] == "csrf"
+        assert body["error"] == body["message"] and "Reload the page" in body["message"]

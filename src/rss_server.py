@@ -282,7 +282,13 @@ def _validate_csrf_form() -> None:
         abort(403, description="CSRF token missing or invalid.")
 
 
-def _validate_csrf_json() -> None:
+_CSRF_MESSAGE = (
+    "The page's security token is missing or out of date. Reload the page and try again."
+)
+
+
+def _validate_csrf_json() -> Any:
+    """None when the X-CSRF-Token header is right, else the JSON refusal (403)."""
     token = session.get("csrf_token")
     request_token = request.headers.get("X-CSRF-Token")
     if (
@@ -292,7 +298,11 @@ def _validate_csrf_json() -> None:
         or not hmac.compare_digest(token, request_token)
     ):
         _log_rate_limited("CSRF_FAILED", f"path={logged_path(request.path)}")
-        abort(403, description="CSRF token missing or invalid.")
+        # "reason" lets the page fetch a fresh token and send the request again.
+        return jsonify(
+            {"ok": False, "error": _CSRF_MESSAGE, "message": _CSRF_MESSAGE, "reason": "csrf"}
+        ), 403
+    return None
 
 
 def _log_rate_limited(event: str, details: str) -> None:
@@ -432,13 +442,13 @@ def check_origin() -> Any:
 
 
 @app.before_request
-def csrf_protect() -> None:
+def csrf_protect() -> Any:
     if request.method != "POST":
-        return
+        return None
     if request.path.startswith("/api/"):
-        _validate_csrf_json()
-    else:
-        _validate_csrf_form()
+        return _validate_csrf_json()
+    _validate_csrf_form()
+    return None
 
 
 # =============================================================================
