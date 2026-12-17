@@ -22,6 +22,7 @@ With Compose: edit the file, then `docker compose up -d`.
 Values saved on the Settings page take effect without restarting anything:
 
 - Scraping on/off, authentication and IP-filter settings apply within seconds.
+- Turning off "Require sign-in" (`BIND_AUTH_ENABLED`) or the IP filter (`BIND_IP_FILTER`) asks for your password first. A wrong password counts toward the sign-in lockout, and nothing is saved. Turning them back on needs no password. Both changes are written to the security log.
 - The target URL, scrape interval, proxy and circuit-breaker settings are picked up by the daemon within seconds and used from its next scrape.
 
 These need the container restarted or recreated:

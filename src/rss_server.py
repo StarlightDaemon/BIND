@@ -36,6 +36,7 @@ from src.security import (
     AuthResult,
     change_password,
     check_password,
+    clear_failures,
     get_client_ip,
     get_data_dir,
     get_logs_dir,
@@ -452,17 +453,20 @@ def api_csrf_token() -> Any:
     return jsonify({"csrf_token": generate_csrf_token()})
 
 
-def _auth_refusal(result: AuthResult, wrong: str, wrong_status: int = 401) -> Any:
+def _auth_refusal(
+    result: AuthResult, wrong: str, wrong_status: int = 401, **extra: Any
+) -> tuple[Response, int]:
     """JSON answer for a failed password check: busy, locked or wrong."""
     if result.busy:
-        return jsonify({"ok": False, "error": BUSY_MESSAGE, "message": BUSY_MESSAGE}), 503
-    if result.locked:
+        message, status = BUSY_MESSAGE, 503
+    elif result.locked:
         # Say so when the refusal is a lockout, so a locked-out owner is not
         # left guessing. The answer is the same for a right and a wrong
         # password, so it tells an attacker nothing the lockout has not shown.
-        message = lockout_message(result.minutes)
-        return jsonify({"ok": False, "error": message, "message": message}), 429
-    return jsonify({"ok": False, "error": wrong, "message": wrong}), wrong_status
+        message, status = lockout_message(result.minutes), 429
+    else:
+        message, status = wrong, wrong_status
+    return jsonify({"ok": False, "error": message, "message": message, **extra}), status
 
 
 @app.route("/api/login", methods=["POST"])
@@ -661,10 +665,46 @@ def api_settings_get() -> Any:
     )
 
 
+# Switching one of these off weakens protection, so it needs the password.
+# Value: (security log event when switched off, when switched back on).
+_PROTECTION_KEYS = {
+    "BIND_AUTH_ENABLED": ("AUTH_DISABLED", "AUTH_ENABLED"),
+    "BIND_IP_FILTER": ("IP_FILTER_DISABLED", "IP_FILTER_ENABLED"),
+}
+
+
+def _confirm_identity(data: dict[str, Any], purpose: str, ask: str) -> Any:
+    """
+    Ask a signed-in user to prove it is them before a sensitive change.
+
+    Returns None when the password in ``current_password`` is right, else the
+    JSON answer to send. A wrong password counts toward the lockout. The
+    second sign-in step, once there is one, is checked here too, so every
+    caller gets it.
+    """
+    password = data.get("current_password", "")
+    if not password:
+        return jsonify(
+            {"ok": False, "reauth_required": True, "totp_required": False, "message": ask}
+        ), 403
+    client_ip = get_client_ip(request)
+    result = check_password(None, password, client_ip, purpose=purpose)
+    if not result.ok:
+        return _auth_refusal(
+            result,
+            "Wrong password. Nothing was saved.",
+            403,
+            reauth_required=True,
+            totp_required=False,
+        )
+    clear_failures(client_ip)
+    return None
+
+
 @app.route("/api/settings", methods=["POST"])
 @requires_session_auth
 def api_settings_post() -> Any:
-    data = _json_fields()
+    data = _json_fields("current_password", "totp_code")
     # Start from the stored config so any key not exposed in the UI (e.g.
     # BIND_DB_PATH, BIND_COOKIE_SECURE, future additions) is preserved
     # automatically — no key enumeration required here. (ARCH-4)
@@ -690,6 +730,22 @@ def api_settings_post() -> Any:
     changed = [key for key in ui_keys if key in data and key not in pinned]
     for key in changed:
         new_config[key] = str(data[key]).strip()
+    # Effective value before the change (container variable, file or default).
+    was_on = {key: live_config.get_bool(key) for key in _PROTECTION_KEYS}
+    now_on = {
+        key: new_config.get(key, "true").strip().lower() != "false"
+        for key in _PROTECTION_KEYS
+        if key in changed
+    }
+    switching_off = [key for key, on in now_on.items() if was_on[key] and not on]
+    if switching_off and is_setup_complete():
+        refusal = _confirm_identity(
+            data,
+            "settings",
+            "Enter your password to turn off sign-in or the IP filter.",
+        )
+        if refusal is not None:
+            return refusal
     if skipped and not changed:
         return jsonify(
             {
@@ -704,6 +760,11 @@ def api_settings_post() -> Any:
     write_success, write_message = config_manager.write_config(new_config)
     if not write_success:
         return jsonify({"ok": False, "message": write_message}), 400
+    for key, on in now_on.items():
+        if on != was_on[key]:
+            event = _PROTECTION_KEYS[key][1 if on else 0]
+            name = str(load_credentials().get("username", "-"))
+            log_security_event(event, name, get_client_ip(request))
     note = (
         " Not changed, because they are set on the container: " + ", ".join(skipped) + "."
         if skipped
