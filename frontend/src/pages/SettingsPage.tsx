@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../api/client';
 import { Switch, Tabs } from '@mantine/core';
 import { ReauthDialog, type ReauthInput } from '../components/ReauthDialog';
+import { TwoStepSection } from '../components/TwoStepSection';
 import { BindShell }    from '../components/BindShell';
 import { SectionHeader } from '../fujin/components/SectionHeader';
 import { FormShell }     from '../fujin/components/FormShell';
@@ -314,6 +315,8 @@ export default function SettingsPage() {
                 )}
               </FormShell>
             </div>
+
+            <TwoStepSection />
           </Tabs.Panel>
 
         </Tabs>

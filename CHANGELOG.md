@@ -33,6 +33,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - The Settings page shows a setting that is set as a container variable as locked, with a note, and saving no longer claims to have changed it.
 - Sign-in page: a second step for the code from the authenticator app, with "Use a backup code instead". The lockout and "busy" messages from the server are shown as they are.
 - When a session ends (30 minutes without activity, the 7-day limit, or signed out from another device), the page goes back to the sign-in page and says why in one sentence. An open page checks this once a minute in the background; its own refreshes (the dashboard's every 10 seconds, that check) send `X-BIND-Background: 1` and do not keep a session alive.
+- Settings page: a "Two-step sign-in" section to set it up (QR code drawn in the browser, plus the key as text for typing by hand; confirmed with a code), turn it off, and get new backup codes. Backup codes are shown once, with buttons to copy them or save them as a text file. The QR code comes from the `qrcode-generator` package (MIT, no dependencies), bundled into the page; nothing is fetched from elsewhere.
 - Image: `PUID`, `PGID` and `UMASK` support, `TZ` (time zone data is now in the image), `BIND_LOG_DIR`, OCI labels, and a clear start-up error when the data folder is not writable.
 - `docker/smoke-test.sh`: checks a built image (start, health, restart persistence, user-ID modes, blank variables, a start with all capabilities dropped, user IDs with leading zeros, a root-owned entry inside the data folder, the admin command run as root).
 - `platforms/`: a generic Compose file that pulls the published image, and preliminary packages for Unraid, TrueNAS Community Edition, Synology DSM, OpenMediaVault and MOS. Only the Unraid one can be tested on real hardware so far. Later additions: drafts for CasaOS/ZimaOS, QNAP Container Station and UGREEN UGOS Pro, and a first-draft icon. Every package was started locally under its platform's usual user IDs and folder ownership (each guide has a "Checked locally" section and a checklist for a test on the real system); `platforms/unraid/check-locally.sh` repeats that check for the Unraid template.
@@ -83,6 +84,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 
 ### Security
 - SHA-pinned all GitHub Actions to immutable commit SHAs to prevent mutable-tag supply-chain drift (F8).
+- Frontend build tools: `semver` 6.3.1 to 6.3.2 in `frontend/package-lock.json` (GHSA-rfgr-cjwv-66j6; used only while building the page, not shipped).
 - Forced `esbuild >=0.28.1` via npm `overrides` to resolve GHSA-g7r4-m6w7-qqqr (F9).
 - BIND now writes a warning to the log, once, when a proxy in front of it is not listed in `BIND_TRUSTED_PROXIES`. Until it is listed, BIND cannot tell visitors apart.
 - BIND now sends a `Content-Security-Policy` header. The web page may only load its own scripts, styles, images and fonts, and may only talk to BIND itself.
