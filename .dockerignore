@@ -1,6 +1,7 @@
 data/
 logs/
 credentials.json
+credentials.json.*
 .git/
 .github/
 tests/

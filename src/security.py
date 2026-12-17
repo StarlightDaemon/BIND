@@ -15,13 +15,17 @@ import re
 import secrets
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from threading import Lock
-from typing import Any, TextIO, TypeVar, cast
+from threading import BoundedSemaphore, Lock
+from typing import Any, TypeVar, cast
 
+from argon2 import PasswordHasher
+from argon2 import Type as Argon2Type
+from argon2.exceptions import InvalidHashError, VerificationError
 from flask import Flask, Response, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -38,7 +42,9 @@ live_config = LiveConfig()
 # Constants
 # =============================================================================
 
-CREDENTIALS_VERSION = 3
+CREDENTIALS_VERSION = 4
+# Copy of a pre-version-4 credentials file, kept for going back to an older image.
+PRE_V4_SUFFIX = ".pre-v4"
 # Rules for a new password (setup, password change, admin reset). There is no
 # rule about numbers or symbols: length and "not a known common password" do
 # more for security and are easier to follow.
@@ -175,9 +181,17 @@ def is_setup_complete() -> bool:
     return os.path.exists(CREDENTIALS_FILE)
 
 
-def _read_credential_record(stream: TextIO) -> dict[str, Any]:
+def _check_counter_entries(entries: Any) -> None:
+    if not isinstance(entries, dict) or any(
+        not isinstance(entry, dict) or type(entry.get("count", 0)) is not int
+        for entry in entries.values()
+    ):
+        raise ValueError("Invalid account counters")
+
+
+def _parse_credential_record(raw: bytes) -> dict[str, Any]:
     """Reject malformed records before they can authenticate or be overwritten."""
-    record = json.load(stream)
+    record = json.loads(raw.decode("utf-8"))
     if not isinstance(record, dict):
         raise ValueError("Invalid account record")
     version = record.get("version", 1)
@@ -191,17 +205,36 @@ def _read_credential_record(stream: TextIO) -> dict[str, Any]:
     ):
         raise ValueError("Invalid account credentials")
     # Absent in files written before sessions could be ended on logout.
-    if not isinstance(record.get("session_epoch", ""), str):
-        raise ValueError("Invalid session epoch")
-    entries = record.get("failed_by_ip", {})
-    if not isinstance(entries, dict) or type(record.get("failed_attempts", 0)) is not int:
+    for key in ("session_epoch", "session_salt"):
+        if not isinstance(record.get(key, ""), str):
+            raise ValueError("Invalid session fields")
+    if version >= 4 and not (record.get("session_salt") and record.get("session_epoch")):
+        # Without them no session can be bound to this account.
+        raise ValueError("Invalid session fields")
+    if type(record.get("failed_attempts", 0)) is not int:
         raise ValueError("Invalid account counters")
-    if any(
-        not isinstance(entry, dict) or type(entry.get("count", 0)) is not int
-        for entry in entries.values()
-    ):
-        raise ValueError("Invalid account counters")
+    _check_counter_entries(record.get("failed_by_ip", {}))
+    _check_counter_entries(record.get("failed_by_device", {}))
+    for key in ("sessions", "trusted_devices"):
+        entries = record.get(key, {})
+        if not isinstance(entries, dict) or any(
+            not isinstance(entry, dict) for entry in entries.values()
+        ):
+            raise ValueError("Invalid account sessions")
+    totp = record.get("totp", {})
+    if not isinstance(totp, dict) or type(totp.get("enabled", False)) is not bool:
+        raise ValueError("Invalid two-step sign-in settings")
     return record
+
+
+def _read_credentials_file() -> dict[str, Any]:
+    with open(CREDENTIALS_FILE, "rb") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_SH)
+        try:
+            raw = f.read()
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    return _parse_credential_record(raw)
 
 
 def load_credentials() -> dict[str, Any]:
@@ -210,12 +243,7 @@ def load_credentials() -> dict[str, Any]:
         return cast(dict[str, Any], {})
 
     try:
-        with open(CREDENTIALS_FILE, encoding="utf-8") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_SH)
-            try:
-                creds = _read_credential_record(f)
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        creds = _read_credentials_file()
 
         if creds.get("version", 1) < CREDENTIALS_VERSION:
             # Re-read under the writer lock. A newer password or lockout may
@@ -226,11 +254,26 @@ def load_credentials() -> dict[str, Any]:
                 return creds
 
             if not _locked_update(migrate):
-                return _migrate_credentials(creds)
+                # Fail closed: an unsaved migration would get a new random
+                # session salt on every read, and nothing could rely on it.
+                return {}
 
         return creds
     except (OSError, ValueError, RecursionError):
         return {}
+
+
+def _new_session_fields() -> dict[str, Any]:
+    """Fields every version-4 record has, as a new account or migration starts them."""
+    return {
+        # Never changed after this: sessions are bound to salt and epoch.
+        "session_salt": secrets.token_hex(32),
+        "session_epoch": secrets.token_hex(16),
+        "sessions": {},
+        "trusted_devices": {},
+        "failed_by_device": {},
+        "totp": {"enabled": False},
+    }
 
 
 def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
@@ -246,14 +289,47 @@ def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
         creds.setdefault("last_login_ip", None)
     if version < 3:
         creds["version"] = 3
+        version = 3
         creds.setdefault("failed_by_ip", {})
+    if version < 4:
+        creds["version"] = 4
+        for key, value in _new_session_fields().items():
+            if not creds.get(key):
+                creds[key] = value
     return creds
+
+
+def _owner_for(path: str) -> tuple[int, int] | None:
+    """
+    The owner a replaced or new file at ``path`` must keep, when running as root.
+
+    The admin command runs as root inside the container (``docker exec``); a
+    file it writes must stay readable by the user the app runs as. That is the
+    owner of the existing file, else of its folder. None when not root.
+    """
+    if os.geteuid() != 0:
+        return None
+    for candidate in (path, os.path.dirname(path) or "."):
+        try:
+            st = os.stat(candidate)
+        except OSError:
+            continue
+        return st.st_uid, st.st_gid
+    return None
+
+
+def _keep_owner(fd: int, owner: tuple[int, int] | None) -> None:
+    if owner is not None:
+        st = os.fstat(fd)
+        if (st.st_uid, st.st_gid) != owner:
+            os.fchown(fd, *owner)
 
 
 def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -> bool:
     """Publish a complete mode-0600 file, optionally only if no account exists."""
     temp_path = None
     try:
+        owner = _owner_for(CREDENTIALS_FILE)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -261,6 +337,7 @@ def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -
             delete=False,
         ) as f:
             temp_path = f.name
+            _keep_owner(f.fileno(), owner)
             json.dump(creds, f, indent=2)
             f.flush()
             os.fsync(f.fileno())
@@ -277,15 +354,58 @@ def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -
             os.unlink(temp_path)
 
 
+def _write_pre_v4_copy(raw: bytes) -> None:
+    """
+    Keep the bytes of a version-3-or-older file before it becomes version 4.
+
+    Older BIND versions refuse a version-4 file; this copy is the way back
+    (see docs/MIGRATION.md). An existing copy is never overwritten. Raises
+    OSError when the copy cannot be written, so the migration is not saved.
+    """
+    target = CREDENTIALS_FILE + PRE_V4_SUFFIX
+    if os.path.exists(target):
+        return
+    owner = _owner_for(CREDENTIALS_FILE)
+    with tempfile.NamedTemporaryFile(
+        mode="wb", dir=os.path.dirname(CREDENTIALS_FILE) or ".", delete=False
+    ) as f:
+        temp_path = f.name
+        try:
+            _keep_owner(f.fileno(), owner)
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        except OSError:
+            os.unlink(temp_path)
+            raise
+    try:
+        os.link(temp_path, target)
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(temp_path)
+
+
 def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
-    """Serialize mutations on a stable lock inode while replacing the JSON atomically."""
+    """
+    Serialize mutations on a stable lock inode while replacing the JSON atomically.
+
+    The mutator must not hash passwords or call anything that takes this
+    lock again (``load_credentials`` may): it runs while the lock is held.
+    """
     if not is_setup_complete():
         return False
     try:
+        owner = _owner_for(CREDENTIALS_FILE)
         with open(CREDENTIALS_FILE + ".lock", "a", encoding="utf-8") as lock:
+            _keep_owner(lock.fileno(), owner)
             fcntl.flock(lock, fcntl.LOCK_EX)
-            with open(CREDENTIALS_FILE, encoding="utf-8") as f:
-                creds = _migrate_credentials(_read_credential_record(f))
+            with open(CREDENTIALS_FILE, "rb") as f:
+                raw = f.read()
+            record = _parse_credential_record(raw)
+            if record.get("version", 1) < 4:
+                _write_pre_v4_copy(raw)
+            creds = _migrate_credentials(record)
             return _save_credentials_raw(mutator(creds))
     except (OSError, ValueError, RecursionError):
         return False
@@ -420,11 +540,15 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         return False, error
 
     now = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    try:
+        password_hash = hash_password(password)
+    except HashingBusy:
+        return False, BUSY_MESSAGE
 
     credentials = {
         "version": CREDENTIALS_VERSION,
         "username": username,
-        "password_hash": generate_password_hash(password),
+        "password_hash": password_hash,
         "created_at": now,
         "updated_at": now,
         "failed_attempts": 0,
@@ -432,6 +556,7 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         "failed_by_ip": {},
         "last_login": None,
         "last_login_ip": None,
+        **_new_session_fields(),
     }
 
     if _save_credentials_raw(credentials, create_only=True):
@@ -441,9 +566,72 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         return False, "Failed to save credentials."
 
 
+# =============================================================================
+# Password hashing
+# =============================================================================
+
+# Argon2id with 46 MiB of memory, one pass, one lane (the OWASP minimum).
+ARGON2_TIME_COST = 1
+ARGON2_MEMORY_COST = 47104  # KiB
+ARGON2_PARALLELISM = 1
+_PRODUCTION_HASHER = PasswordHasher(
+    time_cost=ARGON2_TIME_COST,
+    memory_cost=ARGON2_MEMORY_COST,
+    parallelism=ARGON2_PARALLELISM,
+    type=Argon2Type.ID,
+)
+_PASSWORD_HASHER = _PRODUCTION_HASHER
+# At most this many hash computations at once in one process, so a burst of
+# sign-in requests cannot use up the memory of a small NAS. A request that
+# cannot start one within HASH_WAIT_SECONDS gets a "busy" answer.
+HASH_CONCURRENCY = 2
+HASH_WAIT_SECONDS = 5.0
+_HASH_SLOTS = BoundedSemaphore(HASH_CONCURRENCY)
+
+
+class HashingBusy(Exception):
+    """No hashing slot became free in time; nothing was checked or counted."""
+
+
+@contextmanager
+def _hash_slot() -> Iterator[None]:
+    if not _HASH_SLOTS.acquire(timeout=HASH_WAIT_SECONDS):
+        raise HashingBusy
+    try:
+        yield
+    finally:
+        _HASH_SLOTS.release()
+
+
+def hash_password(password: str) -> str:
+    """Hash a new password (Argon2id). Raises HashingBusy when no slot is free."""
+    with _hash_slot():
+        return _PASSWORD_HASHER.hash(password)
+
+
+def _needs_rehash(stored_hash: str) -> bool:
+    """True for any hash that is not Argon2id with the current parameters."""
+    if not stored_hash.startswith("$argon2id$"):
+        return True
+    try:
+        return _PASSWORD_HASHER.check_needs_rehash(stored_hash)
+    except (InvalidHashError, ValueError):
+        return True
+
+
 def _hash_matches(stored_hash: Any, password: str) -> bool:
+    """
+    Check a password against a stored hash: Argon2 or an older werkzeug hash.
+
+    The caller holds a hashing slot.
+    """
     if not isinstance(stored_hash, str) or not stored_hash:
         return False
+    if stored_hash.startswith("$argon2"):
+        try:
+            return _PASSWORD_HASHER.verify(stored_hash, password)
+        except (VerificationError, InvalidHashError, ValueError):
+            return False
     try:
         return check_password_hash(stored_hash, password)
     except (ValueError, OverflowError):
@@ -451,23 +639,41 @@ def _hash_matches(stored_hash: Any, password: str) -> bool:
         return False
 
 
-_dummy_hash_value: str | None = None
+_dummy_hashes: dict[str, str] = {}
 _DUMMY_HASH_LOCK = Lock()
 
 
-def _dummy_hash() -> str:
+def _dummy_hash(like: str | None = None) -> str:
     """
-    A hash of a random secret, made the same way as a real password hash.
+    A hash of a random secret, made the same way as ``like`` (else Argon2id).
 
-    Checking a password against it takes as long as checking a real one and
-    never succeeds. It is used when the account name is wrong or no account
-    exists, so the response time does not tell which part was wrong.
+    Checking a password against it takes as long as checking against the real
+    hash and never succeeds. It is used when the account name is wrong or no
+    account exists, so the response time does not tell which part was wrong.
+    An account whose hash is still an older werkzeug one gets a dummy of the
+    same kind until that hash is replaced at the next sign-in.
     """
-    global _dummy_hash_value
+    method = ""
+    if like and not like.startswith("$argon2") and "$" in like:
+        method = like.split("$", 1)[0]
     with _DUMMY_HASH_LOCK:
-        if _dummy_hash_value is None:
-            _dummy_hash_value = generate_password_hash(secrets.token_urlsafe(32))
-        return _dummy_hash_value
+        cached = _dummy_hashes.get(method)
+        if cached is not None:
+            return cached
+        secret = secrets.token_urlsafe(32)
+        value = ""
+        if method:
+            try:
+                value = generate_password_hash(secret, method=method)
+            except (ValueError, TypeError, OverflowError):
+                value = ""
+        if not value:
+            method = ""
+            value = _dummy_hashes.get("") or _PASSWORD_HASHER.hash(secret)
+        if len(_dummy_hashes) >= 4:
+            _dummy_hashes.clear()
+        _dummy_hashes[method] = value
+        return value
 
 
 @dataclass(frozen=True)
@@ -513,13 +719,26 @@ def check_password(
     """
     del device_id  # per-device lockout bucket: not used yet
     creds = load_credentials()
+    try:
+        with _hash_slot():
+            # Everything from the lockout check to counting a failure happens
+            # while holding a hashing slot, so parallel guesses from one
+            # address cannot all pass the lockout check before any is counted.
+            return _check_password_in_slot(creds, username, password, ip, purpose)
+    except HashingBusy:
+        return AuthResult(ok=False, busy=True)
 
+
+def _check_password_in_slot(
+    creds: dict[str, Any], username: str | None, password: str, ip: str, purpose: str
+) -> AuthResult:
     if creds:
         locked, minutes = is_account_locked(ip=ip or None)
         if locked:
             return AuthResult(ok=False, locked=True, minutes=minutes)
 
     stored_name = creds.get("username", "") if creds else ""
+    stored_hash = str(creds.get("password_hash", "")) if creds else ""
     if username is None:
         name_ok = bool(creds)
     else:
@@ -528,10 +747,12 @@ def check_password(
             str(stored_name).encode("utf-8", "surrogatepass"),
         )
     too_long = len(password) > PASSWORD_CHECK_MAX_LENGTH
-    target = creds.get("password_hash") if name_ok and not too_long else _dummy_hash()
+    target = stored_hash if name_ok and not too_long else _dummy_hash(stored_hash)
     matched = _hash_matches(target, "" if too_long else password)
 
     if name_ok and not too_long and matched:
+        if _needs_rehash(stored_hash):
+            _rehash(stored_hash, password)
         return AuthResult(ok=True, username=str(stored_name), binding=session_version(creds) or "")
 
     if not creds:
@@ -543,6 +764,24 @@ def check_password(
         record_failed_login(ip, event="REAUTH_FAILED", details=f"purpose={purpose}")
     locked, minutes = is_account_locked(ip=ip or None)
     return AuthResult(ok=False, locked=locked, minutes=minutes if locked else None)
+
+
+def _rehash(verified_hash: str, password: str) -> None:
+    """
+    Replace an older or weaker hash after the password proved right.
+
+    The caller holds a hashing slot. The hash is replaced only if the stored
+    one is still the one that was verified. Sessions are bound to the session
+    salt and epoch, not the hash, so this signs nobody out.
+    """
+    new_hash = _PASSWORD_HASHER.hash(password)
+
+    def update(current: dict[str, Any]) -> dict[str, Any]:
+        if current.get("password_hash") == verified_hash:
+            current["password_hash"] = new_hash
+        return current
+
+    _locked_update(update)
 
 
 def change_password(
@@ -581,17 +820,23 @@ def change_password(
     clear_failures(ip)
 
     verified_binding = result.binding
-    new_hash = generate_password_hash(new_password)
+    try:
+        new_hash = hash_password(new_password)
+    except HashingBusy:
+        return False, BUSY_MESSAGE, 503
     changed = False
 
     def update(current: dict[str, Any]) -> dict[str, Any]:
         nonlocal changed
         # Only if the record is still the one the current password was
-        # checked against: a password changed meanwhile must not be replaced
-        # on the strength of the old one.
+        # checked against. A password change (or sign-out) meanwhile rotated
+        # the epoch; it must not be overridden on the strength of the old
+        # password. A rehash keeps the epoch, so it does not get in the way.
         if session_version(current) == verified_binding:
             current["password_hash"] = new_hash
             current["updated_at"] = _now_iso()
+            # A new epoch ends every session, this one included.
+            current["session_epoch"] = secrets.token_hex(16)
             changed = True
         return current
 
@@ -813,19 +1058,19 @@ def record_successful_login(ip: str) -> None:
 
 def session_version(creds: dict[str, Any]) -> str | None:
     """
-    Bind a signed cookie to a credential without putting the stored hash in it.
+    The value a signed cookie is bound to, without putting a secret in it.
 
-    The binding covers the password hash and the session epoch, so changing the
-    password or rotating the epoch (logout) ends every session. A record with no
-    epoch (written by an older version) keeps the original binding, so an
-    upgrade does not sign anyone out.
+    It covers the account's session salt (made once, never changed) and the
+    session epoch. Rotating the epoch (sign-out, password change) ends every
+    session. The password hash is not part of it, so replacing an older hash
+    with an Argon2id one signs nobody out. None when the record has no salt or
+    no epoch: nothing can be bound to it.
     """
-    password_hash = creds.get("password_hash")
-    if not isinstance(password_hash, str) or not password_hash:
-        return None
+    salt = creds.get("session_salt")
     epoch = creds.get("session_epoch")
-    material = f"{password_hash}\n{epoch}" if isinstance(epoch, str) and epoch else password_hash
-    return hashlib.sha256(material.encode()).hexdigest()
+    if not (isinstance(salt, str) and salt and isinstance(epoch, str) and epoch):
+        return None
+    return hashlib.sha256(f"{salt}\n{epoch}".encode()).hexdigest()
 
 
 def rotate_session_epoch() -> bool:

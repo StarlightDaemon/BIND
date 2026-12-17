@@ -329,7 +329,7 @@ class TestMigrateCredentials:
         from src.security import _migrate_credentials
 
         result = _migrate_credentials(v1_creds.copy())
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert "failed_attempts" in result
         assert "locked_until" in result
         assert "last_login" in result
@@ -354,7 +354,7 @@ class TestMigrateCredentials:
         monkeypatch.setattr(sec, "CREDENTIALS_FILE", cred_path)
 
         result = sec.load_credentials()
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert result.get("failed_attempts") == 0
 
 

@@ -261,7 +261,7 @@ class TestCredentialMigration:
         creds_file.write_text(json.dumps(v1))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         result = _sec.load_credentials()
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert "failed_attempts" in result
         assert "locked_until" in result
         assert "last_login" in result
@@ -275,7 +275,7 @@ class TestCredentialMigration:
         with patch("src.security._save_credentials_raw", return_value=True):
             result = _sec._migrate_credentials(v1)
         assert result["username"] == "admin"
-        assert result["version"] == 3
+        assert result["version"] == 4
 
 
 class TestSaveCredentialsRawOsError:
@@ -357,6 +357,8 @@ class TestChangePassword:
         creds_file = tmp_path / "creds.json"
         self._write_creds(creds_file)
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
+        # Upgrade the record (and its hash) first; only the password save fails.
+        assert _sec.check_password("admin", "Secure1!Staple", "127.0.0.1").ok
         with patch("src.security._save_credentials_raw", return_value=False):
             ok, msg, status = _sec.change_password("Secure1!Staple", "NewSecure1!Staple")
         assert ok is False
@@ -660,7 +662,7 @@ class TestRemainingBranches:
         }
         with patch("src.security._save_credentials_raw", return_value=True):
             result = _sec._migrate_credentials(v2.copy())
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert result["username"] == "admin"
         assert result["failed_by_ip"] == {}
 
@@ -676,7 +678,7 @@ class TestRemainingBranches:
             "failed_by_ip": {"1.2.3.4": {"count": 2, "locked_until": None}},
         }
         result = _sec._migrate_credentials(v3.copy())
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert result["username"] == "admin"
         # Idempotent: existing per-IP state untouched.
         assert result["failed_by_ip"]["1.2.3.4"]["count"] == 2
@@ -993,7 +995,7 @@ class TestCredentialMigrationV3:
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
 
         result = _sec.load_credentials()
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert result["failed_by_ip"] == {}
         # The pre-existing global lockout is preserved untouched.
         assert result["locked_until"] == future
@@ -1015,7 +1017,7 @@ class TestCredentialMigrationV3:
         creds_file.write_text(json.dumps(v3))
         monkeypatch.setattr(_sec, "CREDENTIALS_FILE", str(creds_file))
         result = _sec.load_credentials()
-        assert result["version"] == 3
+        assert result["version"] == 4
         assert result["failed_by_ip"]["7.7.7.7"]["count"] == 2
 
 
@@ -1078,12 +1080,12 @@ def test_password_change_preserves_concurrent_login_bookkeeping(tmp_path, monkey
     monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "account.json"))
     monkeypatch.setattr(security, "log_security_event", lambda *args: None)
     assert security.save_credentials("admin", "Secure1!Staple")[0]
-    generate = security.generate_password_hash
+    generate = security.hash_password
 
     def generate_while_login_occurs(password):
         security.record_failed_login("127.0.0.1")
         return generate(password)
 
-    monkeypatch.setattr(security, "generate_password_hash", generate_while_login_occurs)
+    monkeypatch.setattr(security, "hash_password", generate_while_login_occurs)
     assert security.change_password("Secure1!Staple", "NewSecure1!Staple")[0]
     assert security.load_credentials()["failed_attempts"] == 1

@@ -43,7 +43,7 @@ COPY --from=frontend-builder /app/src/static/dist /app/src/static/dist
 
 # Fail the build, not the user's container, if a dependency came out broken
 # (for example built from source against libraries this stage does not have).
-RUN python -c "import bs4, click, cloudscraper, curl_cffi, flask, gunicorn, lxml.etree, schedule" \
+RUN python -c "import argon2, bs4, click, cloudscraper, curl_cffi, flask, gunicorn, lxml.etree, schedule" \
     && python -m compileall -q src
 
 # All state lives under /app/data, logs included, so one mount is enough.

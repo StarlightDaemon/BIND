@@ -68,7 +68,7 @@ class TestCheckPassword:
     def test_dummy_hash_is_made_like_a_real_one(self, account):
         real = _record(account)["password_hash"]
         dummy = security._dummy_hash()
-        assert dummy.split("$", 1)[0] == real.split("$", 1)[0]
+        assert dummy.split("$")[:4] == real.split("$")[:4]
         assert security._dummy_hash() is dummy
 
     def test_no_account_checks_dummy_and_creates_nothing(self, tmp_path, monkeypatch, events):
@@ -110,7 +110,7 @@ class TestCheckPassword:
     def test_too_long_password_is_wrong_without_hashing_it(self, account, monkeypatch):
         long_password = "p" * (security.PASSWORD_CHECK_MAX_LENGTH + 1)
         record = _record(account)
-        record["password_hash"] = security.generate_password_hash(long_password)
+        record["password_hash"] = security.hash_password(long_password)
         account.write_text(json.dumps(record))
         seen = []
         original = security._hash_matches
@@ -125,7 +125,7 @@ class TestCheckPassword:
     def test_longest_checked_password_still_works(self, account):
         password = "p" * security.PASSWORD_CHECK_MAX_LENGTH
         record = _record(account)
-        record["password_hash"] = security.generate_password_hash(password)
+        record["password_hash"] = security.hash_password(password)
         account.write_text(json.dumps(record))
         assert security.check_password("admin", password, "10.0.0.1").ok
 
@@ -236,7 +236,9 @@ class TestChangePasswordLockout:
         def change_elsewhere(ip):
             original(ip)
             record = _record(account)
-            record["password_hash"] = security.generate_password_hash("OtherPass3#")
+            # What a password change elsewhere does: new hash, new epoch.
+            record["password_hash"] = security.hash_password("OtherPass3#")
+            record["session_epoch"] = "changed-elsewhere"
             account.write_text(json.dumps(record))
 
         monkeypatch.setattr(security, "clear_failures", change_elsewhere)

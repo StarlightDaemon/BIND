@@ -93,6 +93,7 @@ audit-reports/
 .ruff_cache/
 data/
 credentials.json
+credentials.json.*
 
 # Governance kit — RAIDEN agent artifacts, kept on disk but not tracked
 .governance/

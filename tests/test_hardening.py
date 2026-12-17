@@ -91,26 +91,30 @@ class TestLogoutEndsSessions:
         assert after and after != before
         assert (account.stat().st_mode & 0o777) == 0o600
 
-    def test_file_without_epoch_still_logs_in(self, client, account):
+    def test_version_3_file_without_epoch_still_logs_in(self, client, account):
         record = json.loads(account.read_text())
-        record.pop("session_epoch", None)
+        for key in ("session_epoch", "session_salt", "sessions", "totp"):
+            record.pop(key, None)
+        record["version"] = 3
         account.write_text(json.dumps(record))
         assert _login(client).status_code == 200
         assert client.get("/api/settings").status_code == 200
-        # Logout adds the field; signing in again still works.
+        upgraded = json.loads(account.read_text())
+        assert upgraded["version"] == 4
+        assert upgraded["session_epoch"] and upgraded["session_salt"]
         _post(client, "/api/logout")
-        assert "session_epoch" in json.loads(account.read_text())
         assert _login(client).status_code == 200
 
-    def test_old_session_survives_upgrade_without_epoch(self, account):
-        # No epoch: the binding is unchanged from earlier versions, so an
-        # update does not sign anyone out.
+    def test_binding_is_salt_and_epoch_not_the_hash(self, account):
         import hashlib
 
         record = json.loads(account.read_text())
-        record.pop("session_epoch", None)
-        expected = hashlib.sha256(record["password_hash"].encode()).hexdigest()
-        assert security.session_version(record) == expected
+        material = f"{record['session_salt']}\n{record['session_epoch']}"
+        assert security.session_version(record) == hashlib.sha256(material.encode()).hexdigest()
+        assert security.session_version(dict(record, password_hash="other")) == (
+            security.session_version(record)
+        )
+        assert security.session_version({"password_hash": "x"}) is None
 
     def test_password_change_still_ends_sessions(self, client, account):
         assert _login(client).status_code == 200

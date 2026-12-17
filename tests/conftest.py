@@ -105,3 +105,32 @@ def client(flask_app, fresh_store, monkeypatch):
 @pytest.fixture(autouse=True)
 def mock_setup_complete(monkeypatch):
     monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def cheap_password_hashing(monkeypatch):
+    """Argon2id with tiny memory, so the suite stays fast.
+
+    Production parameters are checked by a test that asks for
+    ``real_password_hashing``. The dummy-hash cache is reset so no hash made
+    with one parameter set is compared under the other.
+    """
+    from argon2 import PasswordHasher
+    from argon2 import Type as Argon2Type
+    from src import security
+
+    monkeypatch.setattr(
+        security,
+        "_PASSWORD_HASHER",
+        PasswordHasher(time_cost=1, memory_cost=8, parallelism=1, type=Argon2Type.ID),
+    )
+    monkeypatch.setattr(security, "_dummy_hashes", {})
+
+
+@pytest.fixture
+def real_password_hashing(monkeypatch):
+    """Undo cheap_password_hashing for one test."""
+    from src import security
+
+    monkeypatch.setattr(security, "_PASSWORD_HASHER", security._PRODUCTION_HASHER)
+    monkeypatch.setattr(security, "_dummy_hashes", {})

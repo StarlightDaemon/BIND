@@ -680,11 +680,16 @@ class TestMeRoute:
         assert data["authenticated"] is False
 
     def test_me_auth_enabled_with_valid_session(self, client, set_live_flag, monkeypatch):
-        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
+        monkeypatch.setattr(
+            "src.rss_server.load_credentials",
+            lambda: {"session_salt": "test", "session_epoch": "test"},
+        )
         set_live_flag("BIND_AUTH_ENABLED", "true")
         with client.session_transaction() as sess:
             sess["authenticated"] = True
-            sess["credential_version"] = session_version({"password_hash": "test"})
+            sess["credential_version"] = session_version(
+                {"session_salt": "test", "session_epoch": "test"}
+            )
         resp = client.get("/api/me")
         data = resp.get_json()
         assert data["auth_enabled"] is True
@@ -702,8 +707,13 @@ class TestSessionAuthProceedsWhenAuthenticated:
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
             sess["authenticated"] = True
-            sess["credential_version"] = session_version({"password_hash": "test"})
-        monkeypatch.setattr("src.rss_server.load_credentials", lambda: {"password_hash": "test"})
+            sess["credential_version"] = session_version(
+                {"session_salt": "test", "session_epoch": "test"}
+            )
+        monkeypatch.setattr(
+            "src.rss_server.load_credentials",
+            lambda: {"session_salt": "test", "session_epoch": "test"},
+        )
         resp = client.post("/api/trigger-scrape", headers={"X-CSRF-Token": "test-token"})
         assert resp.status_code == 200
 

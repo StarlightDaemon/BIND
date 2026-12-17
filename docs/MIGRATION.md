@@ -116,3 +116,15 @@ If the old container is already gone, nothing else is lost: start the new contai
 Some earlier Docker setups mounted a volume at `/opt/bind/data`. Check both `/app/data` and `/opt/bind/data` in the old container for existing state before you remove it. The correct mount for the current image is `/app/data`.
 
 If a volume is still mounted there, the container log now says so at start: look for `your data seems to be mounted at /opt/bind/data`. Change the mount target to `/app/data` and recreate the container.
+
+## Going back to 3.0.0-rc.2 or older after upgrading
+
+From this version on, the login file `credentials.json` has a new format (version 4: the password is stored as an Argon2id hash, and sign-in sessions are recorded in it). Older BIND versions refuse a file in the new format, and then nobody can sign in.
+
+The first time the new version reads an older `credentials.json`, it keeps a copy of the file as it was, `credentials.json.pre-v4`, next to it in the data folder. To go back to an older image:
+
+1. Stop the container.
+2. In the data folder, copy `credentials.json.pre-v4` over `credentials.json`.
+3. Start the container with the older image.
+
+A password changed after the upgrade is lost by this: you sign in with the password you had before the upgrade. Delete `credentials.json.pre-v4` once you are sure you will not go back; it holds the old password hash.
