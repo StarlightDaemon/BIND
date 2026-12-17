@@ -100,18 +100,117 @@ export interface ApiResult {
 export interface MeData {
   authenticated: boolean;
   auth_enabled:  boolean;
+  username?:     string | null;
+  totp_enabled?: boolean;
+  idle_minutes?: number;
+  reason?:       'idle' | 'expired';
+}
+
+export interface LoginResult {
+  ok:                   boolean;
+  two_factor_required?: boolean;
+}
+
+export interface SessionInfo {
+  id:           string;
+  current:      boolean;
+  created_at:   string | null;
+  last_seen_at: string | null;
+  ip:           string | null;
+  user_agent:   string | null;
+}
+
+export interface RememberedDevice {
+  id:           string;
+  created_at:   string | null;
+  last_used_at: string | null;
+  ip:           string | null;
+  user_agent:   string | null;
+}
+
+export interface SessionsData {
+  sessions:   SessionInfo[];
+  remembered: RememberedDevice[];
+}
+
+export interface RevokeResult extends ApiResult {
+  current?: boolean;
+}
+
+export interface TwoFactorStatus {
+  enabled:           boolean;
+  backup_codes_left: number;
+}
+
+export interface TwoFactorSetup {
+  ok:          boolean;
+  secret:      string;
+  otpauth_uri: string;
+}
+
+export interface BackupCodesResult extends ApiResult {
+  backup_codes: string[];
+}
+
+// The password (and, with two-step sign-in on, a code) asked for before a
+// change that weakens protection.
+export interface Reauth {
+  current_password: string;
+  totp_code?:       string;
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
 export const auth = {
-  me:     () => apiFetch<MeData>('/api/me'),
+  me:     (background = false) => apiFetch<MeData>('/api/me', { background }),
   login:  (username: string, password: string) =>
-    apiFetch<{ ok: boolean }>('/api/login', {
+    apiFetch<LoginResult>('/api/login', {
       method: 'POST',
       body:   JSON.stringify({ username, password }),
     }),
+  loginCode: (code: string) =>
+    apiFetch<{ ok: boolean }>('/api/login/2fa', {
+      method: 'POST',
+      body:   JSON.stringify({ code }),
+    }),
   logout: () => apiFetch<{ ok: boolean }>('/api/logout', { method: 'POST' }),
+};
+
+// ── Signed-in devices ─────────────────────────────────────────────────────────
+
+export const sessions = {
+  list:      () => apiFetch<SessionsData>('/api/sessions'),
+  revoke:    (id: string) =>
+    apiFetch<RevokeResult>(`/api/sessions/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+  revokeAll: () => apiFetch<ApiResult>('/api/sessions/revoke-all', { method: 'POST' }),
+  forget:    (id: string) =>
+    apiFetch<ApiResult>(`/api/devices/${encodeURIComponent(id)}/forget`, { method: 'POST' }),
+};
+
+// ── Two-step sign-in ──────────────────────────────────────────────────────────
+
+export const twoFactor = {
+  status:  () => apiFetch<TwoFactorStatus>('/api/2fa/status'),
+  setup:   (current_password: string) =>
+    apiFetch<TwoFactorSetup>('/api/2fa/setup', {
+      method: 'POST',
+      body:   JSON.stringify({ current_password }),
+    }),
+  enable:  (code: string) =>
+    apiFetch<BackupCodesResult>('/api/2fa/enable', {
+      method: 'POST',
+      body:   JSON.stringify({ code }),
+    }),
+  disable: (current_password: string, code: string) =>
+    apiFetch<ApiResult>('/api/2fa/disable', {
+      method: 'POST',
+      body:   JSON.stringify({ current_password, code }),
+    }),
+  newBackupCodes: (current_password: string, code: string) =>
+    apiFetch<BackupCodesResult>('/api/2fa/backup-codes', {
+      method: 'POST',
+      body:   JSON.stringify({ current_password, code }),
+    }),
 };
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
@@ -128,7 +227,8 @@ export const setup = {
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 
 export const dashboard = {
-  stats:         () => apiFetch<StatsData>('/api/stats'),
+  // The dashboard refreshes on a timer; those refreshes are background ones.
+  stats:         (background = false) => apiFetch<StatsData>('/api/stats', { background }),
   triggerScrape: () => apiFetch<ApiResult>('/api/trigger-scrape', { method: 'POST' }),
   enableScraping: () => apiFetch<ApiResult>('/api/scraping/enable', { method: 'POST' }),
 };
@@ -155,17 +255,20 @@ export const metrics = {
 
 export const settings = {
   get:      () => apiFetch<SettingsData>('/api/settings'),
-  save:     (config: Partial<SettingsConfig>) =>
-    apiFetch<ApiResult>('/api/settings', { method: 'POST', body: JSON.stringify(config) }),
+  save:     (config: Partial<SettingsConfig>, reauth?: Reauth) =>
+    apiFetch<ApiResult>('/api/settings', {
+      method: 'POST',
+      body:   JSON.stringify({ ...config, ...reauth }),
+    }),
   trackers: (trackers: string) =>
     apiFetch<ApiResult>('/api/settings/trackers', {
       method: 'POST',
       body:   JSON.stringify({ trackers }),
     }),
-  password: (current_password: string, new_password: string, confirm_new_password: string) =>
+  password: (current_password: string, new_password: string, confirm_new_password: string, totp_code?: string) =>
     apiFetch<ApiResult>('/api/settings/password', {
       method: 'POST',
-      body:   JSON.stringify({ current_password, new_password, confirm_new_password }),
+      body:   JSON.stringify({ current_password, new_password, confirm_new_password, totp_code }),
     }),
 };
 

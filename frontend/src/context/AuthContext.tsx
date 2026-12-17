@@ -1,17 +1,29 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { auth } from '../api/endpoints';
-import { invalidateCsrf } from '../api/client';
+import { invalidateCsrf, setSignedOutHandler, type SignedOutReason } from '../api/client';
 
 interface AuthState {
   authenticated: boolean;
   authEnabled:   boolean;
   loading:       boolean;
+  username:      string;
+  totpEnabled:   boolean;
+  idleMinutes:   number;
+  // One plain sentence for the sign-in page saying why this browser was
+  // signed out, or '' when there is nothing to say.
+  notice:        string;
 }
 
 interface AuthContextValue extends AuthState {
-  login:   (username: string, password: string) => Promise<void>;
-  logout:  () => Promise<void>;
-  refresh: () => Promise<void>;
+  // Resolves to true when the password was right and a code is needed next.
+  login:       (username: string, password: string) => Promise<boolean>;
+  loginCode:   (code: string) => Promise<void>;
+  logout:      () => Promise<void>;
+  refresh:     () => Promise<void>;
+  // The server has already ended this browser's session (password changed,
+  // signed out everywhere); show the sign-in page with this sentence.
+  signedOut:   (notice: string) => void;
+  clearNotice: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -22,40 +34,110 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
+const DEFAULT_IDLE_MINUTES = 30;
+// How often an open page checks, in the background, whether it is still
+// signed in. The check does not count as activity.
+const CHECK_EVERY_MS = 60_000;
+
+function noticeFor(reason: SignedOutReason, idleMinutes: number): string {
+  if (reason === 'idle') return `You were signed out after ${idleMinutes} minutes without activity.`;
+  if (reason === 'expired') return 'You were signed out because a sign-in lasts at most 7 days. Sign in again.';
+  return 'This browser is no longer signed in. Sign in again.';
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     authenticated: false,
     authEnabled:   true,
     loading:       true,
+    username:      '',
+    totpEnabled:   false,
+    idleMinutes:   DEFAULT_IDLE_MINUTES,
+    notice:        '',
   });
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
-  const refresh = useCallback(async () => {
+  const markSignedOut = useCallback((notice: string) => {
+    invalidateCsrf();
+    setState((s) => ({ ...s, authenticated: false, username: '', notice }));
+  }, []);
+
+  const refresh = useCallback(async (background = false) => {
     try {
-      const data = await auth.me();
-      setState({ authenticated: data.authenticated, authEnabled: data.auth_enabled, loading: false });
+      const data = await auth.me(background);
+      setState((s) => {
+        const idleMinutes = data.idle_minutes ?? s.idleMinutes;
+        // Say why only when this browser was signed in, or when the server
+        // says the session ended by time.
+        const ended = data.auth_enabled && !data.authenticated && (s.authenticated || Boolean(data.reason));
+        return {
+          authenticated: data.authenticated,
+          authEnabled:   data.auth_enabled,
+          loading:       false,
+          username:      data.username ?? '',
+          totpEnabled:   Boolean(data.totp_enabled),
+          idleMinutes,
+          notice:        ended ? noticeFor(data.reason, idleMinutes) : s.notice,
+        };
+      });
     } catch {
       setState((s) => ({ ...s, loading: false }));
     }
   }, []);
 
+  // Any request refused as signed out sends the page back to sign-in.
+  useEffect(() => {
+    setSignedOutHandler((reason) => {
+      const s = stateRef.current;
+      if (!s.authEnabled || !s.authenticated) return;
+      markSignedOut(noticeFor(reason, s.idleMinutes));
+    });
+    return () => setSignedOutHandler(null);
+  }, [markSignedOut]);
+
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // A page left open notices on its own when the session has ended.
+  useEffect(() => {
+    if (!state.authenticated || !state.authEnabled) return;
+    const id = setInterval(() => { void refresh(true); }, CHECK_EVERY_MS);
+    return () => clearInterval(id);
+  }, [state.authenticated, state.authEnabled, refresh]);
+
   const login = useCallback(async (username: string, password: string) => {
-    await auth.login(username, password);
-    // The server rotates the CSRF token on successful login; drop the cached
-    // pre-login token so the client refetches instead of failing one request.
+    const result = await auth.login(username, password);
+    // The server starts a new session and a new form token after the
+    // password step; drop the cached one so the next request fetches it.
     invalidateCsrf();
+    if (result.two_factor_required) return true;
+    setState((s) => ({ ...s, notice: '' }));
+    await refresh();
+    return false;
+  }, [refresh]);
+
+  const loginCode = useCallback(async (code: string) => {
+    await auth.loginCode(code);
+    invalidateCsrf();
+    setState((s) => ({ ...s, notice: '' }));
     await refresh();
   }, [refresh]);
 
   const logout = useCallback(async () => {
-    await auth.logout();
-    invalidateCsrf();
-    setState((s) => ({ ...s, authenticated: false }));
-  }, []);
+    try {
+      await auth.logout();
+    } finally {
+      markSignedOut('You are signed out.');
+    }
+  }, [markSignedOut]);
+
+  const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: '' })), []);
+  const refreshNow  = useCallback(() => refresh(), [refresh]);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, refresh }}>
+    <AuthContext.Provider
+      value={{ ...state, login, loginCode, logout, refresh: refreshNow, signedOut: markSignedOut, clearNotice }}
+    >
       {children}
     </AuthContext.Provider>
   );

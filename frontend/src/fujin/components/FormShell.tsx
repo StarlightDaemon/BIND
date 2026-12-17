@@ -77,7 +77,7 @@ export function FormShell({
 
         {/* Form-level error */}
         {error && (
-          <Box style={{ padding: `0 ${tokens.spacing.scale.md}px ${tokens.spacing.scale.sm}px` }}>
+          <Box role="alert" style={{ padding: `0 ${tokens.spacing.scale.md}px ${tokens.spacing.scale.sm}px` }}>
             <Text
               style={{
                 fontFamily: tokens.typography.fontFamily.base,

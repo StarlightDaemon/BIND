@@ -65,9 +65,10 @@ export default function DashboardPage() {
   const prevHashRef = useRef('');
   const toast = useToast();
 
-  const load = useCallback(async () => {
+  // background: a timed refresh, which must not count as activity.
+  const load = useCallback(async (background = false) => {
     try {
-      const d = await dashboard.stats();
+      const d = await dashboard.stats(background);
       const hash = JSON.stringify(d);
       if (hash !== prevHashRef.current) {
         prevHashRef.current = hash;
@@ -90,7 +91,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     void load();
-    const id = setInterval(() => void load(), 10_000);
+    const id = setInterval(() => void load(true), 10_000);
     return () => clearInterval(id);
   }, [load]);
 
