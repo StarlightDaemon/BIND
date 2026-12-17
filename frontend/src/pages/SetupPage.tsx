@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FormShell } from '../fujin/components/FormShell';
 import { setup }     from '../api/endpoints';
 import { ApiError }  from '../api/client';
+import { useAuth }   from '../context/AuthContext';
 import { PASSWORD_HINT, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, checkNewPassword } from '../passwordRules';
 
 const OUTER: React.CSSProperties = {
@@ -11,10 +12,13 @@ const OUTER: React.CSSProperties = {
   alignItems:     'center',
   justifyContent: 'center',
   background:     'var(--fujin-bg-base)',
+  padding:        '0 16px',
+  boxSizing:      'border-box',
 };
 
 const CARD: React.CSSProperties = {
-  width:   360,
+  width:    '100%',
+  maxWidth: 360,
   padding: 0,
 };
 
@@ -87,6 +91,7 @@ interface SetupPageProps {
 
 export default function SetupPage({ onSetupComplete }: SetupPageProps) {
   const navigate = useNavigate();
+  const { showNotice } = useAuth();
   const [fields,   setFields]  = useState({ username: '', password: '', confirm: '' });
   const [error,    setError]   = useState('');
   const [loading,  setLoading] = useState(false);
@@ -106,8 +111,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
     setLoading(true);
     try {
       await setup.create(fields.username, fields.password, fields.confirm);
+      showNotice('Account created. Sign in with your new account.');
       onSetupComplete?.();
-      navigate('/login', { state: { notice: 'Account created — please sign in.' } });
+      navigate('/login');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Setup failed.');
     } finally {
@@ -128,8 +134,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
         </div>
         <FormShell onSubmit={handleSubmit} submitLabel="Create Account" loading={loading} error={error}>
           <div>
-            <label style={LABEL}>Username</label>
+            <label style={LABEL} htmlFor="setup-username">Username</label>
             <input
+              id="setup-username"
               type="text"
               style={INPUT}
               value={fields.username}
@@ -141,8 +148,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
             <span style={HELPER}>3–32 characters, letters, numbers, or underscore</span>
           </div>
           <div>
-            <label style={LABEL}>Password</label>
+            <label style={LABEL} htmlFor="setup-password">Password</label>
             <input
+              id="setup-password"
               type="password"
               style={INPUT}
               value={fields.password}
@@ -155,8 +163,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
             <span style={HELPER}>{PASSWORD_HINT}</span>
           </div>
           <div>
-            <label style={LABEL}>Confirm Password</label>
+            <label style={LABEL} htmlFor="setup-confirm">Confirm Password</label>
             <input
+              id="setup-confirm"
               type="password"
               style={INPUT}
               value={fields.confirm}

@@ -278,8 +278,11 @@ export default function SettingsPage() {
                   disabled={isPinned('BIND_AUTH_ENABLED') || switching !== null || !data}
                   onChange={(e) => { void toggleProtection('BIND_AUTH_ENABLED', e.currentTarget.checked); }}
                   label="Require sign-in"
-                  description="Everyone must sign in to see BIND. Turning it off lets anyone who can reach BIND use it and change its settings; never do that when BIND can be reached from the internet. Turning it off needs your password."
+                  aria-describedby="auth-switch-help"
                 />
+                <span id="auth-switch-help" style={{ ...HELPER, fontSize: 12, marginLeft: 50 }}>
+                  Everyone must sign in to see BIND. Turning it off lets anyone who can reach BIND use it and change its settings; never do that when BIND can be reached from the internet. Turning it off needs your password.
+                </span>
                 {isPinned('BIND_AUTH_ENABLED') && <span style={HELPER}>{PINNED_NOTE}</span>}
               </div>
               <div>
@@ -288,8 +291,11 @@ export default function SettingsPage() {
                   disabled={isPinned('BIND_IP_FILTER') || switching !== null || !data}
                   onChange={(e) => { void toggleProtection('BIND_IP_FILTER', e.currentTarget.checked); }}
                   label="IP filter"
-                  description="Only addresses on your home network (and any you allowed) can open BIND. Turn it off only on a network nobody else can reach. Turning it off needs your password."
+                  aria-describedby="ipf-switch-help"
                 />
+                <span id="ipf-switch-help" style={{ ...HELPER, fontSize: 12, marginLeft: 50 }}>
+                  Only addresses on your home network (and any you allowed) can open BIND. Turn it off only on a network nobody else can reach. Turning it off needs your password.
+                </span>
                 {isPinned('BIND_IP_FILTER') && <span style={HELPER}>{PINNED_NOTE}</span>}
               </div>
             </div>

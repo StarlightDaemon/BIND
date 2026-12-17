@@ -78,7 +78,7 @@ export function ReauthDialog({
   };
 
   return (
-    <Modal opened={opened} onClose={onCancel} title={title} centered size="sm">
+    <Modal opened={opened} onClose={onCancel} title={title} centered size="sm" withinPortal={false}>
       <form onSubmit={submit} noValidate>
         {children && <div style={{ ...TEXT, marginBottom: 12 }}>{children}</div>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

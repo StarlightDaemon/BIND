@@ -56,6 +56,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2` (December 2026).
 - Image: if a volume is still mounted at the old path `/opt/bind/data` and holds a `bind.db` while `/app/data` has none, the container log now warns about it at start. Nothing is moved. See `docs/MIGRATION.md`.
 
 ### Fixed
+- Sign-in page: the "Account created" note after the first-time setup was never shown (the redirect to the sign-in page dropped it). The setup and sign-in forms now fit narrow phone screens with a margin, and their labels are linked to the fields for screen readers.
 - **Web page on phones:** a menu button now opens the navigation, which could not be reached on a narrow screen. Tables and the statistics tiles fit the screen; the hash column is left out on phones so the Download button stays in view.
 - **Messages:** a wrong password now says "Invalid credentials" instead of "Authentication required", and "Run Now" shows the server's reason when it is refused.
 - **Metrics page:** the chart's date labels are readable, and run times are shown in the browser's local format.

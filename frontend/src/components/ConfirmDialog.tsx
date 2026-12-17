@@ -25,7 +25,7 @@ export function ConfirmDialog({ opened, title, children, confirmLabel, onCancel,
   };
 
   return (
-    <Modal opened={opened} onClose={onCancel} title={title} centered size="sm">
+    <Modal opened={opened} onClose={onCancel} title={title} centered size="sm" withinPortal={false}>
       <div style={TEXT}>{children}</div>
       <div style={BUTTON_ROW}>
         <button type="button" style={BUTTON_SECONDARY} onClick={onCancel} data-autofocus>Cancel</button>

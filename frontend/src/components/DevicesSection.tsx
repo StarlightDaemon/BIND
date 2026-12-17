@@ -198,7 +198,7 @@ export function DevicesSection() {
         <div style={PANEL}>
           <p style={TEXT}>
             A browser that signed in here before is remembered for 90 days: it can still try to
-            sign in while wrong passwords from other addresses have locked them out, but it never
+            sign in while wrong passwords from other addresses have locked sign-in for everyone else, but it never
             skips the password or the code. Browsers that are signed in now are listed above.
           </p>
           {data && data.remembered.length === 0 && (

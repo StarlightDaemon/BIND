@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { FormShell }  from '../fujin/components/FormShell';
 import { useAuth }    from '../context/AuthContext';
 import { ApiError }   from '../api/client';
@@ -102,10 +102,8 @@ function noticeStyle(color: string): React.CSSProperties {
 }
 
 export default function LoginPage() {
-  const { login, loginCode, notice: signedOutNotice } = useAuth();
+  const { login, loginCode, notice: authNotice, noticeTone } = useAuth();
   const navigate   = useNavigate();
-  const location   = useLocation();
-  const createdNotice = (location.state as { notice?: string } | null)?.notice ?? '';
   const [fields,     setFields]     = useState({ username: '', password: '' });
   const [step,       setStep]       = useState<'password' | 'code'>('password');
   const [code,       setCode]       = useState('');
@@ -176,7 +174,7 @@ export default function LoginPage() {
 
   // Shown only on the password step: why this browser was signed out, or
   // that the account was just created.
-  const notice = step === 'password' ? (signedOutNotice || createdNotice) : '';
+  const notice = step === 'password' ? authNotice : '';
 
   return (
     <div style={OUTER}>
@@ -188,7 +186,7 @@ export default function LoginPage() {
         {notice && (
           <div
             role="status"
-            style={noticeStyle(signedOutNotice ? 'var(--fujin-status-warning)' : 'var(--fujin-status-success)')}
+            style={noticeStyle(noticeTone === 'warning' ? 'var(--fujin-status-warning)' : 'var(--fujin-status-success)')}
           >
             {notice}
           </div>

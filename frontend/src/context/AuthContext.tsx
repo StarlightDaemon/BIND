@@ -10,8 +10,10 @@ interface AuthState {
   totpEnabled:   boolean;
   idleMinutes:   number;
   // One plain sentence for the sign-in page saying why this browser was
-  // signed out, or '' when there is nothing to say.
+  // signed out (or that the account was just created), or '' when there is
+  // nothing to say.
   notice:        string;
+  noticeTone:    'warning' | 'success';
 }
 
 interface AuthContextValue extends AuthState {
@@ -23,6 +25,10 @@ interface AuthContextValue extends AuthState {
   // The server has already ended this browser's session (password changed,
   // signed out everywhere); show the sign-in page with this sentence.
   signedOut:   (notice: string) => void;
+  // A good-news sentence for the sign-in page (the account was created).
+  // Kept here, not in the navigation state, because the redirect to the
+  // sign-in page that follows setup does not carry navigation state.
+  showNotice:  (notice: string) => void;
   clearNotice: () => void;
 }
 
@@ -54,13 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     totpEnabled:   false,
     idleMinutes:   DEFAULT_IDLE_MINUTES,
     notice:        '',
+    noticeTone:    'warning',
   });
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const markSignedOut = useCallback((notice: string) => {
     invalidateCsrf();
-    setState((s) => ({ ...s, authenticated: false, username: '', notice }));
+    setState((s) => ({ ...s, authenticated: false, username: '', notice, noticeTone: 'warning' }));
   }, []);
 
   const refresh = useCallback(async (background = false) => {
@@ -72,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // says the session ended by time.
         const ended = data.auth_enabled && !data.authenticated && (s.authenticated || Boolean(data.reason));
         return {
+          noticeTone:    ended ? 'warning' : s.noticeTone,
           authenticated: data.authenticated,
           authEnabled:   data.auth_enabled,
           loading:       false,
@@ -132,11 +140,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [markSignedOut]);
 
   const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: '' })), []);
+  const showNotice  = useCallback(
+    (notice: string) => setState((s) => ({ ...s, notice, noticeTone: 'success' })), [],
+  );
   const refreshNow  = useCallback(() => refresh(), [refresh]);
 
   return (
     <AuthContext.Provider
-      value={{ ...state, login, loginCode, logout, refresh: refreshNow, signedOut: markSignedOut, clearNotice }}
+      value={{ ...state, login, loginCode, logout, refresh: refreshNow, signedOut: markSignedOut, showNotice, clearNotice }}
     >
       {children}
     </AuthContext.Provider>
