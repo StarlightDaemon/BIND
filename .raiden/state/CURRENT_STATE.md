@@ -11,10 +11,12 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-599 tests passed locally on Python 3.13 (2026-12-15). Branch coverage measurement was enabled. Total coverage was 94.45%. `docker/smoke-test.sh` passed against a local amd64 build of the image.
+1064 tests passed locally on Python 3.13 (2026-12-17) on the `claude/auth-hardening` branch, with 95.27% coverage. `docker/smoke-test.sh` (eleven parts) passed against a local amd64 build of the image. An upgrade from the published `3.0.0-rc.2` image and the way back with `credentials.json.pre-v4` were tried locally.
 
 ## Recent Work
 
+- 2026-12-17 (branch `claude/auth-hardening`, not yet on `main`): sign-in hardening (loop S1). One shared password check; the password (and code) needed to turn off sign-in or the IP filter; password rules by length and a common-password list; Argon2id with credentials version 4; server-side sessions with idle and absolute limits and a devices list; remembered browsers with their own lockout bucket; optional two-step sign-in with backup codes; the `python -m src.admin` command; proxy passwords masked; Origin check on POST; more response headers; larger security log. An independent review found six issues (three medium, three low); all were fixed with regression tests.
+- 2026-12-17: the first-run log notice (no administrator account yet) merged to `main`. Release candidates `3.0.0-rc.1` and `3.0.0-rc.2` were published on 2026-12-16.
 - 2026-12-15: P1, P2 and the first platform drafts merged to `main`. Then, on a branch: one Dockerfile (D-007; the Compose file builds and runs the published image's recipe), container-set settings shown as locked on the Settings page, drafts for CasaOS/ZimaOS, QNAP and UGREEN, a first-draft icon, store submission routes researched. The Docker Hub repository was found to refuse anonymous pulls (owner action, see P3). Later the same day, on a further branch: every platform package checked locally (see P4). The owner made the Docker Hub repository public; the published `latest` image (built from `fcfade7`) pulls without a login and passes the smoke test.
 - 2026-12-14 P2: the image honours `PUID`/`PGID` and `--user`, keeps everything under `/app/data`, ignores blank variables and is 297 MB (was 698 MB). Smoke test script added. P4: platform research done, draft packages in `platforms/`.
 - 2026-12-14 P1: native install tree removed (installers, update and cleanup scripts, systemd units, `/opt/bind` code paths; closes F-M2). The daemon applies a saved scrape interval and saved scraper settings without a restart. User docs rewritten for Docker; `docs/MIGRATION.md` added.
