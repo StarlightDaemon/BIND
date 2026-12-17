@@ -696,7 +696,9 @@ def api_login() -> Any:
     result = check_password(username, password, client_ip, device_id=device, purpose="login")
     if not result.ok:
         return _auth_refusal(result, "Invalid credentials")
-    if totp_enabled(load_credentials()):
+    # Decided from the record the password was checked against, never from
+    # another read: a read that fails must not mean "two-step sign-in is off".
+    if result.totp_required:
         # The password is right, but the browser is not signed in until the
         # code is too. The cookie only remembers that the password step was
         # passed (5 minutes, this binding); it holds no session.
@@ -744,10 +746,14 @@ def api_login_2fa() -> Any:
                 }
             ), 401
         return _auth_refusal(result, WRONG_CODE_MESSAGE)
-    return _finish_sign_in(client_ip, cast(dict[str, Any], pending)["binding"], device)
+    return _finish_sign_in(
+        client_ip, cast(dict[str, Any], pending)["binding"], device, second_factor_done=True
+    )
 
 
-def _finish_sign_in(client_ip: str, binding: str, device: str | None) -> Any:
+def _finish_sign_in(
+    client_ip: str, binding: str, device: str | None, *, second_factor_done: bool = False
+) -> Any:
     """
     Start a server-side session for a complete sign-in and hand out its cookies.
 
@@ -756,7 +762,11 @@ def _finish_sign_in(client_ip: str, binding: str, device: str | None) -> Any:
     is made.
     """
     started = start_session(
-        client_ip, request.headers.get("User-Agent", ""), binding, device_id=device
+        client_ip,
+        request.headers.get("User-Agent", ""),
+        binding,
+        device_id=device,
+        second_factor_done=second_factor_done,
     )
     if started is None:
         # The account changed between the password check and now (password

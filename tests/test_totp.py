@@ -689,3 +689,46 @@ def test_backup_code_alphabet_has_50_bits():
     assert len(security._BACKUP_ALPHABET) == 32
     assert 10 * math.log2(len(set(security._BACKUP_ALPHABET))) >= 50
     assert not set("ilou") & set(security._BACKUP_ALPHABET)
+
+
+class TestSecondStepFromTheCheckedRecord:
+    """The second step is decided from the record the password was checked against."""
+
+    def test_failed_second_read_does_not_skip_the_code(self, client, two_step, monkeypatch):
+        browser = _fresh_browser(client)
+        with monkeypatch.context() as patch:
+            # Every read the web routes make fails; the password check reads its own.
+            patch.setattr("src.rss_server.load_credentials", lambda: {})
+            resp = _login(browser)
+        assert resp.status_code == 200
+        assert resp.get_json() == {"ok": True, "two_factor_required": True}
+        me = browser.get("/api/me").get_json()
+        assert me["authenticated"] is False
+
+    def test_check_password_reports_two_step(self, two_step):
+        result = security.check_password("admin", PASSWORD, "10.0.0.1")
+        assert result.ok and result.totp_required
+
+    def test_start_session_refuses_without_the_second_step(self, two_step, account):
+        binding = security.session_version(security.load_credentials())
+        before = set(_record(account)["sessions"])
+        assert security.start_session("10.0.0.1", "ua", binding) is None
+        assert set(_record(account)["sessions"]) == before
+        started = security.start_session("10.0.0.1", "ua", binding, second_factor_done=True)
+        assert started is not None
+
+    def test_reauth_needs_the_code_when_the_first_read_missed_it(self, two_step, monkeypatch):
+        real = security.load_credentials
+        calls = {"n": 0}
+
+        def first_read_says_off():
+            calls["n"] += 1
+            creds = real()
+            if calls["n"] == 1:
+                creds = dict(creds, totp={"enabled": False})
+            return creds
+
+        monkeypatch.setattr(security, "load_credentials", first_read_says_off)
+        result = security.reauthenticate(PASSWORD, None, "10.0.0.1", "settings")
+        assert not result.ok
+        assert result.missing and result.totp_required

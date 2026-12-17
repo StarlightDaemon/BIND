@@ -825,30 +825,37 @@ def check_password(
     verified (``trusted_device_id``). It only changes which lockout bucket
     applies: that device's own, instead of the address's and the
     account-wide one. An id the record does not know is ignored.
+
+    On success, ``totp_required`` says whether two-step sign-in is on in the
+    very record the password was checked against; a sign-in must decide on
+    the second step from it, never from another read of the file.
     """
-    creds = load_credentials()
-    device = device_id if _is_trusted_device(creds, device_id) else None
     try:
         with _hash_slot():
             # Everything from the lockout check to counting a failure happens
             # while holding a hashing slot, so parallel guesses from one
             # address cannot all pass the lockout check before any is counted.
-            return _check_password_in_slot(creds, username, password, ip, purpose, device)
+            return _check_password_in_slot(username, password, ip, purpose, device_id)
     except HashingBusy:
         return AuthResult(ok=False, busy=True)
 
 
 def _check_password_in_slot(
-    creds: dict[str, Any],
     username: str | None,
     password: str,
     ip: str,
     purpose: str,
-    device: str | None,
+    device_id: str | None,
 ) -> AuthResult:
+    # Clears an expired account-wide lockout (and its counter) first.
+    is_account_locked()
+    # One read: the lockout, the name, the hash, the binding and whether a
+    # second step is needed all come from this same record.
+    creds = load_credentials()
+    device = device_id if _is_trusted_device(creds, device_id) else None
     if creds:
-        locked, minutes = is_account_locked(ip=ip or None, device_id=device)
-        if locked:
+        minutes = _lock_state(creds, ip or None, device)
+        if minutes is not None:
             return AuthResult(ok=False, locked=True, minutes=minutes)
 
     stored_name = creds.get("username", "") if creds else ""
@@ -867,7 +874,12 @@ def _check_password_in_slot(
     if name_ok and not too_long and matched:
         if _needs_rehash(stored_hash):
             _rehash(stored_hash, password)
-        return AuthResult(ok=True, username=str(stored_name), binding=session_version(creds) or "")
+        return AuthResult(
+            ok=True,
+            username=str(stored_name),
+            binding=session_version(creds) or "",
+            totp_required=totp_enabled(creds),
+        )
 
     if not creds:
         # No (readable) account: nothing to count, and nothing can sign in.
@@ -1360,13 +1372,17 @@ def start_session(
     *,
     device_id: str | None = None,
     record_login: bool = True,
+    second_factor_done: bool = False,
 ) -> SessionStart | None:
     """
     Record a complete sign-in: a new session, and the browser as a trusted device.
 
     Only if the record is still the one the password was checked against
     (``binding``): a password change or "sign out everywhere" meanwhile
-    voids the sign-in. ``device_id`` is the browser's verified trusted-device
+    voids the sign-in. With two-step sign-in on in the record, nothing is
+    started unless the caller says the code was checked
+    (``second_factor_done``), so a caller that got the second step wrong
+    cannot sign anyone in with the password alone. ``device_id`` is the browser's verified trusted-device
     id; it is kept and its last use refreshed. Without one (or when it was
     forgotten meanwhile) a new device is made and its cookie value returned.
     With ``record_login`` the failed-attempt counters are cleared and
@@ -1382,6 +1398,9 @@ def start_session(
     def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
         current = session_version(creds)
         if not binding or current is None or not hmac.compare_digest(current, binding):
+            return None
+        if totp_enabled(creds) and not second_factor_done:
+            events["second_factor_missing"] = True
             return None
         stamp = _now_iso()
         devices = creds.get("trusted_devices")
@@ -1421,7 +1440,10 @@ def start_session(
         events["device"] = device
         return creds
 
-    if not _locked_update(_mutate) or "username" not in events:
+    saved = _locked_update(_mutate)
+    if events.get("second_factor_missing"):
+        security_logger.error("A sign-in without the second step was refused.")
+    if not saved or "username" not in events:
         return None
     username = events["username"]
     if record_login:
@@ -1993,6 +2015,11 @@ def reauthenticate(
     result = check_password(None, password, ip, device_id=device_id, purpose=purpose)
     if not result.ok:
         return replace(result, totp_required=need_code)
+    # The record the password was checked against decides too: two-step
+    # sign-in switched on between the two reads still needs the code.
+    need_code = need_code or result.totp_required
+    if need_code and not code:
+        return AuthResult(ok=False, missing=True, totp_required=True)
     if need_code:
         second = verify_second_factor(code or "", ip, device_id=device_id, purpose=purpose)
         if not second.ok:
