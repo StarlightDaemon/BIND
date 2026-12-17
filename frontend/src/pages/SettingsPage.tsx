@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { invalidateCsrf } from '../api/client';
-import { Tabs } from '@mantine/core';
+import { ApiError } from '../api/client';
+import { Switch, Tabs } from '@mantine/core';
+import { ReauthDialog, type ReauthInput } from '../components/ReauthDialog';
 import { BindShell }    from '../components/BindShell';
 import { SectionHeader } from '../fujin/components/SectionHeader';
 import { FormShell }     from '../fujin/components/FormShell';
@@ -50,10 +51,10 @@ const LOCKED_BADGE: React.CSSProperties = {
   border:        '1px solid var(--fujin-border-subtle)',
 };
 
-function Field({ label, helper, pinnedNote, children }: { label: string; helper?: string; pinnedNote?: string; children: React.ReactNode }) {
+function Field({ label, helper, pinnedNote, htmlFor, children }: { label: string; helper?: string; pinnedNote?: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div>
-      <label style={LABEL}>
+      <label style={LABEL} htmlFor={htmlFor}>
         {label}
         {pinnedNote && <span style={LOCKED_BADGE}>Locked</span>}
       </label>
@@ -64,8 +65,16 @@ function Field({ label, helper, pinnedNote, children }: { label: string; helper?
   );
 }
 
+// The two settings that need the password before they can be turned off.
+type ProtectionKey = 'BIND_AUTH_ENABLED' | 'BIND_IP_FILTER';
+
+interface PendingSave {
+  payload:      Partial<SettingsConfig>;
+  totpRequired: boolean;
+}
+
 export default function SettingsPage() {
-  const { refresh } = useAuth();
+  const { refresh, signedOut, totpEnabled, username } = useAuth();
   const toast = useToast();
   const [data,           setData]           = useState<SettingsData | null>(null);
   const [cfg,            setCfg]            = useState<Partial<SettingsConfig>>({});
@@ -73,7 +82,9 @@ export default function SettingsPage() {
   const [savingCfg,      setSavingCfg]      = useState(false);
   const [savingTrackers, setSavingTrackers] = useState(false);
   const [savingPwd,      setSavingPwd]      = useState(false);
-  const [pwdFields,      setPwdFields]      = useState({ current: '', next: '', confirm: '' });
+  const [pwdFields,      setPwdFields]      = useState({ current: '', next: '', confirm: '', code: '' });
+  const [pendingSave,    setPendingSave]    = useState<PendingSave | null>(null);
+  const [switching,      setSwitching]      = useState<ProtectionKey | null>(null);
 
   useEffect(() => {
     settings.get().then((d) => {
@@ -88,6 +99,37 @@ export default function SettingsPage() {
   const pinned = data?.pinned ?? [];
   const isPinned = (key: keyof SettingsConfig) => pinned.includes(key);
 
+  // Saves settings. When the server asks for the password first (turning
+  // off sign-in or the IP filter), the re-check dialog opens instead and
+  // nothing changes on the page until it succeeds.
+  const saveConfig = async (payload: Partial<SettingsConfig>) => {
+    try {
+      const res = await settings.save(payload);
+      setCfg((prev) => ({ ...prev, ...payload }));
+      toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
+      if (res.ok) await refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.body.reauth_required) {
+        setPendingSave({ payload, totpRequired: Boolean(err.body.totp_required) });
+        return;
+      }
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.show({ status: 'danger', message: err instanceof Error ? err.message : 'Save failed.' });
+    }
+  };
+
+  const confirmPendingSave = async ({ password, code }: ReauthInput) => {
+    if (!pendingSave) return;
+    const res = await settings.save(pendingSave.payload, {
+      current_password: password,
+      totp_code:        code || undefined,
+    });
+    setCfg((prev) => ({ ...prev, ...pendingSave.payload }));
+    setPendingSave(null);
+    toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
+    await refresh();
+  };
+
   const handleConfig = async (e: FormEvent) => {
     e.preventDefault();
     setSavingCfg(true);
@@ -95,12 +137,18 @@ export default function SettingsPage() {
       const toSave = Object.fromEntries(
         Object.entries(cfg).filter(([key]) => !pinned.includes(key)),
       );
-      const res = await settings.save(toSave);
-      toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
-    } catch (err) {
-      toast.show({ status: 'danger', message: err instanceof Error ? err.message : 'Save failed.' });
+      await saveConfig(toSave);
     } finally {
       setSavingCfg(false);
+    }
+  };
+
+  const toggleProtection = async (key: ProtectionKey, on: boolean) => {
+    setSwitching(key);
+    try {
+      await saveConfig({ [key]: on ? 'true' : 'false' });
+    } finally {
+      setSwitching(null);
     }
   };
 
@@ -119,22 +167,28 @@ export default function SettingsPage() {
 
   const handlePassword = async (e: FormEvent) => {
     e.preventDefault();
-    const problem = checkNewPassword(pwdFields.next)
-      || (pwdFields.next !== pwdFields.confirm ? 'New passwords do not match.' : '');
+    const problem = checkNewPassword(pwdFields.next, username)
+      || (pwdFields.next !== pwdFields.confirm ? 'New passwords do not match.' : '')
+      || (totpEnabled && !pwdFields.code.trim() ? 'Enter the code from your authenticator app, or a backup code.' : '');
     if (problem) {
       toast.show({ status: 'danger', message: problem });
       return;
     }
     setSavingPwd(true);
     try {
-      const res = await settings.password(pwdFields.current, pwdFields.next, pwdFields.confirm);
-      toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
+      const res = await settings.password(
+        pwdFields.current, pwdFields.next, pwdFields.confirm, pwdFields.code.trim() || undefined,
+      );
       if (res.ok) {
-        setPwdFields({ current: '', next: '', confirm: '' });
-        invalidateCsrf();
-        await refresh();
+        // The server ended every session, this one included.
+        setPwdFields({ current: '', next: '', confirm: '', code: '' });
+        signedOut('Your password was changed and every device was signed out. Sign in with the new password.');
+        return;
       }
+      toast.show({ status: 'danger', message: res.message });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      setPwdFields((p) => ({ ...p, current: '', code: '' }));
       toast.show({ status: 'danger', message: err instanceof Error ? err.message : 'Change failed.' });
     } finally {
       setSavingPwd(false);
@@ -144,6 +198,7 @@ export default function SettingsPage() {
   const c = (key: keyof SettingsConfig) => cfg[key] ?? data?.config[key] ?? '';
   const PINNED_NOTE =
     "Set on the container. Change it in the container's variables, then recreate the container.";
+  const isOn = (key: ProtectionKey) => String(c(key)).trim().toLowerCase() !== 'false';
   const set = (key: keyof SettingsConfig) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setCfg((prev) => ({ ...prev, [key]: e.target.value }));
 
@@ -212,41 +267,71 @@ export default function SettingsPage() {
 
           {/* ── Access & Security ────────────────────────────────────────── */}
           <Tabs.Panel value="access" pt="md">
-            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
-              <Field pinnedNote={isPinned('BIND_IP_FILTER') ? PINNED_NOTE : undefined} label="IP Filter" helper="Disabling removes IP-based access control. Only for isolated networks.">
-                <select style={INPUT} disabled={isPinned('BIND_IP_FILTER')} value={c('BIND_IP_FILTER')} onChange={set('BIND_IP_FILTER')}>
-                  <option value="true">Enabled (true)</option>
-                  <option value="false">Disabled (false)</option>
-                </select>
-              </Field>
-              <Field pinnedNote={isPinned('BIND_AUTH_ENABLED') ? PINNED_NOTE : undefined} label="Authentication" helper="⛔ Disabling removes all login requirements. Do NOT disable on internet-facing servers.">
-                <select style={INPUT} disabled={isPinned('BIND_AUTH_ENABLED')} value={c('BIND_AUTH_ENABLED')} onChange={set('BIND_AUTH_ENABLED')}>
-                  <option value="true">Enabled (true)</option>
-                  <option value="false">Disabled (false)</option>
-                </select>
-              </Field>
-            </FormShell>
+            <div style={{ background: 'var(--fujin-bg-surface)', border: '1px solid var(--fujin-border-subtle)', padding: 16, display: 'flex', flexDirection: 'column', gap: 20 }}>
+              <div>
+                <Switch
+                  checked={isOn('BIND_AUTH_ENABLED')}
+                  disabled={isPinned('BIND_AUTH_ENABLED') || switching !== null || !data}
+                  onChange={(e) => { void toggleProtection('BIND_AUTH_ENABLED', e.currentTarget.checked); }}
+                  label="Require sign-in"
+                  description="Everyone must sign in to see BIND. Turning it off lets anyone who can reach BIND use it and change its settings; never do that when BIND can be reached from the internet. Turning it off needs your password."
+                />
+                {isPinned('BIND_AUTH_ENABLED') && <span style={HELPER}>{PINNED_NOTE}</span>}
+              </div>
+              <div>
+                <Switch
+                  checked={isOn('BIND_IP_FILTER')}
+                  disabled={isPinned('BIND_IP_FILTER') || switching !== null || !data}
+                  onChange={(e) => { void toggleProtection('BIND_IP_FILTER', e.currentTarget.checked); }}
+                  label="IP filter"
+                  description="Only addresses on your home network (and any you allowed) can open BIND. Turn it off only on a network nobody else can reach. Turning it off needs your password."
+                />
+                {isPinned('BIND_IP_FILTER') && <span style={HELPER}>{PINNED_NOTE}</span>}
+              </div>
+            </div>
 
             <div style={{ marginTop: 32, paddingTop: 24, borderTop: '1px solid var(--fujin-border-subtle)' }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fujin-text-secondary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                 Change Password
               </div>
+              <p style={{ ...HELPER, fontSize: 12, margin: '0 0 12px' }}>
+                Changing the password signs out every device, this one included.
+              </p>
               <FormShell onSubmit={handlePassword} submitLabel="Change Password" loading={savingPwd}>
-                <Field label="Current Password">
-                  <input type="password" style={INPUT} value={pwdFields.current} onChange={(e) => setPwdFields((p) => ({ ...p, current: e.target.value }))} autoComplete="current-password" required />
+                <Field label="Current Password" htmlFor="pwd-current">
+                  <input id="pwd-current" type="password" style={INPUT} value={pwdFields.current} onChange={(e) => setPwdFields((p) => ({ ...p, current: e.target.value }))} autoComplete="current-password" required />
                 </Field>
-                <Field label="New Password" helper={PASSWORD_HINT}>
-                  <input type="password" style={INPUT} value={pwdFields.next} onChange={(e) => setPwdFields((p) => ({ ...p, next: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
+                <Field label="New Password" helper={PASSWORD_HINT} htmlFor="pwd-new">
+                  <input id="pwd-new" type="password" style={INPUT} value={pwdFields.next} onChange={(e) => setPwdFields((p) => ({ ...p, next: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
                 </Field>
-                <Field label="Confirm New Password">
-                  <input type="password" style={INPUT} value={pwdFields.confirm} onChange={(e) => setPwdFields((p) => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
+                <Field label="Confirm New Password" htmlFor="pwd-confirm">
+                  <input id="pwd-confirm" type="password" style={INPUT} value={pwdFields.confirm} onChange={(e) => setPwdFields((p) => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
                 </Field>
+                {totpEnabled && (
+                  <Field label="Code" helper="The 6-digit code from your authenticator app, or one of your backup codes." htmlFor="pwd-code">
+                    <input id="pwd-code" type="text" style={{ ...INPUT, fontFamily: 'monospace' }} value={pwdFields.code} onChange={(e) => setPwdFields((p) => ({ ...p, code: e.target.value }))} autoComplete="one-time-code" inputMode="numeric" maxLength={32} required />
+                  </Field>
+                )}
               </FormShell>
             </div>
           </Tabs.Panel>
 
         </Tabs>
       </div>
+
+      <ReauthDialog
+        opened={pendingSave !== null}
+        title="Confirm it is you"
+        codeRequired={pendingSave?.totpRequired ?? totpEnabled}
+        confirmLabel="Turn off"
+        danger
+        onCancel={() => setPendingSave(null)}
+        onConfirm={confirmPendingSave}
+      >
+        {pendingSave?.payload.BIND_AUTH_ENABLED === 'false'
+          ? 'Turning off sign-in lets anyone who can reach BIND use it and change its settings. Enter your password to go on.'
+          : 'Turning off the IP filter lets any address that can reach BIND open it. Enter your password to go on.'}
+      </ReauthDialog>
     </BindShell>
   );
 }
