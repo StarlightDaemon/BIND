@@ -228,3 +228,25 @@ def test_empty_bind_log_dir_falls_back_to_default(monkeypatch):
 
     monkeypatch.setenv("BIND_LOG_DIR", "")
     assert get_logs_dir() == os.path.join(get_base_dir(), "logs")
+
+
+def test_import_creates_a_missing_data_folder(tmp_path):
+    """A fresh checkout has no data folder; importing must create it, not fail."""
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / "src"
+    shutil.copytree(
+        source, tmp_path / "src", ignore=shutil.ignore_patterns("static", "__pycache__")
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", "import src.security"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", "BIND_LOG_DIR": str(tmp_path / "logs")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "data").is_dir()

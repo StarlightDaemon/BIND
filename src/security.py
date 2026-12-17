@@ -109,6 +109,32 @@ def get_base_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _owner_for(path: str) -> tuple[int, int] | None:
+    """
+    The owner a replaced or new file at ``path`` must keep, when running as root.
+
+    The admin command runs as root inside the container (``docker exec``); a
+    file it writes must stay readable by the user the app runs as. That is the
+    owner of the existing file, else of its folder. None when not root.
+    """
+    if os.geteuid() != 0:
+        return None
+    for candidate in (path, os.path.dirname(path) or "."):
+        try:
+            st = os.stat(candidate)
+        except OSError:
+            continue
+        return st.st_uid, st.st_gid
+    return None
+
+
+def _keep_owner(fd: int, owner: tuple[int, int] | None) -> None:
+    if owner is not None:
+        st = os.fstat(fd)
+        if (st.st_uid, st.st_gid) != owner:
+            os.fchown(fd, *owner)
+
+
 def _make_dir(path: str) -> None:
     """
     Create a folder that is missing; as root, give it the owner of its parent.
@@ -381,32 +407,6 @@ def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
             if not creds.get(key):
                 creds[key] = value
     return creds
-
-
-def _owner_for(path: str) -> tuple[int, int] | None:
-    """
-    The owner a replaced or new file at ``path`` must keep, when running as root.
-
-    The admin command runs as root inside the container (``docker exec``); a
-    file it writes must stay readable by the user the app runs as. That is the
-    owner of the existing file, else of its folder. None when not root.
-    """
-    if os.geteuid() != 0:
-        return None
-    for candidate in (path, os.path.dirname(path) or "."):
-        try:
-            st = os.stat(candidate)
-        except OSError:
-            continue
-        return st.st_uid, st.st_gid
-    return None
-
-
-def _keep_owner(fd: int, owner: tuple[int, int] | None) -> None:
-    if owner is not None:
-        st = os.fstat(fd)
-        if (st.st_uid, st.st_gid) != owner:
-            os.fchown(fd, *owner)
 
 
 def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -> bool:
