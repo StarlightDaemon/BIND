@@ -4,6 +4,7 @@ import logging.handlers
 import os
 import shutil
 import signal
+import sqlite3
 import sys
 import time
 from collections.abc import Callable
@@ -369,7 +370,12 @@ def daemon(interval: int | None, db_path: str) -> None:
         except Exception as e:
             logger.error(f"Job raised unexpected exception: {e}")
         finally:
-            store.record_scrape_run(run_result, items_new, time.monotonic() - t0)
+            try:
+                store.record_scrape_run(run_result, items_new, time.monotonic() - t0)
+            except sqlite3.Error as exc:
+                logger.error(
+                    "Could not record scrape history (%s, %d new): %s", run_result, items_new, exc
+                )
 
     HEARTBEAT_INTERVAL_S = 30
     _last_beat: dict[str, Any] = {"at": 0.0, "state": None}

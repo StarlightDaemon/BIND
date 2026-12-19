@@ -6,8 +6,8 @@ from typing import Any
 
 logger = logging.getLogger("storage")
 
-# Characters XML 1.0 forbids: below 0x20 except tab, newline and carriage return.
-_XML_ILLEGAL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# XML 1.0 excludes most C0 controls, surrogate code points and U+FFFE/U+FFFF.
+_XML_ILLEGAL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 def strip_xml_control_chars(text: str) -> str:

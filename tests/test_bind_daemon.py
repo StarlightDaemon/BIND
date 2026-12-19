@@ -348,6 +348,16 @@ class TestRunJobWithTimeout:
         assert any("exceeded" in r.message for r in caplog.records)
         mock_store.record_scrape_run.assert_called_with("timeout", 3, pytest.approx(0, abs=5))
 
+    def test_history_write_failure_does_not_stop_next_job(self, tmp_path, caplog):
+        import sqlite3
+
+        executor, _, scraper, store = _make_daemon_mocks()
+        store.record_scrape_run.side_effect = [sqlite3.OperationalError("busy"), None]
+        run = self._invoke_capturing_rjwt(tmp_path, executor, scraper, store)
+        assert "Could not record scrape history" in caplog.text
+        run()
+        assert executor.submit.call_count == store.record_scrape_run.call_count == 2
+
     def test_records_scrape_run_on_unexpected_exception(self, tmp_path, caplog):
         future_exc = MagicMock()
         future_exc.done.return_value = True
