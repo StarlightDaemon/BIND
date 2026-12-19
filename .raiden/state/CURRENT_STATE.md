@@ -10,10 +10,11 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-On 2026-12-19, 1,072 tests passed locally on Python 3.13.5 with 95.53% coverage in a source export and 95.28% with built frontend assets. Ruff, mypy, the frontend production build and the Python and npm dependency audits passed. The local amd64 image passed the eleven-part smoke suite, start check and Unraid template simulation.
+On 2026-12-19, 1,073 tests passed locally on Python 3.13.5 with 95.28% coverage with built frontend assets. Ruff, mypy, the frontend production build and the Python and npm dependency audits passed. The local amd64 image passed the eleven-part smoke suite, start check and Unraid template simulation.
 
 ## Recent Work
 
+- 2026-12-19: PR #11 merged at `01aa9f0`. The follow-up aligns all 27 Python runtime pins (F-D19-5). The local amd64 build passed eleven smoke checks. A disposable account in Chrome completed setup and sign-in through a local reverse proxy. A software QR reader decoded the rendered enrollment code, and a fresh mobile-sized browser signed in with a new authenticator code. Real device and NAS testing remain open.
 - 2026-12-19: corrected proxy warning redaction, import verification, scheduler error handling, XML output, migration instructions and Docker packaging tools. See S2 and F-D19-1 through F-D19-5 in OPEN_LOOPS.md. The earlier rc.2 upgrade and rollback test used `credentials.json.pre-v4`.
 - 2026-12-17 (merged and tagged as 3.0.0-rc.3): sign-in hardening (loop S1). One shared password check; the password (and code) needed to turn off sign-in or the IP filter; password rules by length and a common-password list; Argon2id with credentials version 4; server-side sessions with idle and absolute limits and a devices list; remembered browsers with their own lockout bucket; optional two-step sign-in with backup codes; the `python -m src.admin` command; proxy passwords masked; Origin check on POST; more response headers; larger security log. An independent review found six issues (three medium, three low); all were fixed with regression tests.
 - 2026-12-17: the first-run log notice (no administrator account yet) merged to `main`. Release candidates `3.0.0-rc.1` and `3.0.0-rc.2` were published on 2026-12-16.
