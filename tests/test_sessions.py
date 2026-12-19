@@ -129,6 +129,25 @@ class TestSignIn:
 
 
 class TestSignOut:
+    def test_failed_sign_out_can_be_retried(self, client, account, events, monkeypatch):
+        assert _login(client).status_code == 200
+        with monkeypatch.context() as patch:
+            patch.setattr(security, "_save_credentials_raw", lambda creds: False)
+            response = _post(client, "/api/logout")
+        assert response.status_code == 503
+        assert response.get_json()["ok"] is False
+        assert not any(event[0] == "LOGOUT" for event in events)
+        assert client.get("/api/me").get_json()["authenticated"]
+        assert _post(client, "/api/logout").status_code == 200
+        assert not client.get("/api/me").get_json()["authenticated"]
+
+    def test_repeated_revocation_is_idempotent(self, client, account):
+        assert _login(client).status_code == 200
+        with client.session_transaction() as sess:
+            sid = sess["sid"]
+        assert security.end_session(sid)
+        assert security.end_session(sid)
+
     def test_copied_cookie_refused_after_sign_out(self, client, account):
         assert _login(client).status_code == 200
         copied = client.get_cookie("session").value

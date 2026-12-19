@@ -65,14 +65,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // An older background check may return after a successful sign-out.
+  const sessionGeneration = useRef(0);
   const markSignedOut = useCallback((notice: string) => {
+    sessionGeneration.current += 1;
     invalidateCsrf();
     setState((s) => ({ ...s, authenticated: false, username: '', notice, noticeTone: 'warning' }));
   }, []);
 
   const refresh = useCallback(async (background = false) => {
     try {
+      const generation = sessionGeneration.current;
       const data = await auth.me(background);
+      if (generation !== sessionGeneration.current) return;
       setState((s) => {
         const idleMinutes = data.idle_minutes ?? s.idleMinutes;
         // Say why only when this browser was signed in, or when the server
@@ -132,11 +137,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const logout = useCallback(async () => {
-    try {
-      await auth.logout();
-    } finally {
-      markSignedOut('You are signed out.');
-    }
+    const result = await auth.logout();
+    if (!result.ok) throw new Error('Sign-out could not be confirmed.');
+    markSignedOut('You are signed out.');
   }, [markSignedOut]);
 
   const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: '' })), []);

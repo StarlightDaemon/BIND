@@ -256,7 +256,7 @@ export const metrics = {
 export const settings = {
   get:      () => apiFetch<SettingsData>('/api/settings'),
   save:     (config: Partial<SettingsConfig>, reauth?: Reauth) =>
-    apiFetch<ApiResult>('/api/settings', {
+    apiFetch<ApiResult & { masked_proxies?: Partial<SettingsConfig> }>('/api/settings', {
       method: 'POST',
       body:   JSON.stringify({ ...config, ...reauth }),
     }),

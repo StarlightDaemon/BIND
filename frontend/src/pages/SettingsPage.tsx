@@ -107,7 +107,20 @@ export default function SettingsPage() {
   const saveConfig = async (payload: Partial<SettingsConfig>) => {
     try {
       const res = await settings.save(payload);
-      setCfg((prev) => ({ ...prev, ...payload }));
+      if (res.ok) {
+        setCfg((prev) => {
+          const next = { ...prev };
+          // Preserve edits made while the request was in flight.
+          for (const key of Object.keys(payload) as (keyof SettingsConfig)[]) {
+            if (key === 'BIND_PROXY' || key === 'BIND_PROXIES') {
+              if (prev[key] === payload[key]) next[key] = res.masked_proxies?.[key] ?? '';
+            } else if (key === 'BIND_AUTH_ENABLED' || key === 'BIND_IP_FILTER') {
+              next[key] = payload[key];
+            }
+          }
+          return next;
+        });
+      }
       toast.show({ status: res.ok ? 'success' : 'danger', message: res.message });
       if (res.ok) await refresh();
     } catch (err) {
@@ -132,12 +145,12 @@ export default function SettingsPage() {
     await refresh();
   };
 
-  const handleConfig = async (e: FormEvent) => {
+  const handleConfig = async (e: FormEvent, keys: (keyof SettingsConfig)[]) => {
     e.preventDefault();
     setSavingCfg(true);
     try {
       const toSave = Object.fromEntries(
-        Object.entries(cfg).filter(([key]) => !pinned.includes(key)),
+        keys.filter((key) => !isPinned(key)).map((key) => [key, cfg[key]]),
       );
       await saveConfig(toSave);
     } finally {
@@ -221,7 +234,7 @@ export default function SettingsPage() {
 
           {/* ── Scraping ─────────────────────────────────────────────────── */}
           <Tabs.Panel value="scraping" pt="md" keepMounted>
-            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
+            <FormShell onSubmit={(e) => handleConfig(e, ['ABB_URL', 'SCRAPE_INTERVAL', 'BASE_URL', 'BIND_JOB_TIMEOUT'])} submitLabel="Save" loading={savingCfg}>
               <Field pinnedNote={isPinned('ABB_URL') ? PINNED_NOTE : undefined} label="Target URL" helper="AudioBookBay domain (e.g., http://audiobookbay.lu)">
                 <input type="url" style={INPUT} disabled={isPinned('ABB_URL')} value={c('ABB_URL')} onChange={set('ABB_URL')} required />
               </Field>
@@ -239,7 +252,7 @@ export default function SettingsPage() {
 
           {/* ── Network ──────────────────────────────────────────────────── */}
           <Tabs.Panel value="network" pt="md" keepMounted>
-            <FormShell onSubmit={handleConfig} submitLabel="Save" loading={savingCfg}>
+            <FormShell onSubmit={(e) => handleConfig(e, ['BIND_PROXY', 'BIND_PROXIES', 'CIRCUIT_BREAKER_THRESHOLD', 'CIRCUIT_BREAKER_COOLDOWN'])} submitLabel="Save" loading={savingCfg}>
               <Field pinnedNote={isPinned('BIND_PROXY') ? PINNED_NOTE : undefined} label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
                 <input type="text" style={INPUT} disabled={isPinned('BIND_PROXY')} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />
               </Field>
@@ -319,7 +332,7 @@ export default function SettingsPage() {
                 </Field>
                 {totpEnabled && (
                   <Field label="Code" helper="The 6-digit code from your authenticator app, or one of your backup codes." htmlFor="pwd-code">
-                    <input id="pwd-code" type="text" style={{ ...INPUT, fontFamily: 'monospace' }} value={pwdFields.code} onChange={(e) => setPwdFields((p) => ({ ...p, code: e.target.value }))} autoComplete="one-time-code" inputMode="numeric" maxLength={32} required />
+                    <input id="pwd-code" type="text" style={{ ...INPUT, fontFamily: 'monospace' }} value={pwdFields.code} onChange={(e) => setPwdFields((p) => ({ ...p, code: e.target.value }))} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={32} required />
                   </Field>
                 )}
               </FormShell>

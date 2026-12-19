@@ -1606,20 +1606,18 @@ def _touch_session(sid: str, ip: str) -> None:
 
 
 def end_session(sid: Any) -> bool:
-    """Delete one session record (sign-out on this browser). True if one was removed."""
+    """Ensure this session is gone. A concurrent sign-out is also a success."""
     if not isinstance(sid, str) or not sid:
         return False
-    removed: list[str] = []
 
     def _mutate(creds: dict[str, Any]) -> dict[str, Any] | None:
         sessions = creds.get("sessions")
         if not isinstance(sessions, dict) or sid not in sessions:
             return None
         del sessions[sid]
-        removed.append(sid)
         return creds
 
-    return _locked_update(_mutate) and bool(removed)
+    return _locked_update(_mutate)
 
 
 def list_sessions(creds: dict[str, Any], current_sid: Any) -> list[dict[str, Any]]:

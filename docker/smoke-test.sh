@@ -107,7 +107,13 @@ start default "$vol_a"
 wait_healthy default
 [[ $(health default) == *'"status":"ok"'* ]] || die "/health did not report ok: $(health default)"
 ok "/health reports ok"
-docker logs "$prefix-default" 2>&1 | grep -q "no administrator account yet" \
+# Drain the log stream even after a match. With pipefail, grep -q can
+# close the pipe early and make a successful match look like a Docker error.
+log_contains() {
+    docker logs "$1" 2>&1 | grep -F -- "$2" >/dev/null
+}
+
+log_contains "$prefix-default" "no administrator account yet" \
     || die "no first-run notice in the log"
 ok "the log says that no administrator account exists yet"
 expect "processes run as" "$(process_uids default)" "1001"
@@ -154,7 +160,7 @@ for _ in $(seq 1 20); do
 done
 expect "container state" "$(docker inspect --format '{{.State.Status}}' "$prefix-denied")" "exited"
 [[ $(docker inspect --format '{{.State.ExitCode}}' "$prefix-denied") != 0 ]] || die "exit code was 0"
-docker logs "$prefix-denied" 2>&1 | grep -q "not writable by user 12345:12345" \
+log_contains "$prefix-denied" "not writable by user 12345:12345" \
     || die "no 'not writable' message in the log"
 ok "refused to start and said why"
 
@@ -195,11 +201,11 @@ new_volume f
 vol_f=$vol
 start oldpath "$vol_f" -v "$vol_a:/opt/bind/data:ro"
 wait_healthy oldpath
-docker logs "$prefix-oldpath" 2>&1 | grep -q "data seems to be mounted at /opt/bind/data" \
+log_contains "$prefix-oldpath" "data seems to be mounted at /opt/bind/data" \
     || die "no old-path warning in the log"
 ok "the log warns about /opt/bind/data"
 expect "warnings in one start" "$(docker logs "$prefix-oldpath" 2>&1 | grep -c 'seems to be mounted at')" "1"
-if docker logs "$prefix-default" 2>&1 | grep -q "seems to be mounted at"; then
+if log_contains "$prefix-default" "seems to be mounted at"; then
     die "the old-path warning appeared in a normal start"
 fi
 ok "a normal start prints no such warning"

@@ -62,28 +62,69 @@ Yes, on the host side. The container always listens on 5050. Change the port map
 - **Recommended**: a few GB free for the Docker storage and the data volume
 
 ### How do I back up BIND?
-Stop the container, copy the whole data folder (or volume) to private backup storage, then start the container again. This preserves the SQLite database with its WAL files, credentials, settings and session key. For a named volume:
+Before an update, save the image name and ID and back up the **actual mount** of the running container. Compose often prefixes the volume name with its project name. Guessing the name with `-v` can create and back up an empty volume.
+
+For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#from-a-docker-container-of-version-220-or-older) first. Check [older mount paths](MIGRATION.md#if-an-older-docker-container-used-optbinddata) as well. The example below assumes one running BIND container named `bind`, a database at `/app/data/bind.db` and a private current directory outside the checkout and data folder. Stop any other writers first.
+
 ```bash
-docker stop bind
-docker run --rm -v bind_data:/data -v "$PWD":/backup alpine tar czf /backup/bind-data.tar.gz -C /data .
-docker start bind
+(
+  set -eu
+  umask 077
+  backup=$(mktemp -d "$PWD/bind-backup.XXXXXXXX")
+  echo "Backup directory: $backup"
+  docker inspect -f '{{.Config.Image}} {{.Image}}' bind > "$backup/image.txt"
+  image=$(docker inspect -f '{{.Image}}' bind)
+  test "$(docker inspect -f '{{.State.Running}}' bind)" = true
+  docker stop bind
+  trap 'docker start bind >/dev/null' EXIT
+  docker run --rm --pull=never --network none --volumes-from bind:ro \
+    --entrypoint sh "$image" -ec 'cd /app/data && test -s bind.db && tar czf - .' \
+    > "$backup/data.tar.gz"
+  tar tzf "$backup/data.tar.gz" > "$backup/files.txt"
+  grep -Fxq ./bind.db "$backup/files.txt"
+  echo "Database found in readable archive. Test a restore before upgrading."
+)
 ```
-For a database-only backup while running, use SQLite's online backup facility.
+
+Confirm the container restarted. If the final message is missing, treat the archive as incomplete and check the mount and free space. Keep the entire backup private, including the file list. The archive can contain login records, session keys, proxy settings and logs. Keep a protected copy off the Docker host.
+
+### How do I restore a backup safely?
+
+Use a trusted backup and the matching image recorded in `image.txt`. Set `backup` to the directory printed above. The image ID must still be present locally. Restore into **new** storage to keep the existing data available for recovery.
+
+```bash
+(
+  set -eu
+  image=$(awk '{print $2}' "$backup/image.txt")
+  restored=$(docker volume create)
+  echo "New restore volume: $restored"
+  docker run --rm -i --pull=never --network none -v "$restored:/restore" \
+    --entrypoint sh "$image" -ec 'cd /restore && tar xzf - && test -s bind.db' \
+    < "$backup/data.tar.gz"
+  docker run --rm --pull=never --network none -v "$restored:/restore" \
+    --entrypoint python "$image" -c '
+import sqlite3
+db = sqlite3.connect("file:/restore/bind.db?mode=rw", uri=True)
+if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+    raise SystemExit("Database check failed")
+print("Restored magnet count:", db.execute("SELECT count(*) FROM magnets").fetchone()[0])
+'
+)
+```
+
+Compare the count with the original. Keep access isolated and scraping disabled for a test start. Verify login and settings before switching the installation to the restored volume at `/app/data`. Restoring a snapshot can bring back older passwords, sessions, remembered browsers and two-step settings. On rc.3 or later, use `python -m src.admin sign-out-all` inside the restored container and recheck access before reopening it. For a version downgrade, read [the rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) first.
 
 ---
 
 ## Updates
 
 ### How do I update BIND?
-```bash
-docker pull starlightdaemon/bind:latest
-docker stop bind && docker rm bind
-# then run the same `docker run` command as before
-```
-With Compose: `docker compose pull && docker compose up -d`. Your data stays in the volume. Back it up first: database changes are not undone by going back to an older image. `latest` is the newest release (until 3.0.0 is out: the last December 2026 build of `main`). `edge` follows the `main` branch. Use a version tag to stay on a fixed release.
+
+Follow [Updating BIND](../README.md#updating-bind) for your installation type. Back up and test a restore before replacing containers.
 
 ### Can I test updates before applying?
-Not directly. Back up the data folder, then try the new image. To go back, recreate the container with the old tag and restore the backup.
+
+Yes. Use a separate copy of the restored volume, a different container name and a loopback-only port. Set `SCRAPING_ENABLED=false`. Never point two running installations at the same data folder.
 
 ---
 

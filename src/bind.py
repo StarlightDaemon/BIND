@@ -439,7 +439,7 @@ def daemon(interval: int | None, db_path: str) -> None:
     else:
         logger.info(
             "Scraping is disabled (SCRAPING_ENABLED=false). "
-            "Enable it in Settings — applied within seconds, no restart needed."
+            "Choose Begin Archiving on the dashboard. If disabled by the container, remove the override first."
         )
 
     logger.info("Daemon running. Press Ctrl+C to stop.")

@@ -105,7 +105,7 @@ export function ReauthDialog({
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 autoComplete="one-time-code"
-                inputMode="numeric"
+                autoCapitalize="none" spellCheck={false}
                 maxLength={32}
                 aria-describedby="reauth-code-help"
                 required

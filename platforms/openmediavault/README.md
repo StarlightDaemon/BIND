@@ -2,7 +2,7 @@
 
 Status: preliminary, 2026-12-14; checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and the plugin's source. Never run on OpenMediaVault.
 
-This package is a Compose file and an env file for the **openmediavault-compose** plugin (omv-extras), for the generic image `starlightdaemon/bind`. The image is amd64 only today. OMV 8 supports amd64 and arm64 only, so Raspberry Pi owners need the planned arm64 image.
+This package provides a Compose file and example environment settings for the **openmediavault-compose** plugin (omv-extras), for the generic image `starlightdaemon/bind`. Until 3.0.0 ships, `latest` is amd64 only. The `edge` image and 3.0.0 release candidates also support arm64 under emulation. Physical ARM testing is pending.
 
 ## Prerequisites
 
@@ -13,8 +13,14 @@ This package is a Compose file and an env file for the **openmediavault-compose*
 ## Install
 
 1. **Services > Compose > Files > Create** (or **Add from URL** with a raw link to `bind.yml`). Name it `bind`.
-2. Paste `bind.yml` into the file body and `bind.env` into the env body.
-3. In the env body, set `BIND_PUID` and `BIND_PGID` to your app user's IDs. Leave the rest empty.
+2. Paste [bind.yml](bind.yml) into the file body.
+3. Paste these lines into the env body, replacing the example numbers with the user and group IDs from `id appuser`. Leave the other settings empty.
+
+   ```text
+   BIND_PUID=1002
+   BIND_PGID=100
+   ```
+
 4. Optionally set `TZ` once in **Edit global environment file**. It defaults to `Etc/UTC`.
 5. Click **Check**, then **Up**. Open `http://<nas-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
 
@@ -57,7 +63,7 @@ What this does not prove: nothing ran on OpenMediaVault, with the plugin's own C
 
 1. Install omv-extras and the Compose plugin; set the Compose Files and Data shared folders.
 2. Create the app user and note its numbers with `id appuser`.
-3. Create the file `bind` from `bind.yml` and `bind.env`, with the two numbers set. Press **Check**: no warning about missing variables or the Data folder.
+3. Create the file `bind` from `bind.yml`, with both IDs in the env body as shown above. Press **Check**: no warning about missing variables or the Data folder.
 4. Press **Up**. Confirm the container is healthy, and that `http://<nas-ip>:5050/health` answers.
 5. Over SSH, `ls -ln <Data folder>/bind/data` shows your numbers as owner; `docker top bind` shows the same user.
 6. Create the login in the web page, then **Down** and **Up**: the login still works.

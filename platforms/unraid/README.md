@@ -2,9 +2,9 @@
 
 Status: preliminary, not run on Unraid, as of 2026-12-15. The template is written from Unraid's documentation and source code. Its values were checked against a locally built image on 2026-12-15 (see "Checked locally"), but the template has not been loaded into Unraid. The owner has Unraid hardware and will test it first.
 
-This is a Docker template for the single generic image `starlightdaemon/bind`. It does not install anything else. The image is amd64 only today, which matches Unraid.
+This is a Docker template for the single generic image `starlightdaemon/bind`. It does not install anything else. The default `latest` tag is amd64 only until 3.0.0 ships. The `edge` tag and release candidates include both amd64 and arm64.
 
-The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and can be replaced by the owner's own artwork under the same file name. The template points at its address on the `main` branch, so Unraid shows a default icon until this folder is on `main`. The other platform packages use the same file.
+The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and can be replaced by the owner's own artwork under the same file name. The template points at the icon on the `main` branch. The other platform packages use the same file.
 
 ## What the template sets
 
@@ -53,6 +53,10 @@ What this proves: the template's values, run as Unraid would pass them, work wit
 
 ## Test on your Unraid server (checklist)
 
+For pre-release validation, override **Repository** before pressing **Apply**. Use `starlightdaemon/bind:edge` for the current main build or the exact candidate tag being evaluated. The default `latest` tag stays on the previous build until a stable release. Use a separate test data folder and an unused host port. Set `SCRAPING_ENABLED=false` for an offline trial. This locks that setting, so use a different setting for the persistence check.
+
+- [ ] Record the image tag, digest and revision. Run `docker inspect --format '{{.Image}}' bind` with the test container's name, then `docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' IMAGE_ID` with that ID. Match the revision to the intended commit.
+
 Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools > System), and the answer to each line.
 
 - [ ] Unraid version: ______
@@ -61,7 +65,7 @@ Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools
 - [ ] **WebUI** in the container menu opens the page, and so does `http://<unraid-ip>:5050` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.
 - [ ] Create the login, change one setting on the app's Settings page, restart the container: the login and the setting are still there.
 - [ ] Remove the container (keep the data folder), then add it again from the saved template (Add Container, User templates, `bind`). The data and the login survive. Write down yes or no.
-- [ ] Press **Check for updates** in the Docker tab. Write down what the container's update column says (up to date, update ready, or "not available"). Only the published `latest` image can give "update ready", and only after a new image is published.
+- [ ] Press **Check for updates** in the Docker tab. Write down what the container's update column says (up to date, update ready, or "not available"). Record which tag you used. A moving tag such as `edge` may have a newer build.
 - [ ] Open the container log. Write down any warnings or errors. A message that the data folder is not writable means it belongs to another user: `chown -R 99:100 /mnt/user/appdata/bind`.
 - [ ] If the log shows "database is locked", note it and try `/mnt/cache/appdata/bind` instead (or a pool path) as the data folder.
 - [ ] Open the template's fields in Advanced View: do PUID, PGID, UMASK and the four optional fields show, with the optional ones empty and the secret key masked?

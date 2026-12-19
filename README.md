@@ -14,6 +14,8 @@ BIND is a self-hosted audiobook metadata archiver. It collects release metadata 
 
 ## Quick start
 
+By default the daemon can contact the target site as soon as it starts. To prevent this, set `SCRAPING_ENABLED=false` on the container before starting it. Container settings override the web page. After creating the account, remove that override and recreate the container with the same storage when you are ready. Review Settings, then choose **Begin Archiving** on the dashboard if scraping is off.
+
 ```bash
 docker run -d \
   --name bind \
@@ -154,21 +156,14 @@ If an older Docker container of yours mounted `/opt/bind/data`, check both `/app
 
 ## Updating BIND
 
-```bash
-docker pull starlightdaemon/bind:latest
-docker stop bind && docker rm bind
-# then run the same `docker run` command as before
-```
+**Before replacing anything**, [back up and test a restore](docs/FAQ.md#how-do-i-back-up-bind). Record your current image, mount, project name and run options. For older installations, check the [migration steps](docs/MIGRATION.md) first. Version 2.2.0 and older may keep login and settings inside the container. Removing it can destroy your only copy.
 
-With Compose:
+- **Published image with Compose** — Keep the same Compose project name and volume. Run `docker compose pull && docker compose up -d`.
+- **Source checkout** — Update the checkout, then run `docker compose up -d --build`. For the older two-container layout, follow the [dedicated upgrade steps](docs/MIGRATION.md#from-the-older-two-container-compose-file) instead.
+- **Docker run** — Pull the intended tag, then stop and rename the old container to keep it for recovery. Recreate `bind` with the original run options, the new image and the same data mount. Keep the old container stopped.
+- **NAS app manager** — Use the platform guide's update action and retain the existing data path.
 
-```bash
-docker compose pull && docker compose up -d
-```
-
-On a NAS platform, use its own update action as the platform guide describes.
-
-Your data stays in the `bind_data` volume (or the host folder you mounted). Back it up before updating: database changes are not undone by going back to an older image.
+Check the login, magnet count and settings after the upgrade. If you see an unexpected setup screen, stop and check the mount. [Rolling back](docs/MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) may require restoring the matching pre-upgrade backup.
 
 ---
 

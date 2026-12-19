@@ -58,7 +58,7 @@ If these work on the host but not from another machine, check the port mapping (
 docker logs --tail 100 bind
 docker exec bind ls -lh /app/data/bind.db
 ```
-Check that scraping is enabled on the Settings page, and that the target URL is reachable from the container. The log shows each scrape and its result.
+Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
 
 ### Settings changes do not seem to apply
 A variable set on the container (`docker run -e`, Compose `environment:`) beats the Settings page. Remove it from the container definition and recreate the container. See [Configuration](CONFIGURATION.md).
@@ -121,7 +121,7 @@ Run these on the Docker host (replace `bind` with your container's name). They n
 On a NAS without a command line, open a console or terminal for the container in its container manager (on Unraid: the container's Console), if it offers one, and type the part after `docker exec -it bind`, for example `python -m src.admin unlock`. Files the command writes keep the owner the app needs, also when it runs as root.
 
 ### Update went wrong
-Go back to the previous image tag and recreate the container. Database changes are not undone by an older image, so restore your backup of the data folder if the database was changed. See the [FAQ](FAQ.md) for backups.
+Stop the new container and read the [rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) before starting an older image. Restore the matching [pre-upgrade snapshot](FAQ.md#how-do-i-restore-a-backup-safely) to separate storage. Keep the new data intact.
 
 ### BiglyBT XML parsing error
 Fixed in recent versions (ampersands are escaped). Update the image.
