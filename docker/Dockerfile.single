@@ -15,9 +15,15 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: install the Python dependencies. The compilers stay in this stage;
+# The base image ships packaging tools outside requirements.txt. Keep the
+# installer and runtime on the same audited versions.
+FROM python:3.11-slim AS python-base
+RUN python -m pip install --no-cache-dir --only-binary=:all: --no-deps \
+    pip==26.3.1 setuptools==84.2.1
+
+# Install the Python dependencies. The compilers stay in this stage;
 # they are only used if a dependency has no prebuilt wheel for the platform.
-FROM python:3.11-slim AS python-builder
+FROM python-base AS python-builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     g++ \
@@ -28,8 +34,8 @@ COPY requirements.txt .
 RUN python -I -S -c 'import sys; sys.exit(sys.version_info[:3] < (3, 11, 5))' \
     && python -m pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-# Stage 3: the image people run.
-FROM python:3.11-slim
+# The image people run.
+FROM python-base
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -43,7 +49,8 @@ COPY --from=frontend-builder /app/src/static/dist /app/src/static/dist
 
 # Fail the build, not the user's container, if a dependency came out broken
 # (for example built from source against libraries this stage does not have).
-RUN python -c "import argon2, bs4, click, cloudscraper, curl_cffi, flask, gunicorn, lxml.etree, pyotp, schedule" \
+RUN python -m pip check \
+    && python -c "import argon2, bs4, click, cloudscraper, curl_cffi, flask, gunicorn, lxml.etree, pyotp, schedule" \
     && python -m compileall -q src
 
 # All state lives under /app/data, logs included, so one mount is enough.

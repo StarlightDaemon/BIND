@@ -11,6 +11,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
 ### Fixes after 3.0.0-rc.3
 
+- Update pip and setuptools in both Python image stages and check installed dependencies during the build.
 - Hide ambiguous proxy addresses in cooldown warnings. An unescaped slash, question mark or hash in a password could expose part of it.
 - Stop flat-file imports on read errors and report skipped nonblank lines without logging their contents.
 - Keep the daemon running if SQLite cannot record scrape history. Filter characters that could make older titles break the RSS feed.

@@ -38,6 +38,19 @@ One commit on `main` (through a branch, as usual):
 4. Packages that name a fixed version: `platforms/casaos/docker-compose.yml` (`x-casaos.version` and, if the store wants it, the image tag).
 5. Run the local checks (tests, Ruff, mypy, an image build and `docker/smoke-test.sh`).
 
+### Check the built image
+
+The requirements audits omit packaging tools inherited from the Python base image. Check the installed versions after building the local image. These commands use Bash and `pip-audit` on the host. The container runs offline and only lists packages.
+
+```bash
+set -o pipefail
+docker run --rm --pull=never --network none -e SCRAPING_ENABLED=false \
+  --entrypoint python bind:local-test -m pip list --format=freeze |
+  pip-audit --no-deps --disable-pip -r /dev/stdin
+```
+
+Review advisories against the installed versions, including the pins in the `python-base` stage of `docker/Dockerfile.single`. This checks Python packages only. It does not scan operating system packages.
+
 ## Tagging
 
 1. Tag the release commit: `git tag -a vX.Y.Z -m "BIND X.Y.Z"` and push the tag.
@@ -45,7 +58,7 @@ One commit on `main` (through a branch, as usual):
 3. Check what was published:
    - `docker buildx imagetools inspect starlightdaemon/bind:X.Y.Z` lists both `linux/amd64` and `linux/arm64`.
    - `docker pull starlightdaemon/bind:X.Y.Z` and `docker/smoke-test.sh starlightdaemon/bind:X.Y.Z` pass.
-   - `latest` and `X.Y` have the same digest as `X.Y.Z`.
+   - For stable releases, `latest` and `X.Y` have the same digest as `X.Y.Z`. For a release candidate, verify the exact pre-release tag and confirm that `latest` stayed unchanged.
 4. Create the GitHub release for the tag with the changelog section as its text.
 
 ## After a release
