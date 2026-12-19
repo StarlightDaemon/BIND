@@ -10,7 +10,7 @@ For the installers, everything lives under `/opt/bind` on the old system.
 | --- | --- | --- |
 | `/opt/bind/data/bind.db` | SQLite database (also copy `bind.db-wal` and `bind.db-shm` if present) | Yes |
 | `/opt/bind/data/credentials.json` | Your login (username and password hash) | Yes |
-| `/opt/bind/data/.secret_key` | Session signing key | Yes (keeps you logged in) |
+| `/opt/bind/data/.secret_key` | Session signing key | Yes (expect to sign in again after upgrading) |
 | `/opt/bind/data/trackers.json` | Your tracker list | Yes |
 | `/opt/bind/data/config.env` | Settings saved by the Settings page | Yes |
 | `/opt/bind/config.env` | Only exists if you created it by hand | See below |
@@ -84,30 +84,43 @@ Then start BIND with `-v bind_data:/app/data`. The container sets the ownership 
 
 Until December 2026 the repository's `docker-compose.yml` ran two containers, `bind-daemon` and `bind-rss`, with a `data` volume and a `logs` volume. It now builds the same image as the published one and runs one container named `bind` with the `data` volume only.
 
-In the folder with your checkout, after `git pull`:
+**Before replacing either container**
+
+1. Stop both old containers without removing them. Back up the data volume and check its name. Keep the original Compose project name, including any `name:`, `COMPOSE_PROJECT_NAME` or `-p` override, so Compose reuses that volume.
+2. For 2.2.0 or older, [copy the login and saved settings](#from-a-docker-container-of-version-220-or-older) from `bind-rss` into that volume now. Verify the copies before continuing. Removing the old web container destroys its private files.
+3. Check that the only obsolete services in this project are the two old BIND containers. The command below removes **all** orphan containers in the project.
+
+After updating your checkout, run this in its folder with the original project name:
 ```bash
 docker compose up -d --build --remove-orphans
 ```
-`--remove-orphans` stops and removes the two old containers. Without it the old web container keeps port 5050 and the new one cannot start.
+`--remove-orphans` stops and removes the two old containers. If the old web container is still running, it holds port 5050 and prevents the new one from starting.
 
-- Your data volume is reused as it is: the database, settings, login and session key carry over. If your checkout was at version 2.2.0 or older, the login and settings were not in the volume: see the next section before you remove the old containers.
+- Confirm the original magnet count and login before retiring your backup. An unexpected setup page is a reason to stop and recheck the volume and login file.
 - Logs now live in the data volume, under `logs/`. The old `logs` volume is no longer used. List it with `docker volume ls` (its name ends in `_logs`) and remove it with `docker volume rm` when you no longer want the old log files.
-- If your Compose project has a fixed name (a `name:` line or `-p`), keep using it, so Docker finds the same volume.
 
 ## From a Docker container of version 2.2.0 or older
 
 This applies to the image tags `2.2.0` and older, and to a Compose checkout of that age. These versions wrote the login (`credentials.json`) and the saved settings (`config.env`) into the container itself, at `/app/`, not into the data volume. A new container on the old volume therefore has your magnets and trackers, but shows the first-run setup page and default settings.
 
-To keep the login and settings, copy the two files out **before you remove the old container** (a stopped container is fine). With the two-container Compose file the container to copy from is `bind-rss`:
+To keep the login and settings, copy the two files out **before you remove the old container** (a stopped container is fine). Use a fresh private directory outside the checkout so you cannot accidentally import a stale settings file. With the two-container Compose file the container to copy from is `bind-rss`:
 ```bash
-docker cp OLD-CONTAINER:/app/credentials.json ./credentials.json
-docker cp OLD-CONTAINER:/app/config.env ./config.env
+mkdir -m 700 bind-transfer && cd bind-transfer &&
+  docker cp OLD-CONTAINER:/app/credentials.json ./credentials.json &&
+  docker cp OLD-CONTAINER:/app/config.env ./config.env
 ```
-`config.env` only exists if you saved settings; skip it if the command says there is no such file. Then put the files into the data volume (here `bind_data`; use your folder instead if you mount a folder) and start the new container:
+`config.env` only exists if you saved settings; skip it if the command says there is no such file. Stop if the login copy failed. Replace `bind_data` below with the **existing** volume name or absolute bind-mount path. Copy the files and check that they match before starting the new container:
 ```bash
-docker run --rm -v bind_data:/data -v "$PWD":/src:ro alpine sh -c 'cp /src/credentials.json /data/; [ ! -f /src/config.env ] || cp /src/config.env /data/'
+docker run --rm -v bind_data:/data -v "$PWD":/src:ro alpine sh -ec '
+  cp /src/credentials.json /data/
+  cmp /src/credentials.json /data/credentials.json
+  if [ -f /src/config.env ]; then
+    cp /src/config.env /data/
+    cmp /src/config.env /data/config.env
+  fi
+'
 ```
-The new container sets the files' owner on start. Delete the two copies in your current folder afterwards: `credentials.json` holds your password hash.
+If any command fails, keep the old container and correct the error before continuing. The new container sets the files' owner on start. Delete the two copies in your current folder afterwards: `credentials.json` holds your password hash.
 
 If the old container is already gone, nothing else is lost: start the new container, open the web page **straight away** and create the account again (the first person to open the page creates it), then set your settings again.
 
@@ -119,7 +132,7 @@ If a volume is still mounted there, the container log now says so at start: look
 
 ## Going back to 3.0.0-rc.2 or older after upgrading
 
-From this version on, the login file `credentials.json` has a new format (version 4: the password is stored as an Argon2id hash, and sign-in sessions are recorded in it). Older BIND versions refuse a file in the new format, and then nobody can sign in.
+Starting with 3.0.0-rc.3, the login file `credentials.json` has a new format (version 4: the password is stored as an Argon2id hash, and sign-in sessions are recorded in it). Older BIND versions refuse a file in the new format, and then nobody can sign in.
 
 The first time the new version reads an older `credentials.json`, it keeps a copy of the file as it was, `credentials.json.pre-v4`, next to it in the data folder. To go back to an older image:
 

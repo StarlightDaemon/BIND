@@ -10,7 +10,7 @@
 BIND is a self-hosted audiobook metadata archiver. It collects release metadata on a schedule, stores it in SQLite, and serves it as an RSS feed and a searchable web page. It runs as **one Docker container**: pull the image, attach one folder for storage, open the web page.
 
 > [!NOTE]
-> **BIND is a Docker-first project since December 2026.** The Docker image is the product. The older install paths (Proxmox LXC installer, shell installers, systemd units) were removed; v2.2.0 is the last release that carried them, and [docs/MIGRATION.md](docs/MIGRATION.md) explains how to move such an install into a container. The first release of the new line will be 3.0.0. Until then the `latest` image follows the `main` branch and can change. The plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
+> **BIND is a Docker-first project since December 2026.** The Docker image is the product. The older install paths (Proxmox LXC installer, shell installers, systemd units) were removed; v2.2.0 is the last release that carried them, and [docs/MIGRATION.md](docs/MIGRATION.md) explains how to move such an install into a container. The first release of the new line will be 3.0.0. The `edge` image follows `main`. Until 3.0.0 ships, `latest` stays on an earlier amd64 build. The new sign-in features and admin command require `3.0.0-rc.3` or later. The plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Quick start
 
@@ -24,7 +24,7 @@ docker run -d \
   starlightdaemon/bind:latest
 ```
 
-Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. The container log repeats this reminder at every start until the account exists, and the security log records the address that created it. The password needs 12 to 256 characters; a commonly used password, or one that contains the user name, is refused. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
+Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. On `3.0.0-rc.3` and later, the container log repeats this reminder at every start until the account exists, and the security log records the address that created it. The password needs 12 to 256 characters; a commonly used password, or one that contains the user name, is refused. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
 
 With Docker Compose, use [`platforms/generic/compose.yaml`](platforms/generic/compose.yaml):
 
@@ -79,10 +79,12 @@ Proxmox LXC, the shell installers, systemd and a manual Python setup are retired
 - **Container settings:** `PUID`, `PGID`, `UMASK` and `TZ` are read at start ([Container settings](docs/CONFIGURATION.md#container-settings)). App settings belong on the Settings page. If you set one as a container variable instead, the Settings page shows it as locked until you remove the variable.
 - **Processor type:** `latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is checked in an emulator only and has not yet run on real ARM hardware. The image is about 300 MB.
 - **Tags:** use `latest`. Until 3.0.0 is released it is the last build of the `main` branch from December 2026; after that, `latest` means the newest release. `edge` follows the `main` branch (unreleased work, also built for arm64), and `3.0.0`-style tags will stay on one release. The version tags up to `2.2.0` are the legacy image: it runs as one fixed user, ignores `PUID` and `PGID`, and this page does not describe it.
-- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. A forgotten password is reset from the Docker host with `docker exec -it bind python -m src.admin reset-password` (see [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command)). The first person to open the page creates the administrator account, so open it right away. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
+- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. On `3.0.0-rc.3` and later, reset a forgotten password from the Docker host with `docker exec -it bind python -m src.admin reset-password` (see [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command)). The first person to open the page creates the administrator account, so open it right away. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
 
 <details>
 <summary><b>Build from source</b></summary>
+
+For an existing two-container installation, follow [the migration steps](docs/MIGRATION.md#from-the-older-two-container-compose-file) before starting the new container. The commands below are for a fresh checkout.
 
 ```bash
 git clone https://github.com/StarlightDaemon/BIND.git
@@ -90,7 +92,7 @@ cd BIND
 docker compose up -d
 ```
 
-This builds the same image as the published one (`docker/Dockerfile.single`) from your checkout and runs it as one container named `bind`. If you used the older two-container version of this Compose file, add `--build --remove-orphans` once; see [the migration notes](docs/MIGRATION.md#from-the-older-two-container-compose-file).
+This builds the same image as the published one (`docker/Dockerfile.single`) from your checkout and runs it as one container named `bind`.
 
 </details>
 

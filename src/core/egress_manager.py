@@ -20,6 +20,10 @@ def redact_proxy(url: str) -> str:
     """Strip user:pass@ from a proxy URL for safe logging."""
     try:
         parsed = urlparse(url)
+        # A raw /, ? or # in userinfo can make the parser treat part of
+        # the password as the port. Never log an ambiguous authority.
+        if url.count("@") != parsed.netloc.count("@"):
+            return "<invalid proxy>"
         host = parsed.hostname
         if host is None:
             return "<invalid proxy>"

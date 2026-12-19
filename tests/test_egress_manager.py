@@ -344,3 +344,27 @@ def test_both_transports_bound_response_bytes_before_parsing(monkeypatch):
     with pytest.raises(ValueError, match="size limit"):
         egress._buffer_cloud_response(response)
     response.close.assert_called_once()
+
+
+@pytest.mark.parametrize("delimiter", ["/", "?", "#"])
+def test_proxy_cooldown_never_logs_partial_userinfo(delimiter, caplog):
+    proxy = f"http://first:1234{delimiter}rest@proxy.example:8080"
+    ProxyPool([proxy]).mark_failed(proxy)
+    assert "marked unhealthy" in caplog.text
+    assert "first" not in caplog.text
+    assert "1234" not in caplog.text
+
+
+def test_transport_errors_do_not_echo_proxy_credentials(caplog):
+    from src.core.retry import RetryEngine
+
+    proxy = "http://sample:synthetic@proxy.example:8080"
+    manager = _make_manager([proxy])
+    manager._retry_engine = RetryEngine()
+    manager._cffi_session.get.side_effect = ValueError(proxy)
+    manager._cloudscraper.get.side_effect = ValueError(proxy)
+    with pytest.raises(FetchExhausted):
+        manager.fetch("https://source.example/")
+    assert "ValueError" in caplog.text
+    assert "proxy.example" in caplog.text
+    assert "synthetic" not in caplog.text

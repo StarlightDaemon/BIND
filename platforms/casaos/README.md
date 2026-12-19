@@ -58,7 +58,7 @@ Do not add app settings (target URL, scrape interval, proxies, login) as environ
 
 ## Update
 
-The file uses the `latest` tag, which is rebuilt on every push to the main branch. Pull the new image by re-creating or updating the app (the exact action name is not verified). A fixed version tag (3.0.0 is planned) is not available yet. In a store, `latest` also disables the store's update check.
+The file uses the `latest` tag, which stays on the earlier amd64 build until 3.0.0 ships and then tracks stable releases. The `edge` tag follows the main branch. Pull the new image by re-creating or updating the app (the exact action name is not verified). A fixed version tag (3.0.0 is planned) is not available yet. In a store, `latest` also disables the store's update check.
 
 ## Not verified
 

@@ -21,21 +21,39 @@ def test_migrate_skips_files_without_date_in_name(tmp_path):
     assert count == 0  # skipped the bad filename
 
 
-def test_migrate_warns_on_oserror_opening_file(tmp_path, caplog):
-    import logging
+def test_migrate_stops_on_read_error_and_can_be_retried(tmp_path, caplog):
+    from contextlib import closing
 
     from src.core.migrate import migrate
 
-    magnet_dir = tmp_path / "magnets"
-    magnet_dir.mkdir()
-    (magnet_dir / "magnets_2024-01-01.txt").write_text(
-        "magnet:?xt=urn:btih:abc123def456789012345678901234567890abcd&dn=Test\n"
-    )
-    db_path = str(tmp_path / "bind.db")
-    with caplog.at_level(logging.WARNING, logger="migrate"):
-        with patch("builtins.open", side_effect=OSError("permission denied")):
-            migrate(str(magnet_dir), db_path)
-    assert any("Skipping" in r.message for r in caplog.records)
+    first = tmp_path / "magnets_2024-01-01.txt"
+    second = tmp_path / "magnets_2024-01-02.txt"
+    first.write_text(f"magnet:?xt=urn:btih:{'a' * 40}&dn=First\n")
+    second.write_text(f"magnet:?xt=urn:btih:{'b' * 40}&dn=Second\n")
+    db = str(tmp_path / "bind.db")
+    real_open = open
+
+    def read_file(path, **kwargs):
+        if str(path) == str(second):
+            raise PermissionError("permission denied")
+        return real_open(path, **kwargs)
+
+    caplog.set_level("INFO", logger="migrate")
+    with patch("builtins.open", side_effect=read_file), pytest.raises(PermissionError):
+        migrate(str(tmp_path), db)
+    assert second.name in caplog.text
+    assert "Migration complete" not in caplog.text
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0] == 0
+        migrate(str(tmp_path), db)
+        assert conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0] == 2
+
+
+def test_missing_input_directory_is_an_error(tmp_path):
+    from src.core.migrate import migrate
+
+    with pytest.raises(FileNotFoundError):
+        migrate(str(tmp_path / "missing"), str(tmp_path / "bind.db"))
 
 
 def test_migrate_rollback_on_executemany_error(tmp_path):
@@ -136,3 +154,17 @@ def test_import_into_existing_archive_is_repeatable(tmp_path):
         assert {r["title"] for r in store.recent()} == {"Prior book", "Imported"}
     finally:
         store.close()
+
+
+def test_migrate_reports_unrecognized_lines_without_logging_content(tmp_path, caplog):
+    from src.core.migrate import migrate
+
+    (tmp_path / "magnets_2026-01-02.txt").write_text(
+        f"magnet:?xt=urn:btih:{'b' * 40}&dn=Imported\n\nprivate-invalid-line\n"
+    )
+    caplog.set_level("INFO", logger="migrate")
+    migrate(str(tmp_path), str(tmp_path / "bind.db"))
+    assert "Verified 1 imported hashes" in caplog.text
+    assert "Skipped 1 unrecognized" in caplog.text
+    assert "private-invalid-line" not in caplog.text
+    assert "Migration complete" not in caplog.text

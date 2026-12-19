@@ -5,9 +5,9 @@
 # To run the published image without building, use platforms/generic/compose.yaml.
 #
 # Upgrading from the older two-container version of this file
-# (bind-daemon and bind-rss)? Run:
-#   docker compose up -d --build --remove-orphans
-# Your data volume is reused. See docs/MIGRATION.md.
+# (bind-daemon and bind-rss)? Follow docs/MIGRATION.md before replacing
+# either container. Keep the Compose project name and rescue any login
+# and settings stored only inside the old web container.
 services:
   bind:
     build:

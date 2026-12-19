@@ -297,7 +297,7 @@ class TestControlCharacters:
         fresh_store._conn.execute(
             "INSERT INTO magnets (info_hash, title, collected_date, collected_at)"
             " VALUES (?, ?, ?, ?)",
-            (HASH_A, "Bad\x01Title\x0b End", "2024-01-01", "2024-01-01T00:00:00.000Z"),
+            (HASH_A, "Bad\x01Title\x0b\ufffe\uffff End", "2024-01-01", "2024-01-01T00:00:00.000Z"),
         )
         resp = client.get("/feed.xml")
         root = ET.fromstring(resp.data)
