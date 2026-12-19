@@ -326,7 +326,10 @@ ruff check src/ tests/
 ruff format --check src/ tests/
 mypy src/
 pip-audit -r requirements.txt
+pip-audit -r requirements-dev.txt
 ```
+
+Docker and CI use the runtime pins in `requirements.txt`. After changing runtime dependencies in `pyproject.toml`, run `uv lock` and then the `uv export` command in the header of `requirements.txt`. Commit both generated files together. Run `python -m pytest tests/test_runtime_pins.py --no-cov` to check them.
 
 ---
 
