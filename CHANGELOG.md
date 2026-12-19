@@ -11,6 +11,9 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
 ### Fixes after 3.0.0-rc.3
 
+- Show a retry prompt if sign-out cannot be confirmed. A failed account write leaves the session available for retry.
+- Save only the selected settings tab, mask saved proxy passwords immediately and allow letters in backup codes on mobile keyboards.
+- Keep Unraid test data separate from existing installations. Document how to back up the installed volume and verify a restore before upgrading.
 - Pin indirect Python runtime dependencies to the same versions in Docker, CI and local development.
 - Update pip and setuptools in both Python image stages and check installed dependencies during the build.
 - Hide ambiguous proxy addresses in cooldown warnings. An unescaped slash, question mark or hash in a password could expose part of it.
@@ -26,7 +29,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Follow `docs/MIGRATION.md` before replacing the old containers to preserve the project name, login and settings.
 - **Logs moved into the data folder** (`/app/data/logs`). A volume mounted at `/app/logs` is no longer used by the published image and can be removed. Old log files are not carried over.
 - Users sign in once after this update (the sign-in cookie changed). Changing the administrator password, or "sign out everywhere", ends every existing session.
-- **The login file has a new format** (`credentials.json` version 4); older versions cannot read it. On the first start, BIND keeps a copy of the old file as `credentials.json.pre-v4` in the data folder. To go back to `3.0.0-rc.2` or older: stop the container, copy `credentials.json.pre-v4` over `credentials.json`, start the old image. A password changed after the upgrade is lost by that. See `docs/MIGRATION.md`.
+- **The login file has a new format** (`credentials.json` version 4); older versions cannot read it. Keep a verified backup before every upgrade. The `credentials.json.pre-v4` file is only the first older login copy and can become stale. See `docs/MIGRATION.md` before rolling back.
 - Before replacing a container created with the old Docker Hub example, preserve it and verify the archive at both `/app/data` and `/opt/bind/data`. The correct volume target is `/app/data`.
 - If the old interactive installer was used with an authenticated proxy, rotate that proxy credential: the installed unit file held it in plain text.
 - Sites that move to a different hostname require an explicit change to `ABB_URL`. The scraper follows same-origin redirects and standard-port HTTP-to-HTTPS upgrades, and limits decoded responses to 8 MiB.
