@@ -16,11 +16,15 @@ interface AuthState {
   noticeTone:    'warning' | 'success';
 }
 
+type LogoutStatus = 'idle' | 'pending' | 'failed';
+
 interface AuthContextValue extends AuthState {
   // Resolves to true when the password was right and a code is needed next.
   login:       (username: string, password: string) => Promise<boolean>;
   loginCode:   (code: string) => Promise<void>;
   logout:      () => Promise<void>;
+  logoutStatus: LogoutStatus;
+  dismissLogoutError: () => void;
   refresh:     () => Promise<void>;
   // The server has already ended this browser's session (password changed,
   // signed out everywhere); show the sign-in page with this sentence.
@@ -136,10 +140,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  // Each page mounts a new shell. Keep an in-flight sign-out across navigation.
+  const [logoutStatus, setLogoutStatus] = useState<LogoutStatus>('idle');
+  const dismissLogoutError = useCallback(() => setLogoutStatus('idle'), []);
+  useEffect(() => {
+    if (!state.authenticated || !state.authEnabled) setLogoutStatus('idle');
+  }, [state.authenticated, state.authEnabled]);
+
   const logout = useCallback(async () => {
-    const result = await auth.logout();
-    if (!result.ok) throw new Error('Sign-out could not be confirmed.');
-    markSignedOut('You are signed out.');
+    const generation = sessionGeneration.current;
+    setLogoutStatus('pending');
+    try {
+      const result = await auth.logout();
+      if (generation !== sessionGeneration.current) return;
+      if (result.ok) {
+        markSignedOut('You are signed out.');
+        return;
+      }
+    } catch {
+      // A failed request leaves the session unconfirmed, just like a refusal.
+    }
+    if (generation === sessionGeneration.current && stateRef.current.authenticated && stateRef.current.authEnabled) {
+      setLogoutStatus('failed');
+    }
   }, [markSignedOut]);
 
   const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: '' })), []);
@@ -150,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ ...state, login, loginCode, logout, refresh: refreshNow, signedOut: markSignedOut, showNotice, clearNotice }}
+      value={{ ...state, login, loginCode, logout, logoutStatus, dismissLogoutError, refresh: refreshNow, signedOut: markSignedOut, showNotice, clearNotice }}
     >
       {children}
     </AuthContext.Provider>
