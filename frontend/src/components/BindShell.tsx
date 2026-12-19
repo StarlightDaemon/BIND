@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ToolShell } from '../fujin/components/ToolShell';
 import type { NavItem } from '../fujin/components/ToolShell';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useAuth } from '../context/AuthContext';
 
 function IconHome()     { return <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1L1 7h2v7h4v-4h2v4h4V7h2L8 1z"/></svg>; }
@@ -33,7 +34,21 @@ interface BindShellProps {
 export function BindShell({ children }: BindShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout, authenticated } = useAuth();
+  const { logout, authenticated, authEnabled } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await logout();
+    } catch {
+      setSignOutFailed(true);
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const navItems: NavItem[] = NAV_ROUTES.map((r) => ({
     icon:    r.icon,
@@ -42,9 +57,10 @@ export function BindShell({ children }: BindShellProps) {
     onClick: () => navigate(r.path),
   }));
 
-  const footer = authenticated ? (
+  const footer = authenticated && authEnabled ? (
     <button
-      onClick={() => { void logout(); }}
+      disabled={signingOut}
+      onClick={handleSignOut}
       style={{
         width:      '100%',
         background: 'transparent',
@@ -57,7 +73,7 @@ export function BindShell({ children }: BindShellProps) {
         textAlign:  'center',
       }}
     >
-      Sign out
+      {signingOut ? 'Signing out…' : 'Sign out'}
     </button>
   ) : undefined;
 
@@ -90,6 +106,15 @@ export function BindShell({ children }: BindShellProps) {
         </>
       )}
     >
+      <ConfirmDialog
+        opened={signOutFailed}
+        title="Sign-out could not be confirmed."
+        confirmLabel="Try again"
+        onCancel={() => setSignOutFailed(false)}
+        onConfirm={handleSignOut}
+      >
+        You may still be signed in. Check your connection and try again before leaving this device.
+      </ConfirmDialog>
       <div style={{ padding: 24 }}>
         {children}
       </div>

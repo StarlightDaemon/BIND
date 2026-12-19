@@ -107,6 +107,10 @@ class TestApi:
     def test_a_typed_password_replaces_the_stored_one(self, settings):
         resp = _save(settings["client"], {"BIND_PROXY": "socks5://alice:fresh@proxy.lan:1080"})
         assert resp.status_code == 200
+        assert resp.get_json()["masked_proxies"] == {
+            "BIND_PROXY": f"socks5://alice:{MASK}@proxy.lan:1080"
+        }
+        assert "fresh" not in resp.get_data(as_text=True)
         assert _stored(settings, "BIND_PROXY") == "socks5://alice:fresh@proxy.lan:1080"
 
     @pytest.mark.parametrize(

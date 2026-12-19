@@ -826,7 +826,10 @@ def api_logout() -> Any:
     signed_in = _authenticated_session()
     sid = session.get("sid")
     if sid and (signed_in or _session_status()[1]):
-        end_session(sid)
+        if not end_session(sid):
+            # Keep the cookie so the browser can retry the same revocation.
+            logger.error("Could not save sign-out to the account file")
+            return jsonify({"ok": False, "message": "Could not save sign-out. Try again."}), 503
     if signed_in:
         log_security_event("LOGOUT", _account_name(), get_client_ip(request))
     session.clear()
@@ -1199,6 +1202,9 @@ def api_settings_post() -> Any:
     return jsonify(
         {
             "ok": True,
+            "masked_proxies": {
+                key: mask_proxies(new_config[key]) for key in PROXY_KEYS if key in changed
+            },
             "message": (
                 "Configuration saved. Changes apply within seconds; "
                 "a scrape that is already running finishes with the old settings." + note
