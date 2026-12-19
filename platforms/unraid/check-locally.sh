@@ -20,21 +20,34 @@ work=${2:?}; hostport=${3:?}
 prefix=${PREFIX:-bind-unraid-check}
 here=$(cd "$(dirname "$0")" && pwd)
 xml=$here/bind.xml
-name=$prefix-bind
-data=$work/appdata
-mkdir -p "$work"
+mkdir -p -- "$work"
+# Never clear the caller's appdata or reuse an existing container by name.
+work=$(cd -- "$work" && pwd -P)
+scratch=$(mktemp -d "$work/bind-check.XXXXXXXX")
+name=$prefix-${scratch##*.}-bind
+data=$scratch/appdata
+container=''
 step() { printf '\n== %s\n' "$*"; }
 ok() { printf '   ok: %s\n' "$*"; }
 bad() { printf '   FAILED: %s\n' "$*"; failures=$((failures + 1)); }
 failures=0
 
-helper() { docker run --rm --user 0:0 -v "$data:/d" --entrypoint sh "$image" -c "$1"; }
+helper() { docker run --pull=never --network none --rm --user 0:0 -v "$data:/d" --entrypoint sh "$image" -c "$1"; }
+remove_container() {
+    if [[ -n $container ]]; then
+        docker rm -f "$container" >/dev/null || return 1
+        container=''
+    fi
+}
+
 cleanup() {
-    set +e
-    docker rm -f "$name" >/dev/null 2>&1
-    [[ -d $data ]] && helper 'rm -rf /d/* /d/.[!.]*' >/dev/null 2>&1
-    rmdir "$data" 2>/dev/null
-    return 0
+    remove_container || return 1
+    if [[ -d $data && ! -L $data ]] && ! rmdir "$data" 2>/dev/null; then
+        helper 'find /d -mindepth 1 -delete' || return 1
+        rmdir "$data"
+    fi
+    rm -f "$scratch/args"
+    rmdir "$scratch"
 }
 trap cleanup EXIT
 
@@ -65,9 +78,11 @@ PY
 }
 
 run_it() {
-    mapfile -t args < <(build_args "${1:-}")
-    docker rm -f "$name" >/dev/null 2>&1 || true
-    docker run -d "${args[@]}" "$image" >/dev/null
+    # Capture the ID before starting so a port conflict can also be cleaned up.
+    build_args "${1:-}" > "$scratch/args" || return 1
+    mapfile -t args < "$scratch/args"
+    container=$(docker create --pull=never "${args[@]}" "$image") || return 1
+    docker start "$container" >/dev/null || return 1
     for _ in $(seq 1 90); do
         s=$(docker inspect --format '{{.State.Status}}/{{.State.Health.Status}}' "$name")
         [[ $s == running/healthy ]] && return 0
@@ -78,18 +93,19 @@ run_it() {
 }
 
 fresh() { # fresh Unraid-style appdata folder: empty, 99:100, mode 0777
-    helper 'rm -rf /d/* /d/.[!.]*' 2>/dev/null || true
-    mkdir -p "$data"; chmod 777 "$data"
+    mkdir "$data"; chmod 777 "$data"
     helper 'chown 99:100 /d'
 }
 
 step "command built from the template"
-mapfile -t args < <(build_args "")
+build_args "" > "$scratch/args"
+mapfile -t args < "$scratch/args"
 printf '   docker run -d'; printf ' %q' "${args[@]}"; printf ' %q\n' "$image"
 
 step "fresh folder owned by 99:100"
 fresh
-run_it && ok "healthy" || bad "not healthy"
+run_it
+ok "healthy"
 curl -fsS "http://127.0.0.1:$hostport/health" >/dev/null && ok "/health answers on the published port" || bad "/health"
 stop_timeout=$(docker inspect --format '{{.Config.StopTimeout}}' "$name")
 [[ $stop_timeout == 120 ]] && ok "stop time from Extra Parameters is 120 seconds" || bad "stop time: $stop_timeout"
@@ -114,21 +130,24 @@ key_before=$(helper 'find /d -name "*secret*" -exec md5sum {} +' 2>/dev/null || 
 [[ -n $key_before ]] && ok "secret key file generated" || bad "no secret key file found"
 
 step "remove and add again keeps data and key"
-docker rm -f "$name" >/dev/null
-run_it && ok "healthy again" || bad "not healthy after re-add"
+remove_container
+run_it
+ok "healthy again"
 key_after=$(helper 'find /d -name "*secret*" -exec md5sum {} +' 2>/dev/null || true)
 [[ $key_before == "$key_after" ]] && ok "secret key file unchanged" || bad "secret key changed"
 
 step "PUID/PGID changed to 1234:5678"
-docker rm -f "$name" >/dev/null
-run_it $'PUID=1234\nPGID=5678' && ok "healthy" || bad "not healthy"
+remove_container
+run_it $'PUID=1234\nPGID=5678'
+ok "healthy"
 [[ $(helper 'stat -c %u:%g /d') == 1234:5678 && -z $(helper 'find /d ! -user 1234 -o ! -group 5678') ]] \
     && ok "folder re-owned" || bad "folder not re-owned"
 
 step "data folder owned by root"
-docker rm -f "$name" >/dev/null
+remove_container
 helper 'chown -R 0:0 /d; chmod 755 /d'
-run_it && ok "healthy" || bad "not healthy"
+run_it
+ok "healthy"
 [[ $(helper 'stat -c %u:%g /d') == 99:100 ]] && ok "folder given back to 99:100" || bad "owner not fixed"
 
 step "result"

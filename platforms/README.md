@@ -14,7 +14,7 @@ The `latest` image, which every package here uses, is amd64 only until 3.0.0 is 
 | Unraid | [`unraid/`](unraid/) (`bind.xml`, `check-locally.sh`, `README.md`) | Preliminary: checked locally, not yet run on Unraid. Testable now (owner has hardware). |
 | TrueNAS Community Edition | [`truenas-ce/`](truenas-ce/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | Synology DSM | [`synology-dsm/`](synology-dsm/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
-| OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `bind.env`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | MOS | [`mos/`](mos/) (`docker/BIND.json`, `compose/bind/`, `maintainer.json`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | CasaOS and ZimaOS | [`casaos/`](casaos/) (`docker-compose.yml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | QNAP Container Station | [`qnap/`](qnap/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
