@@ -14,6 +14,8 @@ On 2026-12-19, 1,075 tests passed locally on Python 3.13.5 with 95.33% coverage 
 
 ## Recent Work
 
+- 2026-12-19: PR #13 merged at `3d6b512`. Main CI passed. The follow-up keeps sign-out progress and retry visible across page navigation (F-D19-10). A local backup rehearsal recovered a committed record present only in the SQLite write-ahead log and verified full-text search.
+
 - 2026-12-19: PR #12 merged at `e50eb27`. CI 35 and Docker Publish 26 passed. The published amd64 edge image passed the smoke suite, rc.2 upgrade, proxy and QR sign-in, and database recovery checks. Eight Compose configurations passed local startup and replacement with temporary storage and networking disabled. The follow-up addresses sign-out, settings, Unraid test isolation and recovery (F-D19-6 to F-D19-9). Chrome verified retry after interrupted sign-out, separate tab saves and immediate proxy masking.
 
 - 2026-12-19: PR #11 merged at `01aa9f0`. The follow-up aligns all 27 Python runtime pins (F-D19-5). The local amd64 build passed eleven smoke checks. A disposable account in Chrome completed setup and sign-in through a local reverse proxy. A software QR reader decoded the rendered enrollment code, and a fresh mobile-sized browser signed in with a new authenticator code. Real device and NAS testing remain open.
