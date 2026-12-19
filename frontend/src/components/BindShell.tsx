@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ToolShell } from '../fujin/components/ToolShell';
 import type { NavItem } from '../fujin/components/ToolShell';
@@ -34,21 +34,8 @@ interface BindShellProps {
 export function BindShell({ children }: BindShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout, authenticated, authEnabled } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    setSignOutFailed(false);
-    try {
-      await logout();
-    } catch {
-      setSignOutFailed(true);
-    } finally {
-      setSigningOut(false);
-    }
-  };
+  const { logout, logoutStatus, dismissLogoutError, authenticated, authEnabled } = useAuth();
+  const signingOut = logoutStatus === 'pending';
 
   const navItems: NavItem[] = NAV_ROUTES.map((r) => ({
     icon:    r.icon,
@@ -60,7 +47,7 @@ export function BindShell({ children }: BindShellProps) {
   const footer = authenticated && authEnabled ? (
     <button
       disabled={signingOut}
-      onClick={handleSignOut}
+      onClick={logout}
       style={{
         width:      '100%',
         background: 'transparent',
@@ -107,11 +94,11 @@ export function BindShell({ children }: BindShellProps) {
       )}
     >
       <ConfirmDialog
-        opened={signOutFailed}
+        opened={logoutStatus === 'failed'}
         title="Sign-out could not be confirmed."
         confirmLabel="Try again"
-        onCancel={() => setSignOutFailed(false)}
-        onConfirm={handleSignOut}
+        onCancel={dismissLogoutError}
+        onConfirm={logout}
       >
         You may still be signed in. Check your connection and try again before leaving this device.
       </ConfirmDialog>

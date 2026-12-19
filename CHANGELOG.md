@@ -11,7 +11,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
 ### Fixes after 3.0.0-rc.3
 
-- Show a retry prompt if sign-out cannot be confirmed. A failed account write leaves the session available for retry.
+- Show a retry prompt if sign-out cannot be confirmed, even after switching pages. A failed account write leaves the session available for retry.
 - Save only the selected settings tab, mask saved proxy passwords immediately and allow letters in backup codes on mobile keyboards.
 - Keep Unraid test data separate from existing installations. Document how to back up the installed volume and verify a restore before upgrading.
 - Pin indirect Python runtime dependencies to the same versions in Docker, CI and local development.
