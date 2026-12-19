@@ -1,6 +1,6 @@
 # BIND Roadmap
 
-> **Status, December 2026: BIND is pivoting to a Docker-first project.** This page is the plan. Phases 1 and 2 and the first platform packages are on `main` and in the `latest` image; nothing has a release number yet (3.0.0 will be the first). Decision record: D-006 in `.raiden/state/DECISIONS.md`.
+> **Status, December 2026: BIND is pivoting to a Docker-first project.** This page is the plan. Phases 1 and 2 and the first platform packages are on `main` and in the `latest` image; the 3.0.0 release candidates are available separately through `3.0.0-rc.3`. The first stable Docker-first release is still pending. Decision record: D-006 in `.raiden/state/DECISIONS.md`.
 
 ## Direction
 
@@ -42,20 +42,20 @@ Each phase is one or more loops in `.raiden/state/OPEN_LOOPS.md` (IDs in bracket
 
 Where it started (the image built from `main` on 2026-12-14, measured): one processor type (amd64), 698 MB, a fixed user 1001, two writable folders (`/app/data`, `/app/logs`), health check wired, both processes supervised under `tini`.
 
-Status (December 2026): the user-ID, storage, size, metadata and `TZ` items below are done, and `docker/smoke-test.sh` checks them against a built image. Still open: publishing arm64 and running the smoke test in CI (both are workflow changes and go with Phase 3). The two Dockerfiles were folded into one on 2026-12-15 (D-007), and the Settings page now shows container-set settings as locked.
+Status (December 2026): the user-ID, storage, size, metadata and `TZ` items below are done, and `docker/smoke-test.sh` checks them against a built image. Phase 3 added arm64 publishing and CI smoke tests. Real ARM hardware testing is still open. The two Dockerfiles were folded into one on 2026-12-15 (D-007), and the Settings page now shows container-set settings as locked.
 
 Target:
 
 - **Processor types:** amd64 and arm64 under one image name, so ARM-based NAS models work. 32-bit ARM is out of scope unless every dependency ships wheels for it.
 - **User and group IDs:** honour `PUID` and `PGID` (start as root, fix ownership of the data folder, drop privileges), and also run correctly when the platform sets the user itself (`--user`, Compose `user:`). This removes the "make the folder writable by user 1001" step.
-- **Storage:** one data mount is all a user must provide. Logs go to the container log by default, with file logs optional.
+- **Storage:** one data mount is all a user must provide. File logs live under `/app/data/logs`. The daemon also writes to standard output.
 - **Size and contents:** build compiled dependencies in a build stage and leave compilers out of the final image.
 - **One Dockerfile (done, D-007):** the two Dockerfiles are folded into one, so the image people pull is the image the Compose file runs.
 - **A ready-to-use `compose.yaml`** that pulls the published image, next to the existing build-from-source one.
 - **Metadata:** standard OCI labels (source, version, licence), a documented port and volume list, and `TZ` support.
 - **Tests:** a container smoke test in CI (start, wait for healthy, check `/health`, check that data survives a restart, check both user-ID modes).
 
-### Phase 3: release channels [P3] (needs the owner's approval: CI workflow change)
+### Phase 3: release channels [P3] (workflow in place, stable release pending)
 
 Until this phase, `latest` was rebuilt on every push to `main`, so a NAS that auto-updates would pull unreleased work. The publish workflow now follows the list below, and pushes nothing unless the tests pass, the amd64 image passes the smoke test and the arm64 image starts and reports healthy.
 
@@ -96,10 +96,9 @@ v1.0 through v2.2.0 are the native-install era. Whether to withdraw them from th
 ## Open questions
 
 1. Withdraw or keep the old releases (see above).
-2. Confirm 3.0.0 as the version for the first Docker-first release.
-3. Which two or three extra platforms to add after the first five.
-4. Whether to mirror the image to GitHub Container Registry.
-5. Frontend tests (F6) are still deferred; a container smoke test does not replace them.
+2. Which preliminary platform packages to validate after Unraid.
+3. Whether to mirror the image to GitHub Container Registry.
+4. Frontend tests (F6) are still deferred; a container smoke test does not replace them.
 
 ## Design principles
 

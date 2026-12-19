@@ -166,6 +166,8 @@ when BIND is really reached over HTTPS at that name.
 
 ## Signing in and sessions
 
+The sign-in features in this section apply to `3.0.0-rc.3` and later. The pre-3.0.0 `latest` image still uses the earlier login system.
+
 Each sign-in is a session that BIND records in `credentials.json` in the data folder.
 
 - A session ends after **30 minutes** without anything you do on the page that reaches BIND (opening a page, saving, "Run Now"; switching tabs within a page does not count), and at the latest **7 days** after you signed in. Refreshes the page makes on its own (for example the dashboard's timer) do not keep a session alive. An open page checks once a minute whether it is still signed in; when it is not, it goes to the sign-in page, which says why you were signed out.

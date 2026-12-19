@@ -17,9 +17,9 @@ Before anything is pushed, the workflow runs the tests, runs `docker/smoke-test.
 
 Tag names must look like `v1.2.3` or `v1.2.3-something`. Other tags (`v3`, `v3.0`) do not start the workflow. Push version tags one after the other, not together: two runs at the same moment can race for `latest`.
 
-The tests include the dependency audit. A newly published advisory for a dependency therefore stops every publish, `edge` included, until the dependency is updated.
+The tests include Python dependency audits for both requirements files. A newly published advisory for a dependency therefore stops every publish, `edge` included, until the dependency is updated.
 
-When this scheme first went live, the existing `latest` stayed where it was (the last `main` build of December 2026) and moves again with the first version tag.
+When this scheme first went live, the existing `latest` stayed where it was (the last `main` build of December 2026) and moves again with the first stable version tag. Release candidates leave it unchanged.
 
 ## Before a release
 

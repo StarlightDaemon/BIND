@@ -66,6 +66,8 @@ A variable set on the container (`docker run -e`, Compose `environment:`) beats 
 ### Port 5050 already in use
 Change the host side of the mapping, for example `-p 8080:5050`. The port inside the container stays 5050.
 
+> **Version check** — The session limits, two-step sign-in and `src.admin` commands below require `3.0.0-rc.3` or later. Until 3.0.0 ships, `latest` lacks these features. Back up your data before changing versions and review [the login file rollback procedure](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading).
+
 ### Logged out after every restart
 Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
 

@@ -9,13 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
+### Fixes after 3.0.0-rc.3
+
+- Hide ambiguous proxy addresses in cooldown warnings. An unescaped slash, question mark or hash in a password could expose part of it.
+- Stop flat-file imports on read errors and report skipped nonblank lines without logging their contents.
+- Keep the daemon running if SQLite cannot record scrape history. Filter characters that could make older titles break the RSS feed.
+
 ### Upgrade notes
 
 - **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.
 - **Coming from version 2.2.0 or older, in Docker or native:** those versions kept the login and the saved settings outside the data folder. Copy them across before you remove the old container or install, or you will be asked to set up the account again. Your magnets are not affected. See `docs/MIGRATION.md`.
 - Building from source needs Python 3.11.5 or later. The image build uses Node 24 for the UI.
 - **The image starts differently.** It starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`, the user earlier images ran as) and drops to that user. Set `PUID`/`PGID` to the owner of your data folder instead of changing the folder's owner. Containers started with `--user` keep working.
-- **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Upgrade a checkout-based install with `docker compose up -d --build --remove-orphans`; the data volume is reused. See `docs/MIGRATION.md`.
+- **The repository's Compose file runs one container now.** `docker-compose.yml` builds the published image's recipe and runs a single `bind` container; the two-container variant (`bind-daemon`, `bind-rss`) and the root `Dockerfile` are gone. Follow `docs/MIGRATION.md` before replacing the old containers to preserve the project name, login and settings.
 - **Logs moved into the data folder** (`/app/data/logs`). A volume mounted at `/app/logs` is no longer used by the published image and can be removed. Old log files are not carried over.
 - Users sign in once after this update (the sign-in cookie changed). Changing the administrator password, or "sign out everywhere", ends every existing session.
 - **The login file has a new format** (`credentials.json` version 4); older versions cannot read it. On the first start, BIND keeps a copy of the old file as `credentials.json.pre-v4` in the data folder. To go back to `3.0.0-rc.2` or older: stop the container, copy `credentials.json.pre-v4` over `credentials.json`, start the old image. A password changed after the upgrade is lost by that. See `docs/MIGRATION.md`.
