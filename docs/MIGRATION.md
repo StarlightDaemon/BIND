@@ -134,10 +134,6 @@ If a volume is still mounted there, the container log now says so at start: look
 
 Starting with 3.0.0-rc.3, the login file `credentials.json` has a new format (version 4: the password is stored as an Argon2id hash, and sign-in sessions are recorded in it). Older BIND versions refuse a file in the new format, and then nobody can sign in.
 
-The first time the new version reads an older `credentials.json`, it keeps a copy of the file as it was, `credentials.json.pre-v4`, next to it in the data folder. To go back to an older image:
+Before upgrading, keep a [verified backup](FAQ.md#how-do-i-back-up-bind) for that upgrade. To roll back, stop the new container, restore that snapshot to separate empty storage and use the matching old image. Keep the newer volume untouched. Changes made after the backup will be absent from the restored version.
 
-1. Stop the container.
-2. In the data folder, copy `credentials.json.pre-v4` over `credentials.json`.
-3. Start the container with the older image.
-
-A password changed after the upgrade is lost by this: you sign in with the password you had before the upgrade. Delete `credentials.json.pre-v4` once you are sure you will not go back; it holds the old password hash.
+For a login-only rollback to an image that reads `/app/data/credentials.json`, BIND keeps the **first** older login file as `credentials.json.pre-v4`. A second upgrade does not refresh this copy. It may contain a superseded password or even an older account. Use it only if you know it belongs to the intended pre-upgrade state. With the container stopped and a backup secured, restore it as `credentials.json` on the rollback copy. This does not reverse database or settings changes. Versions 2.2.0 and older used [different file locations](#from-a-docker-container-of-version-220-or-older).
