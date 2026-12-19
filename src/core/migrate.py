@@ -6,7 +6,6 @@ Usage:
 """
 
 import argparse
-import glob
 import logging
 import os
 import re
@@ -51,25 +50,28 @@ def _migrate_files(conn: sqlite3.Connection, magnets_dir: str) -> None:
     for stmt in _SCHEMA_DDL:
         conn.execute(stmt)
 
-    files = sorted(glob.glob(os.path.join(magnets_dir, "magnets_*.txt")))
+    # glob silently ignores directory read errors, including a missing source.
+    files = sorted(name for name in os.listdir(magnets_dir) if _RE_DATE.fullmatch(name))
     if not files:
         logger.info("No magnet files found — nothing to migrate.")
         return
 
     rows: list[tuple[str, str, str, str, None]] = []
-    for path in files:
-        m = _RE_DATE.search(os.path.basename(path))
-        if not m:
-            continue
-        date_str = m.group(1)
+    skipped = 0
+    for name in files:
+        path = os.path.join(magnets_dir, name)
+        date_str = name.removeprefix("magnets_").removesuffix(".txt")
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
                 for line in f:
                     row = _parse_line(line, date_str)
                     if row:
                         rows.append(row)
+                    elif line.strip():
+                        skipped += 1
         except OSError as e:
-            logger.warning(f"Skipping {path}: {e}")
+            logger.error("Migration stopped while reading %s: %s", path, e)
+            raise
 
     parsed = len(rows)
     hashes = list({r[0] for r in rows})
@@ -103,7 +105,12 @@ def _migrate_files(conn: sqlite3.Connection, magnets_dir: str) -> None:
         raise
 
     logger.info(f"Verified {verified} imported hashes")
-    logger.info("Migration complete. Flat files are untouched — archive or delete manually.")
+    if skipped:
+        logger.warning(
+            "Skipped %d unrecognized nonblank lines. Keep and review the originals.", skipped
+        )
+        return
+    logger.info("Migration complete. Keep the original files until you verify the archive.")
 
 
 if __name__ == "__main__":
