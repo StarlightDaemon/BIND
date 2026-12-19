@@ -6,7 +6,7 @@ This package is one Compose file for the generic image `starlightdaemon/bind`, f
 
 ## Check your model first
 
-The image is **amd64 only today**. arm64 is planned. UGREEN says the DXP models that support Docker (DXP4800 Plus, DXP4800 Pro, DXP4800 GT, DXP2800 GT, DXP6800 Pro, DXP8800 Plus, DXP480T Plus) are x86-64 and fit. The DH4300 Plus supports Docker but is ARM64, so it needs the arm64 image. The DH2300 has no official Docker support. The model list is from a UGREEN page that mixes names (DXP6800 Pro and Ultra), so check your model on UGREEN's site.
+The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing, [choose an arm64 image](../README.md#choosing-an-image) before starting the project. UGREEN says the DXP models that support Docker (DXP4800 Plus, DXP4800 Pro, DXP4800 GT, DXP2800 GT, DXP6800 Pro, DXP8800 Plus, DXP480T Plus) are x86-64 and fit. The DH4300 Plus supports Docker but is ARM64, so it needs the arm64 image. The DH2300 has no official Docker support. The model list is from a UGREEN page that mixes names (DXP6800 Pro and Ultra), so check your model on UGREEN's site.
 
 ## Install
 
@@ -62,7 +62,7 @@ What this does not prove: nothing ran on a UGREEN NAS or in the UGOS Pro Project
 
 ### Checklist for a test on a real UGREEN NAS
 
-1. Model is an x86-64 DXP model; note the UGOS Pro and Docker app versions.
+1. Record the model, CPU architecture, image tag, UGOS Pro version and Docker app version.
 2. Check where the Docker shared folder really is; create `bind/data` in it.
 3. **Docker > Project > Create**: paste the file, **Deploy**.
 4. `http://<nas-ip>:5050` opens; `/health` answers; create the login. Note whether 5050 is free (`ss -tlnp`).

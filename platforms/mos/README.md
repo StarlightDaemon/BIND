@@ -2,7 +2,7 @@
 
 Status: preliminary and untested, 2026-12-14. Written from MOS's documentation and the source of its API. Never run on MOS. The Compose file has since been started locally with a locally built image (see "Checked locally"); it has not run on MOS.
 
-MOS is young (public alpha in 2025, version 0.6.4-stable on 2026-12-05) and still changing, so the template format may change. This folder holds two drafts for the generic image `starlightdaemon/bind` (amd64 only today). MOS on ARM is experimental, and BIND has no arm64 image yet.
+MOS is young (public alpha in 2025, version 0.6.4-stable on 2026-12-05) and still changing, so the template format may change. This folder holds two drafts for the generic image `starlightdaemon/bind`. The Compose template lists amd64. MOS on ARM is experimental. See [image selection](../README.md#choosing-an-image) for the distinction between template support and arm64 image availability.
 
 ## What is here
 

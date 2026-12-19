@@ -31,7 +31,7 @@ A package in this folder lets someone install BIND by hand. Being listed in a pl
 
 ## What helps every platform
 
-Run-as support (`PUID`/`PGID` and `--user`) is done in the image. Fixed version tags do not exist yet for the Docker-first image (3.0.0 is planned); the TrueNAS catalog and the CasaOS store want one. The arm64 build is still missing, and it blocks Synology Value and J models, Raspberry Pi owners on OpenMediaVault and umbrelOS, and ARM MOS.
+Run-as support (`PUID`/`PGID` and `--user`) is done in the image. The [release candidates and edge builds](README.md#choosing-an-image) include arm64. Physical ARM testing and a stable 3.0.0 tag are still pending. Check each catalog’s architecture requirements before changing template metadata.
 
 ## Not verified
 

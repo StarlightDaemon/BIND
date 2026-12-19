@@ -2,7 +2,7 @@
 
 Status: preliminary and untested as a package, 2026-12-14. The image itself is smoke-tested on the development branch. This Compose file has not been run on every kind of host.
 
-This is the plain way to run BIND: pull the one image and start it. It works on any machine with Docker and Docker Compose. For hosts that are not NAS systems (a Linux server, a VM, a mini PC) it is unsupported but expected to work. The image is amd64 only today. arm64 is planned.
+This is the plain way to run BIND: pull the one image and start it. Use a Linux Docker host with Docker Compose and a matching image architecture. For hosts that are not NAS systems (a Linux server, a VM, a mini PC) it is unsupported but expected to work. The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing, [choose an arm64 image](../README.md#choosing-an-image) before starting the project.
 
 ## Run it
 
