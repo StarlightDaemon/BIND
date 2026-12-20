@@ -6,7 +6,7 @@ This package is one Compose file for the generic image `starlightdaemon/bind`, f
 
 ## Check your model first
 
-The image is **amd64 only today**. arm64 is planned. QNAP lists Docker support for 64-bit x86 and 64-bit ARM NAS (and some 32-bit ARM). x86 models (Intel and AMD) fit. ARM models need the arm64 image, and 32-bit ARM cannot run it at all. Over SSH, `uname -m` says `x86_64` (fits) or `aarch64` (wait for arm64). Which individual QNAP models are ARM was not checked.
+The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing, [choose an arm64 image](../README.md#choosing-an-image) before starting the project. QNAP lists Docker support for 64-bit x86 and 64-bit ARM NAS (and some 32-bit ARM). x86 models (Intel and AMD) fit. ARM models need the arm64 image, and 32-bit ARM cannot run it at all. Over SSH, `uname -m` says `x86_64` (fits) or `aarch64` (requires an arm64 build). Which individual QNAP models are ARM was not checked.
 
 ## Install
 
@@ -61,7 +61,7 @@ What this does not prove: nothing ran on a QNAP, in Container Station's Create s
 
 ### Checklist for a test on a real QNAP
 
-1. `uname -m` says `x86_64`; note the QTS or QuTS hero and Container Station versions.
+1. Record `uname -m`, the image tag, and the QTS or QuTS hero and Container Station versions.
 2. Check the `Container` shared folder exists; create `bind/data` in it.
 3. **Applications > Create**: paste the file, **Validate**, **Create**. Does the web URL port setting work?
 4. `http://<nas-ip>:5050` opens; `/health` answers; create the login.

@@ -6,12 +6,12 @@ This package is one Compose file for the generic image `starlightdaemon/bind`, f
 
 ## Check your model first
 
-The image is **amd64 only today**. arm64 is planned.
+The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing, [choose an arm64 image](../README.md#choosing-an-image) before starting the project.
 
 - Plus-series models (for example DS923+, DS224+) use Intel or AMD x86-64 and fit.
-- Many cheaper Value and J models (for example DS124, DS223, DS423, DS223j) use ARM (aarch64). They cannot run BIND until the arm64 image exists.
+- Many cheaper Value and J models (for example DS124, DS223, DS423, DS223j) use ARM (aarch64). Check that your model supports Container Manager.
 - 32-bit ARM models cannot run Container Manager at all.
-- To check: enable SSH (Control Panel, Terminal & SNMP) and run `uname -m`. `x86_64` works. `aarch64` has to wait for the arm64 image.
+- To check: enable SSH (Control Panel, Terminal & SNMP) and run `uname -m`. `x86_64` works. `aarch64` needs an arm64 build.
 
 The model lists in the research are third-party and partly from search snippets, so treat them as a guide only.
 
@@ -84,7 +84,7 @@ What this does not prove: nothing ran on a Synology, on DSM's own ACL handling, 
 
 ### Checklist for a test on a real Synology
 
-1. `uname -m` says `x86_64`; Container Manager is installed; note DSM and Container Manager versions.
+1. Record `uname -m`, the image tag, and the DSM and Container Manager versions.
 2. Create `/volume1/docker/bind/data` in File Station. Create the Project with the file and start it. Does it start with the folder missing (try once without it)?
 3. Open `http://<nas-ip>:5050`, create the login. `curl http://<nas-ip>:5050/health` answers.
 4. Over SSH: `ls -ln /volume1/docker/bind/data` and `docker top bind` (or `ps`) show which user the app runs as and which owner the files have.

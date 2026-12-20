@@ -10,9 +10,11 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-On 2026-12-19, 1,075 tests passed locally on Python 3.13.5 with 95.33% coverage with built frontend assets. Ruff, mypy, the frontend production build and the Python and npm dependency audits passed. The local amd64 image passed the eleven-part smoke suite, start check and Unraid template simulation.
+On 2026-12-19, 1,075 tests passed locally on Python 3.13.5 with 95.40% coverage with built frontend assets. Ruff, mypy, the frontend production build and the Python and npm dependency audits passed. The local amd64 image passed the eleven-part smoke suite, start check and Unraid template simulation.
 
 ## Recent Work
+
+- 2026-12-19: PR #14 merged at `72aaee5`. Main CI and Docker Publish passed. Both platform image revisions match the merge. Chrome verified the delayed sign-out retry across navigation on the published amd64 build. Legacy import, search after restart, upgrade, rollback and WAL recovery passed. The platform follow-up clarifies ARM image selection (b123d74) and fixes the Unraid log check (F-D19-11). Physical Unraid and ARM validation remain open.
 
 - 2026-12-19: PR #13 merged at `3d6b512`. Main CI passed. The follow-up keeps sign-out progress and retry visible across page navigation (F-D19-10). A local backup rehearsal recovered a committed record present only in the SQLite write-ahead log and verified full-text search.
 

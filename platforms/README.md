@@ -4,7 +4,11 @@ This folder holds thin install packages for running BIND on NAS and home-server 
 
 **One image, thin packages.** BIND ships as one generic Docker image, `starlightdaemon/bind`. There is no per-platform image. A package here is only a template, a Compose file and a short install guide that tells a platform how to run that one image. Packages do not change how BIND works. App settings (target URL, scrape interval, proxies, login) live on BIND's Settings page. A package must not set them as variables, because a variable set on the container locks that setting.
 
-The `latest` image, which every package here uses, is amd64 only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64 (checked in an emulator only).
+## Choosing an image
+
+The packages default to `starlightdaemon/bind:latest`. Until 3.0.0 ships, this tag points to an older amd64-only build. The 3.0.0 release candidates and `edge` include both amd64 and arm64. CI checks arm64 startup under emulation. Physical ARM hardware and individual NAS platforms still need validation.
+
+For a 64-bit ARM test on a Docker host that accepts Compose, change the service's `image:` to `starlightdaemon/bind:edge` before starting it, or select a [specific candidate](../docs/RELEASING.md#what-gets-published-and-when) for a repeatable test. A candidate may predate fixes on `edge`. Use separate storage and a free host port. Add `SCRAPING_ENABLED: "false"` to the service's environment for an offline trial. The CasaOS and MOS Compose catalog entries still list only amd64. There is no 32-bit ARM image.
 
 ## Status
 
@@ -28,6 +32,6 @@ The old template `unraid/bind.xml` in the repository root was removed in Decembe
 
 The shared icon is [`unraid/icon.png`](unraid/icon.png) (drawn from `unraid/icon.svg`). It is a first draft; replace both files to change it everywhere.
 
-Getting listed in a platform's app store is a separate step from having a package here, and several stores want things the project does not have yet (a fixed version tag, an arm64 image, a repository of their own). [`NEXT.md`](NEXT.md) has the short version.
+Getting listed in a platform's app store is a separate step from having a package here, and several stores want things the project does not have yet (a stable version tag, hardware validation, a repository of their own). [`NEXT.md`](NEXT.md) has the short version.
 
 What to build next is in [`NEXT.md`](NEXT.md). The overall plan is in the roadmap, [`docs/ROADMAP.md`](../docs/ROADMAP.md).

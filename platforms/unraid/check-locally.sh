@@ -125,7 +125,8 @@ admin=$(docker exec "$name" python -c 'from src.config_manager import LiveConfig
 [[ $admin == "'' ''" ]] && ok "blank allowed IPs / trusted proxies read as unset (built-in defaults apply)" || bad "admin values: $admin"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$hostport/")
 [[ $code == 200 || $code == 302 ]] && ok "web page reachable from the host's private address (HTTP $code)" || bad "web page answered HTTP $code"
-docker logs "$name" 2>&1 | grep -q 'Interval: 60m' && ok "log shows the default scrape interval (60m)" || bad "default interval not in log"
+# Read the full stream so an early grep exit cannot trip pipefail in docker logs.
+docker logs "$name" 2>&1 | grep -F 'Interval: 60m' >/dev/null && ok "log shows the default scrape interval (60m)" || bad "default interval not in log"
 key_before=$(helper 'find /d -name "*secret*" -exec md5sum {} +' 2>/dev/null || true)
 [[ -n $key_before ]] && ok "secret key file generated" || bad "no secret key file found"
 
