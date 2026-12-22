@@ -1,17 +1,18 @@
-# PRELIMINARY: checked locally with a locally built image, never run on MOS.
+# Preliminary. Create a dedicated directory and set APP_DATA before starting.
 services:
   bind:
     image: starlightdaemon/bind:latest
-    container_name: bind
     restart: unless-stopped
-    stop_grace_period: 2m # lets a running scrape finish before the container is stopped
+    stop_grace_period: 2m
     ports:
       - "${PORT:-5050}:5050"
     environment:
-      - TZ=${TZ:-Etc/UTC}
-      - PUID=${PUID:-}
-      - PGID=${PGID:-}
-      - BASE_URL=${BASE_URL:-}
-      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-}
+      TZ: "${TZ:-Etc/UTC}"
+      PUID: "${PUID:-500}"
+      PGID: "${PGID:-500}"
     volumes:
-      - ${APP_DATA:-/mnt/cache/appdata/bind}:/app/data
+      - type: bind
+        source: "${APP_DATA:?Set APP_DATA to an existing dedicated BIND directory}"
+        target: /app/data
+        bind:
+          create_host_path: false
