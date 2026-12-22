@@ -14,6 +14,8 @@ On 2026-12-19, 1,075 tests passed locally on Python 3.13.5 with 95.40% coverage 
 
 ## Recent Work
 
+- 2026-12-22: P4 MOS templates use consistent ownership defaults and explicit Compose storage. A local builder stages Docker and optional Compose directories from committed files. [Local results](../../platforms/mos/README.md#checked-locally-on-2026-12-22) cover synthetic data on amd64. MOS Hub remains untested and unpublished.
+
 - 2026-12-19: PR #14 merged at `72aaee5`. Main CI and Docker Publish passed. Both platform image revisions match the merge. Chrome verified the delayed sign-out retry across navigation on the published amd64 build. Legacy import, search after restart, upgrade, rollback and WAL recovery passed. The platform follow-up clarifies ARM image selection (b123d74) and fixes the Unraid log check (F-D19-11). Physical Unraid and ARM validation remain open.
 
 - 2026-12-19: PR #13 merged at `3d6b512`. Main CI passed. The follow-up keeps sign-out progress and retry visible across page navigation (F-D19-10). A local backup rehearsal recovered a committed record present only in the SQLite write-ahead log and verified full-text search.

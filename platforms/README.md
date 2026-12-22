@@ -19,7 +19,7 @@ For a 64-bit ARM test on a Docker host that accepts Compose, change the service'
 | TrueNAS Community Edition | [`truenas-ce/`](truenas-ce/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | Synology DSM | [`synology-dsm/`](synology-dsm/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | OpenMediaVault | [`openmediavault/`](openmediavault/) (`bind.yml`, `README.md`) | Preliminary: checked locally, never run on the platform |
-| MOS | [`mos/`](mos/) (`docker/BIND.json`, `compose/bind/`, `maintainer.json`, `README.md`) | Preliminary: checked locally, never run on the platform |
+| MOS | [`mos/`](mos/) ([install](mos/INSTALL.md), [trial builder](mos/README.md#build-a-trial-package)) | Preliminary. Docker and Compose checked locally including upgrades. MOS trial pending |
 | CasaOS and ZimaOS | [`casaos/`](casaos/) (`docker-compose.yml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | QNAP Container Station | [`qnap/`](qnap/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |
 | UGREEN UGOS Pro | [`ugreen/`](ugreen/) (`compose.yaml`, `README.md`) | Preliminary: checked locally, never run on the platform |

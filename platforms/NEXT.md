@@ -25,7 +25,7 @@ A package in this folder lets someone install BIND by hand. Being listed in a pl
 | Unraid Community Applications | Unraid's moderators, through a submission portal | A test on real hardware, an icon, a `ca_profile.xml`, a repository layout the portal accepts (possibly a small repository of its own), `latest` meaning "last release" |
 | TrueNAS apps catalog | The catalog maintainers, by pull request | A fixed version tag (the catalog pins a tag and its digest), a test run of the catalog's own checks |
 | OpenMediaVault Compose examples | The plugin maintainers, by pull request | A test on OpenMediaVault, a small icon |
-| MOS Hub | Nobody: users add a repository address | A small repository of its own with the templates at its root |
+| MOS Hub | Nobody: users add a repository address | [Build the trial directory](mos/README.md#build-a-trial-package), verify both routes in MOS, then prepare a dedicated root repository |
 | CasaOS and ZimaOS store | The store maintainers, by pull request; or nobody for a self-hosted store | A fixed version tag and arm64 for the official store; a repository of its own for a self-hosted store |
 | QNAP, UGREEN, Synology | No open store route for container apps (UGREEN has a developer programme that needs authorization; not verified) | A tested guide and Compose file is the whole job |
 

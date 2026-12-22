@@ -36,3 +36,13 @@ python3 platforms/mos/package.py ../mos-trial --repo StarlightDaemon/BIND-MOS \
 ```
 
 Append `--compose` for the alternative trial. Set APP_DATA before launching it. The builder generates public defaults without reading any environment file. Save stdout outside the package and compare inventories between builds. Repository links are prospective until hosted. A valid digest or fixed version identifies a build, it does not establish release approval or MOS compatibility.
+
+## Checked locally on 2026-12-22
+
+A fresh export produced identical Docker-only and optional Compose package inventories to the working checkout. Both configurations ran on rootless Docker 29.9.2 with Compose 5.6.1 on amd64 using the digest above. The test used isolated names, a local bridge, loopback-only ports, temporary folders and SCRAPING_ENABLED=false. The Docker run used the fields from BIND.json. The Compose run used the rendered service with test overrides. Neither went through the MOS installer.
+
+- Both ran as 500:500 by default and 1201:1301 with an override on host port 15050. Setup, login, sign-out, settings, RSS and search passed with synthetic records.
+- Recreating, switching routes with the old container removed, and upgrading from 3.0.0-rc.3 preserved the account and data. Restoring the stopped synthetic database with the original image and retained account also passed. In a separate run we moved the entire stopped test directory aside and verified it again in a fresh location after interrupting a replacement. This tested directory recovery without copying credentials.
+- Occupied ports, read-only folders and invalid IDs caused startup failures as expected. Corrected runs succeeded. The test disabled restart on negative cases. Both routes had a 120-second stop allowance. Only idle shutdown was measured.
+
+These checks leave Hub installation, remapping in the MOS interface, platform updates, restart after host reboot and ARM behavior unverified.
