@@ -10,9 +10,11 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-On 2026-12-19, 1,075 tests passed locally on Python 3.13.5 with 95.40% coverage with built frontend assets. Ruff, mypy, the frontend production build and the Python and npm dependency audits passed. The local amd64 image passed the eleven-part smoke suite, start check and Unraid template simulation.
+On 2026-12-23, 1,075 tests passed locally on Python 3.13.5 with 95.33% coverage and built frontend assets. Ruff, mypy, the frontend production build, five MOS package checks and Python and npm dependency audits passed. The cached amd64 image at c83cf22 passed the eleven-part smoke suite. The separate start check and Unraid template simulation last passed in the December 19–20 review.
 
 ## Recent Work
+
+- 2026-12-23: Local audit of 18b1cc0 (application and image sources identical to c83cf22). [Twelve follow-ups](OPEN_LOOPS.md#2026-12-23-working-set-review) remain open. Address concurrent settings saves and tracker changes after a failed load first. Review only, with no product changes.
 
 - 2026-12-22: P4 MOS templates use consistent ownership defaults and explicit Compose storage. A local builder stages Docker and optional Compose directories from committed files. [Local results](../../platforms/mos/README.md#checked-locally-on-2026-12-22) cover synthetic data on amd64. MOS Hub remains untested and unpublished.
 

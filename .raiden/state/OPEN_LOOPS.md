@@ -10,7 +10,27 @@
 - **P5 · deferred · gate: owner** · Hand-off to a download client. Restarts when: the owner scopes it (which clients, what is sent, safety rules).
 - **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. A third ignored validator under scripts/governance also reports zod (high) and diff (low). Include it when updating the local tooling. Details in the F-J3 entry below.
 - **F6 · deferred · gate: owner** · The frontend has no tests. Restarts when: the owner holds the scoping conversation (test runner, fixtures, CI). Details in the F6 entry below.
+- **F-D23-1 through F-D23-12 · open · gate: none for local corrections** · [December 23 review](#2026-12-23-working-set-review). Prioritize lost settings and tracker list changes. P4 still gates real platform trials and P3 gates releases.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
+
+## 2026-12-23 working set review
+
+Reviewed 18b1cc0, including the local MOS package. The application and image sources match c83cf22. Each row describes an observed problem and the next check for a fix. The browser cases used synthetic responses with the built frontend. These checks do not decide the frontend test framework (F6).
+
+| ID | Status | Evidence and next check |
+| --- | --- | --- |
+| F-D23-1 | open | In `src/rss_server.py`, two settings writes that read the same snapshot both reported success. Saving threshold 5 erased interval 90. Serialize read, merge and replacement across workers. Repeat with two disjoint changes and check both persist. |
+| F-D23-2 | open | `SettingsPage.tsx` sent a blank tracker list after a failed settings load and a click on Update Trackers. The tracker manager saves that as zero entries. Block writes until loaded and test a failed load followed by retry. |
+| F-D23-3 | open | In `MagnetsPage.tsx`, an earlier search replaced newer results. A failed request left stale rows or an empty message. Logs showed the previous file on tab failure and Metrics reported no runs on a 503. Test delays, errors, retry and browser Back with the displayed query and results checked together. |
+| F-D23-4 | open | In `src/bind.py`, no feed response, low disk and all inserts failing each recorded the same empty outcome as a valid empty feed. Distinguish failures from no changes and cover partial saves in history tests. |
+| F-D23-5 | open | A startup interval of zero or below stalled schedule creation before the first heartbeat. Apply the documented range to startup and reload. Test CLI, environment and file inputs with a bounded wait. |
+| F-D23-6 | open | `src/core/migrate.py` misread literal ampersands and plus signs from the raw v1.0 writer. A 41-digit hash also occupied a valid 40-digit key. Test old and encoded titles, ambiguous lines and exact hash boundaries. Count unresolved items before reporting completion. |
+| F-D23-7 | open | With blank IDs the MOS Compose file selected 500:500 and the image given blank Docker variables selected 1001:1001. Defaults agree. Document blank handling, check the selected data path, and verify actual form behavior under P4. |
+| F-D23-8 | open | Root and generic Compose select different volume names even with the same project. The FAQ restore needs a retained local image and the migration command omits the two-minute stop timeout. Document switching and rollback with the actual mount, recoverable image and matching backup. Check candidate data compatibility before using a moving tag. |
+| F-D23-9 | open | A simulated HTTP 404 removed the only healthy proxy from rotation for 1,800 seconds in `src/core/egress_manager.py`. Distinguish missing pages from transport failures and test both outcomes. |
+| F-D23-10 | open | The Synology guide sends users to Settings for an admin-only trusted proxy key. The configuration guide implies a scraping switch that the page lacks. Scope setup and recovery steps to the selected image version. Check instructions against the corresponding UI and CLI. |
+| F-D23-11 | open | In Chrome the Target URL field had no associated label. Notifications rendered with transparent backgrounds and no status stripe. Associate settings labels and help with inputs, render notices within the theme and check both color schemes. |
+| F-D23-12 | open | A 503 during the session refresh after successful sign-in returned to the form without explanation. A successful password change with sign-in disabled cleared the fields without a message. Verify recovery after interrupted account changes, including a missed reply when enabling two-step sign-in. Preserve existing checks on reused codes. |
 
 ## F1 — ruff format CI failure [closed]
 
