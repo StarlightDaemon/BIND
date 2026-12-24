@@ -56,9 +56,27 @@ fi
 # From here on: the user BIND runs as.
 if ! mkdir -p "$DATA_DIR/logs" 2>/dev/null || ! [[ -w $DATA_DIR && -w $DATA_DIR/logs ]]; then
     fail "the data folder $DATA_DIR is not writable by user $(id -u):$(id -g).
-      Fix it on the host, for example:  chown -R $(id -u):$(id -g) <your data folder>
-      or set PUID and PGID to the owner of that folder."
+      Verify the mounted data path and its permissions. Check PUID and PGID
+      or the user selected by the container platform."
 fi
+# A writable logs folder can still hold a log this user cannot write, for
+# example after a restore. The daemon would then crash at every start, and
+# security events would be lost without a message. Only report it: the fix is
+# one file, so nothing is changed here.
+logs_ok=true
+for name in bind.log security.log; do
+    log=${BIND_LOG_DIR:-$DATA_DIR/logs}/$name
+    if [[ -L $log || ( -e $log && ! -f $log ) ]]; then
+        echo "BIND: $log must be a regular file, not a link or directory.
+      Check the restored path and preserve the original before replacing it." >&2
+        logs_ok=false
+    elif [[ -e $log && ! -w $log ]]; then
+        echo "BIND: the log file $log is not writable by user $(id -u):$(id -g).
+      Check the mounted path and the owner and permissions of this file in the restored copy." >&2
+        logs_ok=false
+    fi
+done
+[[ $logs_ok == true ]] || fail "not started because of the log files named above."
 [[ -w ${HOME:-/nonexistent} ]] || export HOME=/tmp
 
 # A command given to the container replaces the normal start, for example

@@ -371,6 +371,18 @@ def sync_runtime_settings(ctx: DaemonContext) -> None:
             logger.info("Scraper settings changed — used from the next scrape.")
 
 
+def _consume_trigger(ctx: DaemonContext) -> bool:
+    """Remove a queued manual trigger. True only if there was one and it is gone."""
+    if not os.path.exists(ctx.trigger_file):
+        return False
+    try:
+        os.remove(ctx.trigger_file)
+    except OSError as exc:
+        logger.warning("Could not consume manual trigger: %s", exc)
+        return False
+    return True
+
+
 def loop_tick(ctx: DaemonContext) -> None:
     """One iteration of the daemon main loop, extracted for testability (TEST-3)."""
     sync_runtime_settings(ctx)
@@ -381,16 +393,21 @@ def loop_tick(ctx: DaemonContext) -> None:
     # reflects an enable/disable before any (blocking) job below runs.
     ctx.maybe_beat()
     if run_now:
+        # The enable run also serves a manual request queued before it. One made
+        # while it runs leaves a new trigger file and is handled below.
+        if _consume_trigger(ctx):
+            logger.info("Manual trigger combined with the run started by enabling scraping.")
         ctx.run_job()
-    if os.path.exists(ctx.trigger_file):
-        try:
-            os.remove(ctx.trigger_file)
-        except OSError as exc:
-            logger.warning("Could not consume manual trigger: %s", exc)
-            return
+    if _consume_trigger(ctx):
+        # Read the setting again: a job above can run for a long time, and
+        # scraping may have been switched off meanwhile. The web page refuses a
+        # manual run while scraping is off; a trigger left from before is
+        # dropped, not run.
+        if ctx.scraping_enabled:
+            # Apply a disable now so a quick re-enable on the next tick
+            # also restores the schedule and starts its initial collection.
+            sync_scraping_schedule(ctx)
         if not ctx.scraping_enabled:
-            # The web page refuses a manual run while scraping is off; a
-            # trigger file left from before is dropped, not run.
             logger.info("Manual trigger ignored: scraping is switched off.")
             return
         logger.info("Manual trigger detected — running job immediately")

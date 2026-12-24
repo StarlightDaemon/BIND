@@ -11,6 +11,10 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
 ### Fixes after 3.0.0-rc.3
 
+- Keep Unraid trials separate from installed libraries. Refuse startup with a clear diagnostic for unwritable or non-regular restored log files, including symbolic links.
+- Drop manual requests queued before collection was disabled. Combine a pending request with the first collection after enabling.
+- Skip daily files with impossible dates and individual lines with invalid UTF-8. Report incomplete imports with exit code 3.
+
 - Preserve concurrent settings changes and block saves until settings load. Confirm clearing saved trackers.
 - Keep search results, downloads and log tabs in sync. Show failed loads and retries, label form fields and restore notification styling.
 - Help users recover from interrupted sign-in, setup and two-step enrollment. Confirm password changes when sign-in is off.

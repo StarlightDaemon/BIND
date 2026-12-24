@@ -10,7 +10,7 @@ The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and ca
 
 - Port 5050 for the web page and the RSS feed.
 - One data folder, `/mnt/user/appdata/bind`, mounted at `/app/data`.
-- `PUID=99`, `PGID=100` and `UMASK=022`, so the files belong to Unraid's `nobody:users`. These are in Advanced View. Keep PUID and PGID filled in: a cleared field counts as not set, and BIND then runs as 1001 and gives the data folder to that user.
+- `PUID=99`, `PGID=100` and `UMASK=022`, so the files belong to Unraid's `nobody:users`. These are in Advanced View. Keep PUID and PGID filled in: clearing PUID means BIND runs as 1001 and clearing PGID selects group 1001. The two defaults apply independently.
 - Optional, empty, Advanced fields: public base URL, secret key (masked), allowed IPs, trusted proxies. Empty fields are sent to the container as blank values. BIND treats a blank value as "not set".
 - No `TZ` field. Unraid passes the server time zone to every container itself.
 - Extra Parameters: `--stop-timeout=120`. BIND finishes a running scrape before it stops; without this, Docker ends the container after 10 seconds.
@@ -18,21 +18,29 @@ The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and ca
 
 ## Private install (before the template is in Community Applications)
 
+For a pre-release trial, read the [checklist](#test-on-your-unraid-server-checklist) first. Its container name, data folder, host port and image replace the template's defaults **before** you press **Apply**.
+
+If `my-bind.xml` already exists in the folder below, it may hold the settings of an existing install. Stop and do not replace it.
+
 1. Get the file `bind.xml` from this folder onto the Unraid flash drive, in the folder `/boot/config/plugins/dockerMan/templates-user/`. Name the copy `my-bind.xml`. Two ways:
    - Over SMB: export the `flash` share, open it, go to `config/plugins/dockerMan/templates-user/` (create the folder if it is missing) and copy the file in.
    - In the Unraid web terminal, once the file is on `main`:
 
      ```bash
      mkdir -p /boot/config/plugins/dockerMan/templates-user
-     curl -L -o /boot/config/plugins/dockerMan/templates-user/my-bind.xml \
-       https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/bind.xml
+     if [ -e /boot/config/plugins/dockerMan/templates-user/my-bind.xml ]; then
+       echo "my-bind.xml already exists; not replacing it."
+     else
+       curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-bind.xml \
+         https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/bind.xml
+     fi
      ```
 
 2. Open the **Docker** tab and press **Add Container**. Reload the page if it was already open.
 3. In the **Template** drop-down, choose `bind` under "User templates".
 4. Check the fields. Switch on **Advanced View** (top right) to see PUID, PGID, UMASK and the optional fields. Leave the optional fields empty.
-5. Press **Apply**. Unraid pulls the image and creates the container. It creates `/mnt/user/appdata/bind` first if it is missing.
-6. Click the container icon and choose **WebUI**, or open `http://<unraid-ip>:5050`. BIND asks you to create a login on the first visit.
+5. Press **Apply**. Unraid pulls the image and creates the container. Check the chosen data path before starting.
+6. Click the container icon and choose **WebUI**, or open `http://<unraid-ip>:<chosen-host-port>`. BIND asks you to create a login on the first visit.
 
 The "Template repositories" box in Docker settings no longer exists in current Unraid, so the flash-drive folder is the way to test a template that is not yet in Community Applications. To change the template, edit the file on the flash drive, reload **Add Container** and pick it again.
 
@@ -53,24 +61,65 @@ What this proves: the template's values, run as Unraid would pass them, work wit
 
 ## Test on your Unraid server (checklist)
 
-For pre-release validation, override **Repository** before pressing **Apply**. Use `starlightdaemon/bind:edge` for the current main build or the exact candidate tag being evaluated. The default `latest` tag stays on the previous build until a stable release. Use a separate test data folder and an unused host port. Set `SCRAPING_ENABLED=false` for an offline trial. This locks that setting, so use a different setting for the persistence check.
+Only the owner of the server runs this trial. Keep it isolated from existing installations. Confirm the name and port are unused, no other share or pool path points to the same storage, and the trial folder is empty **before** starting. The image may change ownership inside its mounted folder on first start.
 
-- [ ] Record the image tag, digest and revision. Run `docker inspect --format '{{.Image}}' bind` with the test container's name, then `docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' IMAGE_ID` with that ID. Match the revision to the intended commit.
+Before pressing **Apply**, change these in the form and write each one down:
+
+| Field | What to enter | Your value |
+| --- | --- | --- |
+| **Name** | A separate container name, for example `bind-trial` | ______ |
+| **Repository** | `starlightdaemon/bind:edge` for the current main build, or the exact candidate tag. The default `latest` tag stays on the previous build until a stable release. | ______ |
+| **Data Folder** | A new, empty folder used for nothing else. BIND changes the owner of the folder it is given. | ______ |
+| **WebUI Port** (host side) | An unused port other than the default. The container side stays 5050. | ______ |
+
+In Advanced View, explicitly set and record **PUID** and **PGID** for the chosen trial folder. Do not leave either blank. For this trial, add a variable `SCRAPING_ENABLED` with the value `false` (**Add another Path, Port, Variable, Label or Device**). This locks that setting, so use a different setting for the persistence check.
+
+In the Unraid web terminal, fill in your three values. The commands below use them and stop if one is empty:
+
+```bash
+name=''   # Name
+data=''   # Data Folder
+port=''   # WebUI Port, host side
+```
+
+**Stop** if anything does not match what you wrote down, or if the log shows a permission error or "database is locked". Verify the trial container identity before stopping it in the Docker tab. Record what you saw. Do not change ownership or permissions, and do not try another data path.
 
 Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools > System), and the answer to each line.
 
 - [ ] Unraid version: ______
 - [ ] After **Apply**, the Docker tab shows the container started, then healthy. (Note the time it took.)
-- [ ] The data folder `/mnt/user/appdata/bind` was created by Unraid. Was it writable? In the terminal: `ls -ldn /mnt/user/appdata/bind` (expect owner `99 100`) and `ls -ln /mnt/user/appdata/bind` (files owned by `99 100`). Write down the folder's owner and mode before and after the first start, and any message in the container log about the data folder.
-- [ ] **WebUI** in the container menu opens the page, and so does `http://<unraid-ip>:5050` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.
-- [ ] Create the login, change one setting on the app's Settings page, restart the container: the login and the setting are still there.
-- [ ] Remove the container (keep the data folder), then add it again from the saved template (Add Container, User templates, `bind`). The data and the login survive. Write down yes or no.
-- [ ] Press **Check for updates** in the Docker tab. Write down what the container's update column says (up to date, update ready, or "not available"). Record which tag you used. A moving tag such as `edge` may have a newer build.
-- [ ] Open the container log. Write down any warnings or errors. A message that the data folder is not writable means it belongs to another user: `chown -R 99:100 /mnt/user/appdata/bind`.
-- [ ] If the log shows "database is locked", note it and try `/mnt/cache/appdata/bind` instead (or a pool path) as the data folder.
+- [ ] The container uses your data folder and port. Check both before going on:
+
+  ```bash
+  docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' "${name:?}"
+  docker port "${name:?}" 5050/tcp
+  echo "expected: ${data:?} and port ${port:?}"
+  ```
+
+- [ ] Record the image tag, digest and revision. Match the revision to the intended commit.
+
+  ```bash
+  docker inspect --format '{{.Config.Image}}' "${name:?}"
+  image_id=$(docker inspect --format '{{.Image}}' "${name:?}")
+  docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "${image_id:?}"
+  ```
+
+- [ ] Ownership must match the recorded PUID and PGID on the folder and files, including logs. Write down the folder's owner and mode, and any message in the container log about the data folder. If the folder existed before the first start, note its owner and mode then too.
+
+  ```bash
+  ls -ldn "${data:?}"
+  ls -ln "${data:?}" "${data:?}/logs"
+  ```
+
+- [ ] **WebUI** in the container menu opens the page on your test port, and so does `http://<unraid-ip>:<your-test-port>` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.
+- [ ] Create the login, change one setting on the app's Settings page, restart the trial container: the login and the setting are still there.
+- [ ] Open the saved template for the trial (Add Container, User templates, the entry with your test name). Before going on, confirm that it keeps your **Name**, candidate **Repository**, **Data Folder**, host port, PUID, PGID and `SCRAPING_ENABLED=false`. If any differ, stop and do not remove the container.
+- [ ] Remove the trial container (keep its data folder), then add it again from that saved template. Check the values again before **Apply**. Repeat the mount, port and image identity checks before signing in. Stop if a moving tag changed the image or setup appears again. Confirm the data and login survive. Write down yes or no.
+- [ ] Press **Check for updates** in the Docker tab. Write down what the trial container's update column says (up to date, update ready, or "not available"). Record which tag you used. A moving tag such as `edge` may have a newer build. Do not apply an update during the trial.
+- [ ] Open the container log. Write down any warnings or errors.
 - [ ] Open the template's fields in Advanced View: do PUID, PGID, UMASK and the four optional fields show, with the optional ones empty and the secret key masked?
 
-Please report the written-down answers, including the Unraid version, in an issue on the project's GitHub page.
+Keep the test record private. Redact host paths, addresses, account details and log contents before sharing any results.
 
 ## Community Applications submission (later)
 
@@ -108,6 +157,6 @@ Not started. Do this only after the private test passes. Points from the researc
 - Whether the "Template" drop-down in current 7.x still lists files in `templates-user` was read from source, not seen on a screen.
 - Whether the file name must start with `my-` for editing and deleting in every version.
 - Whether Unraid gives a new host folder mode 0777 or a reduced mode, and how it treats an existing folder owned by someone else. BIND fixes the owner itself when it starts as root.
-- Whether SQLite works well on `/mnt/user` (Unraid's FUSE layer). If you see "database is locked", try `/mnt/cache/appdata/bind` or a pool path instead. No official guidance was found.
+- Whether SQLite works well on `/mnt/user` (Unraid's FUSE layer). If you see "database is locked", stop, record it and report it. No official guidance was found.
 - Whether the `bash` console shell is available in the image was assumed from the entrypoint script.
 - Unraid 6.12 behaviour is the same as 7.x: unconfirmed. No `MinVer` is set.

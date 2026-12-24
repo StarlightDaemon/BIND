@@ -123,6 +123,8 @@ print("Restored magnet count:", db.execute("SELECT count(*) FROM magnets").fetch
 
 If the ID check fails after loading, the archive holds a different build than the one recorded: stop and compare `digests.txt` before using it. Do not replace the recorded image with a fresh pull of the same tag. Compare the count with the original. Keep access isolated and scraping disabled for a test start. Verify login and settings before switching the installation to the restored volume at `/app/data`. Restoring a snapshot can bring back older passwords, sessions, remembered browsers and two-step settings. On rc.3 or later, use `python -m src.admin sign-out-all` inside the restored container and recheck access before reopening it. For a version downgrade, read [the rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) first.
 
+Before starting the restored copy, check the mount and the user and group BIND will run as. If `logs/bind.log` or `logs/security.log` exists, it must be a writable regular file for that user. The entrypoint rejects symbolic links, directories and unwritable logs, including for one-off commands. Missing logs are fine. If startup stops, the container log names the affected file. Preserve the original backup and correct only the affected path in the restored copy.
+
 ---
 
 ## Updates

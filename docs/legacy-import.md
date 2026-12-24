@@ -17,10 +17,12 @@ The command logs counts and file names with line numbers, never titles. It exits
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Every line was imported (or was already in the archive). |
+| 0 | Every line of every daily file was imported (or was already in the archive). |
 | 1 | The import stopped and nothing was saved (for example an unreadable file). Fix the cause and run it again. |
 | 2 | The options were not understood. Nothing was done. |
-| 3 | Imported, but some lines need review: they were skipped or held back. The log says which. |
+| 3 | Incomplete: the rest was imported, but some lines or files were skipped or held back and need review. The log says what. |
+
+The verified count in the log is the number of different hashes from the accepted lines that are now in the archive, including ones that were there before. It is not the number of new records.
 
 Keep the original files until you have checked the archive.
 
@@ -46,6 +48,13 @@ Ambiguous titles are held back by default. The log lists the first 20 by file an
 | `--ambiguous-titles literal` | Keep them exactly as written, as v1.0 meant it. |
 
 Run the same command again with the option added. For a mixed archive, group copies of the lines by interpretation in separate folders with the original filenames, then import each group with its matching option. Records already imported are not changed, so only the held titles are added. The option applies to every ambiguous title in that run; a title imported with one reading is not changed by a later run with the other.
+
+## Files and lines with damaged data
+
+- **Impossible date in the file name.** A file named like a daily file but for a day that does not exist (such as `magnets_2026-02-31.txt`) is skipped as a whole, counted and reported.
+- **Damaged text.** A line that is not valid UTF-8 is skipped, counted and reported by file and line. The importer never substitutes damaged bytes with a replacement character. A genuine UTF-8 replacement character is preserved, as are valid lines around damaged ones.
+
+The log lists the first 20 locations in each category and counts every occurrence. Either case makes the command exit with 3. The original files are never changed. To import the skipped data, work on a copy: give it the correct date or repair the line, put it in a separate folder and run the import on that folder. Running the import again on the same files gives the same report and changes nothing that is already in the archive.
 
 ## Lines that are skipped
 

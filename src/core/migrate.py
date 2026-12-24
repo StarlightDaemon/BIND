@@ -20,6 +20,10 @@ differently under each writer. It is always
 ambiguous, and ``--ambiguous-titles`` decides: ``hold`` (the default) leaves
 it out and reports where it is, ``decode`` or ``literal`` imports it with
 that reading. See docs/legacy-import.md.
+
+A file named for a date that does not exist (February 31) is skipped whole,
+and a line that is not valid UTF-8 is skipped on its own. Both are counted and
+reported, and the import then exits with 3. The original files never change.
 """
 
 import argparse
@@ -30,6 +34,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import date
 from urllib.parse import unquote_plus
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -43,7 +48,10 @@ _RE_HASH = re.compile(r"[0-9a-fA-F]{40}")
 # Everything quote_plus can write: unreserved characters, + for a space, %XX.
 _RE_ENCODED = re.compile(r"(?:[A-Za-z0-9_.~+-]|%[0-9A-Fa-f]{2})*")
 _RE_DATE = re.compile(r"magnets_(\d{4}-\d{2}-\d{2})\.txt$")
-# Held lines named in the log; the count always covers all of them.
+# What the "surrogateescape" error handler turns undecodable bytes into. Valid
+# UTF-8 never decodes to these.
+_RE_UNDECODABLE = re.compile(r"[\udc80-\udcff]")
+# Files or lines named in one log message; the count always covers all of them.
 _MAX_LISTED = 20
 
 Row = tuple[str, str, str, str, None]
@@ -51,20 +59,34 @@ Row = tuple[str, str, str, str, None]
 
 @dataclass
 class ImportSummary:
-    """What an import found. Counts are lines, except ``verified`` (hashes)."""
+    """What an import found. Counts are lines unless noted."""
 
-    files: int = 0
-    verified: int = 0
+    files: int = 0  # files read; those with an impossible date are not
+    verified: int = 0  # distinct hashes found in the archive, existing ones included
     literal: int = 0  # titles only v1.0 could have written, kept as written
     decoded: int = 0  # encoded titles decoded
     ambiguous: int = 0  # titles that read differently
     held: list[str] = field(default_factory=list)  # file:line of ambiguous titles left out
     bad_hash: int = 0  # magnet lines whose hash is not exactly 40 hex digits
-    skipped: int = 0  # all nonblank lines not imported for format reasons, bad_hash included
+    # all nonblank lines not imported for format reasons, bad_hash and invalid_utf8 included
+    skipped: int = 0
+    invalid_dates: int = 0  # files
+    invalid_utf8: int = 0  # lines
+    # Keep only the examples we will print, even for a whole damaged file.
+    misdated_files: list[str] = field(default_factory=list)
+    damaged_lines: list[str] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
-        return not self.held and not self.skipped
+        return not (self.held or self.skipped or self.invalid_dates or self.invalid_utf8)
+
+
+def _is_calendar_date(text: str) -> bool:
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _split_line(line: str) -> tuple[str, str] | str:
@@ -136,8 +158,16 @@ def _rows_from_file(
 ) -> list[Row]:
     """Rows to import from one file; counts go into ``summary``."""
     rows: list[Row] = []
-    with open(path, encoding="utf-8", errors="replace") as f:
+    # surrogateescape marks damaged bytes without stopping, so one bad line
+    # does not cost its neighbours.
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
         for lineno, line in enumerate(f, 1):
+            if _RE_UNDECODABLE.search(line):
+                summary.skipped += 1
+                summary.invalid_utf8 += 1
+                if summary.invalid_utf8 <= _MAX_LISTED:
+                    summary.damaged_lines.append(f"{name}:{lineno}")
+                continue
             parsed = _split_line(line)
             if isinstance(parsed, str):
                 if line.strip():
@@ -181,12 +211,17 @@ def _migrate_files(
     if not files:
         logger.info("No magnet files found — nothing to migrate.")
         return summary
-    summary.files = len(files)
 
     rows: list[Row] = []
     for name in files:
         path = os.path.join(magnets_dir, name)
         date_str = name.removeprefix("magnets_").removesuffix(".txt")
+        if not _is_calendar_date(date_str):
+            summary.invalid_dates += 1
+            if summary.invalid_dates <= _MAX_LISTED:
+                summary.misdated_files.append(name)
+            continue
+        summary.files += 1
         try:
             rows.extend(_rows_from_file(path, name, date_str, ambiguous, summary))
         except OSError as e:
@@ -196,7 +231,7 @@ def _migrate_files(
     parsed = len(rows)
     hashes = list({r[0] for r in rows})
     distinct = len(hashes)
-    logger.info(f"Parsed {parsed} lines, {distinct} distinct hashes from {len(files)} files")
+    logger.info(f"Parsed {parsed} lines, {distinct} distinct hashes from {summary.files} files")
 
     conn.execute("BEGIN")
     try:
@@ -225,9 +260,14 @@ def _migrate_files(
         raise
 
     summary.verified = verified
-    logger.info(f"Verified {verified} imported hashes")
+    logger.info(f"Verified {verified} imported hashes (including any already in the archive)")
     _report(summary, ambiguous)
     return summary
+
+
+def _listed(names: list[str], count: int) -> str:
+    more = count - _MAX_LISTED
+    return ", ".join(names[:_MAX_LISTED]) + (f", and {more} more" if more > 0 else "")
 
 
 def _report(summary: ImportSummary, ambiguous: str) -> None:
@@ -245,25 +285,37 @@ def _report(summary: ImportSummary, ambiguous: str) -> None:
             ambiguous,
         )
     if summary.held:
-        listed = ", ".join(summary.held[:_MAX_LISTED])
-        more = len(summary.held) - _MAX_LISTED
         logger.warning(
-            "Held back %d ambiguous titles (file:line %s%s). Each reads differently as "
+            "Held back %d ambiguous titles (file:line %s). Each reads differently as "
             "a v1.0 title and as an encoded title. "
             "Review them, then run again with --ambiguous-titles decode or literal.",
             len(summary.held),
-            listed,
-            f", and {more} more" if more > 0 else "",
+            _listed(summary.held, len(summary.held)),
+        )
+    if summary.misdated_files:
+        logger.warning(
+            "Skipped %d files with invalid calendar dates (%s). "
+            "Nothing in them was imported. Import a copy named with the right date.",
+            summary.invalid_dates,
+            _listed(summary.misdated_files, summary.invalid_dates),
+        )
+    if summary.damaged_lines:
+        logger.warning(
+            "Skipped %d lines that are not valid UTF-8 (file:line %s). "
+            "Repair them in a copy, then import the copy.",
+            summary.invalid_utf8,
+            _listed(summary.damaged_lines, summary.invalid_utf8),
         )
     if summary.bad_hash:
         logger.warning(
             "Skipped %d lines whose hash is not exactly 40 hexadecimal digits.",
             summary.bad_hash,
         )
-    if summary.skipped:
+    other_skipped = summary.skipped - summary.invalid_utf8 - summary.bad_hash
+    if other_skipped:
         logger.warning(
             "Skipped %d unrecognized nonblank lines. Keep and review the originals.",
-            summary.skipped,
+            other_skipped,
         )
     if summary.complete:
         logger.info("Migration complete. Keep the original files until you verify the archive.")
@@ -285,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     summary = migrate(args.magnets_dir, args.db_path, args.ambiguous_titles)
-    # 3: imported, but some lines need review (argparse uses 2 for bad arguments).
+    # 3: finished, but some lines or files need review (argparse uses 2 for bad arguments).
     return 0 if summary.complete else 3
 
 

@@ -269,4 +269,37 @@ in_container admin grep -q "$new_password" /app/data/logs/security.log \
 ok "the generated password is not in the security log"
 docker rm -f "$prefix-admin" >/dev/null
 
+step "12. an unusable log file in a correctly owned logs folder stops the start with a clear message"
+# Each case builds its own scratch volume: the folders belong to 1001, one entry
+# under logs does not work. Nothing on the host is touched.
+for spec in bind:file security:file bind:dir security:dir; do
+    log=${spec%:*}.log
+    kind=${spec#*:}
+    label="badlog-${spec%:*}-$kind"
+    new_volume "$label" 1001:1001
+    vol_bad=$vol
+    docker run --rm --user 0:0 -v "$vol_bad:/app/data" --entrypoint sh "$image" -ec '
+        mkdir -p /app/data/logs
+        chown 1001:1001 /app/data/logs
+        if [ "$2" = dir ]; then mkdir "/app/data/logs/$1"; else : >"/app/data/logs/$1"; fi
+        chown 0:0 "/app/data/logs/$1"
+        chmod 600 "/app/data/logs/$1"' sh "$log" "$kind"
+    start "$label" "$vol_bad"
+    for _ in $(seq 1 20); do
+        [[ $(docker inspect --format '{{.State.Status}}' "$prefix-$label") == exited ]] && break
+        sleep 1
+    done
+    expect "$label: container state" "$(docker inspect --format '{{.State.Status}}' "$prefix-$label")" "exited"
+    [[ $(docker inspect --format '{{.State.ExitCode}}' "$prefix-$label") != 0 ]] || die "$label: exit code was 0"
+    docker logs "$prefix-$label" 2>&1 | grep -E "^BIND: .*/app/data/logs/${log//./\\.}" >/dev/null \
+        || die "$label: no BIND message naming logs/$log"
+    if log_contains "$prefix-$label" "Traceback"; then
+        die "$label: the app was started and crashed instead of being refused"
+    fi
+    expect "$label: entry left as it was" \
+        "$(docker run --rm --user 0:0 -v "$vol_bad:/app/data" --entrypoint stat "$image" -c '%u:%g %a' "/app/data/logs/$log")" \
+        "0:0 600"
+    docker rm -f "$prefix-$label" >/dev/null
+done
+
 printf '\nAll smoke tests passed for %s\n' "$image"
