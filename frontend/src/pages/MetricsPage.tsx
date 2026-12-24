@@ -6,6 +6,8 @@ import { StatusBadge }   from '../fujin/components/StatusBadge';
 import type { DataColumn }    from '../fujin/components/DataTable';
 import type { DailyStat, MetricsData, ScrapeRun } from '../api/endpoints';
 import { metrics } from '../api/endpoints';
+import { BUTTON_SECONDARY, ERROR_TEXT } from '../components/formStyles';
+import { loadFailureMessage, useLatestRequest } from '../hooks/useLatestRequest';
 
 const CHART_H = 72;
 const CHART_LABEL_H = 16;
@@ -136,16 +138,46 @@ const COLUMNS: DataColumn<ScrapeRun>[] = [
   },
 ];
 
+const ERROR_PANEL: React.CSSProperties = {
+  display:    'flex',
+  alignItems: 'center',
+  flexWrap:   'wrap',
+  gap:        12,
+  padding:    16,
+  background: 'var(--fujin-bg-surface)',
+  border:     '1px solid var(--fujin-status-danger)',
+};
+
 export default function MetricsPage() {
-  const [data,    setData]    = useState<MetricsData | null>(null);
+  const [result,  setResult]  = useState<MetricsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const begin = useLatestRequest();
 
   useEffect(() => {
-    metrics.get()
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
+    const isLatest = begin();
+    setLoading(true);
+    setError('');
+    metrics.get().then(
+      (d) => {
+        if (!isLatest()) return;
+        setResult(d);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (!isLatest()) return;
+        const message = loadFailureMessage(err, 'the metrics');
+        if (message === null) return;
+        setError(message);
+        setLoading(false);
+      },
+    );
+  }, [begin, attempt]);
 
+  // After a failed load nothing is shown as a count, so a failure never reads
+  // as an empty collection or an empty scrape history.
+  const data = error ? null : result;
   const s = data?.stats;
 
   return (
@@ -184,14 +216,23 @@ export default function MetricsPage() {
         )}
       </div>
 
-      <DataTable
-        columns={COLUMNS}
-        rows={data?.runs ?? []}
-        rowKey="run_at"
-        loading={loading}
-        emptyMessage="No scrape runs recorded yet."
-        pageSize={20}
-      />
+      {error ? (
+        <div style={ERROR_PANEL}>
+          <p role="alert" style={{ ...ERROR_TEXT, flex: 1, minWidth: 200 }}>{error}</p>
+          <button type="button" style={BUTTON_SECONDARY} onClick={() => setAttempt((n) => n + 1)}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <DataTable
+          columns={COLUMNS}
+          rows={data?.runs ?? []}
+          rowKey="run_at"
+          loading={loading || !data}
+          emptyMessage="No scrape runs recorded yet."
+          pageSize={20}
+        />
+      )}
 
       {data && (
         <div style={{ marginTop: 16, fontSize: 11, color: 'var(--fujin-text-muted)' }}>
