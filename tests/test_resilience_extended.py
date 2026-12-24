@@ -160,7 +160,7 @@ class TestMigrate:
         magnet_file = magnets_dir / "magnets_2024-01-15.txt"
         magnet_file.write_text(magnet_line, encoding="utf-8")
 
-        migrate(str(magnets_dir), db_path)
+        migrate(str(magnets_dir), db_path, ambiguous_titles="decode")
 
         conn = sqlite3.connect(db_path)
         count = conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0]
@@ -187,7 +187,7 @@ class TestMigrate:
         (magnets_dir / "magnets_2024-01-01.txt").write_text(line, encoding="utf-8")
         (magnets_dir / "magnets_2024-01-02.txt").write_text(line, encoding="utf-8")
 
-        migrate(str(magnets_dir), db_path)
+        migrate(str(magnets_dir), db_path, ambiguous_titles="decode")
 
         conn = sqlite3.connect(db_path)
         count = conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0]
@@ -233,7 +233,7 @@ class TestMigrate:
             line = f"magnet:?xt=urn:btih:{hash_val}&dn=Book+{i}&tr=udp://tracker.example.com:80\n"
             (magnets_dir / f"magnets_{date}.txt").write_text(line, encoding="utf-8")
 
-        migrate(str(magnets_dir), db_path)
+        migrate(str(magnets_dir), db_path, ambiguous_titles="decode")
 
         conn = sqlite3.connect(db_path)
         count = conn.execute("SELECT COUNT(*) FROM magnets").fetchone()[0]

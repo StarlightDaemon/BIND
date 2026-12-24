@@ -35,9 +35,9 @@ So `Pride & Prejudice` appears as `Pride & Prejudice` in a v1.0 file and as `Pri
 
 - A title with a character the encoder never writes (a space, `&`, a comma, an accented letter and so on) can only come from v1.0. It is kept as written: `C++ Fundamentals` stays `C++ Fundamentals`.
 - A title without `+` or `%` reads the same either way.
-- Any other title, such as `Great+Audiobook`, could be either: the v1.0 title `Great+Audiobook` or the encoded `Great Audiobook`. If nothing else in its file was written by v1.0, it is decoded. If its file also holds v1.0 lines (for example the day of an upgrade, or a v1.0 title like `C++` with no space), it is **ambiguous**.
+- Any other title, such as `Great+Audiobook`, could be either: the v1.0 title `Great+Audiobook` or the encoded `Great Audiobook`. A single line containing `C++` is also ambiguous. Even an entire file of such lines cannot tell us which writer produced it.
 
-Ambiguous titles are held back by default. The log names each one by file and line (`Held back 2 ambiguous titles (file:line magnets_2026-01-09.txt:2, …)`) and the command exits with 3. Look at those lines in the original files and choose:
+Ambiguous titles are held back by default. The log lists the first 20 by file and line (`Held back 2 ambiguous titles (file:line magnets_2026-01-09.txt:2, …)`) and the command exits with 3. Look at those lines in the original files and choose:
 
 | Option | Effect on ambiguous titles |
 | --- | --- |
@@ -45,7 +45,7 @@ Ambiguous titles are held back by default. The log names each one by file and li
 | `--ambiguous-titles decode` | Read `+` as a space and `%XX` as the character it encodes, as v1.1.0 and later meant it. |
 | `--ambiguous-titles literal` | Keep them exactly as written, as v1.0 meant it. |
 
-Run the same command again with the option added. Records already imported are not changed, so only the held titles are added. The option applies to every ambiguous title in that run; a title imported with one reading is not changed by a later run with the other.
+Run the same command again with the option added. For a mixed archive, group copies of the lines by interpretation in separate folders with the original filenames, then import each group with its matching option. Records already imported are not changed, so only the held titles are added. The option applies to every ambiguous title in that run; a title imported with one reading is not changed by a later run with the other.
 
 ## Lines that are skipped
 

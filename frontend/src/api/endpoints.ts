@@ -37,7 +37,8 @@ export interface DbStats {
 
 export interface ScrapeRun {
   run_at:    string;
-  result:    'success' | 'failure' | 'empty';
+  result:    'success' | 'failure' | 'empty' | 'partial' | 'timeout';
+  failed_items: number;
   new_items: number;
   duration:  number;
 }

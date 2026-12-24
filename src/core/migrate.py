@@ -16,8 +16,7 @@ each tracker:
 A title field that holds a character ``quote_plus`` never writes (a space or
 ``&``, for example) can only be v1.0, and is kept as written. A field with
 neither ``+`` nor ``%`` reads the same either way. Any other field reads
-differently under each writer. Such a field is decoded when nothing else in
-its file was written by v1.0; in a file that also holds v1.0 lines it is
+differently under each writer. It is always
 ambiguous, and ``--ambiguous-titles`` decides: ``hold`` (the default) leaves
 it out and reports where it is, ``decode`` or ``literal`` imports it with
 that reading. See docs/legacy-import.md.
@@ -58,7 +57,7 @@ class ImportSummary:
     verified: int = 0
     literal: int = 0  # titles only v1.0 could have written, kept as written
     decoded: int = 0  # encoded titles decoded
-    ambiguous: int = 0  # titles that read differently, in a file with v1.0 lines
+    ambiguous: int = 0  # titles that read differently
     held: list[str] = field(default_factory=list)  # file:line of ambiguous titles left out
     bad_hash: int = 0  # magnet lines whose hash is not exactly 40 hex digits
     skipped: int = 0  # all nonblank lines not imported for format reasons, bad_hash included
@@ -104,8 +103,7 @@ def _parse_line(line: str, date_str: str) -> Row | None:
     Parse one line on its own, without the context of its file.
 
     A title only v1.0 could have written is kept as written; any other is
-    decoded. The import itself also looks at the rest of the file (see the
-    module docstring).
+    decoded. The importer requires a choice for ambiguous titles.
     """
     parsed = _split_line(line)
     if isinstance(parsed, str):
@@ -137,8 +135,7 @@ def _rows_from_file(
     path: str, name: str, date_str: str, ambiguous: str, summary: ImportSummary
 ) -> list[Row]:
     """Rows to import from one file; counts go into ``summary``."""
-    entries: list[tuple[int, str, str, str | None]] = []
-    has_v1_lines = False
+    rows: list[Row] = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for lineno, line in enumerate(f, 1):
             parsed = _split_line(line)
@@ -150,31 +147,23 @@ def _rows_from_file(
                 continue
             info_hash, title_field = parsed
             decoded = _decoded(title_field)
-            has_v1_lines = has_v1_lines or decoded is None
-            entries.append((lineno, info_hash, title_field, decoded))
-
-    rows: list[Row] = []
-    for lineno, info_hash, title_field, decoded in entries:
-        if decoded is None:
-            summary.literal += 1
-            title = title_field
-        elif decoded == title_field:
-            title = title_field
-        elif not has_v1_lines:
-            summary.decoded += 1
-            title = decoded
-        else:
-            summary.ambiguous += 1
-            if ambiguous == "hold":
-                summary.held.append(f"{name}:{lineno}")
-                continue
-            if ambiguous == "decode":
-                summary.decoded += 1
-                title = decoded
-            else:
+            if decoded is None:
                 summary.literal += 1
                 title = title_field
-        rows.append(_row(info_hash, title, date_str))
+            elif decoded == title_field:
+                title = title_field
+            else:
+                summary.ambiguous += 1
+                if ambiguous == "hold":
+                    summary.held.append(f"{name}:{lineno}")
+                    continue
+                if ambiguous == "decode":
+                    summary.decoded += 1
+                    title = decoded
+                else:
+                    summary.literal += 1
+                    title = title_field
+            rows.append(_row(info_hash, title, date_str))
     return rows
 
 
@@ -244,8 +233,7 @@ def _migrate_files(
 def _report(summary: ImportSummary, ambiguous: str) -> None:
     """Log the title counts and anything left for review. Never logs titles."""
     logger.info(
-        "Titles: %d kept as written (v1.0), %d decoded (v1.1.0 and later), "
-        "%d ambiguous in files that also hold v1.0 lines",
+        "Titles: %d kept as written (v1.0), %d decoded (v1.1.0 and later), %d ambiguous titles",
         summary.literal,
         summary.decoded,
         summary.ambiguous,
@@ -261,7 +249,7 @@ def _report(summary: ImportSummary, ambiguous: str) -> None:
         more = len(summary.held) - _MAX_LISTED
         logger.warning(
             "Held back %d ambiguous titles (file:line %s%s). Each reads differently as "
-            "a v1.0 title and as an encoded title, and its file also holds v1.0 lines. "
+            "a v1.0 title and as an encoded title. "
             "Review them, then run again with --ambiguous-titles decode or literal.",
             len(summary.held),
             listed,
@@ -290,8 +278,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=AMBIGUOUS_CHOICES,
         default="hold",
         help=(
-            "Titles that read differently as v1.0 and as encoded text, in a file that "
-            "also holds v1.0 lines: hold leaves them out and lists them (default), "
+            "Titles that read differently as v1.0 and as encoded text: "
+            "hold leaves them out and lists them (default), "
             "decode reads + as a space and %%XX as a character, literal keeps them as written."
         ),
     )

@@ -4,9 +4,10 @@ import logging
 import random
 import re
 import time
+import xml.etree.ElementTree as ET
 from typing import Any
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 
 from src.config_manager import LiveConfig
 from src.core.egress_manager import EgressManager, FetchExhausted, get_source_response, source_url
@@ -210,21 +211,24 @@ class BindScraper:
         if xml is None:
             return self._feed_error(FeedUnavailable.UNAVAILABLE, rss_url, raise_on_error)
 
-        soup = BeautifulSoup(xml, "xml")
-        root = next((node for node in soup.contents if isinstance(node, Tag)), None)
-        if root is None or root.name.rsplit(":", 1)[-1] not in _FEED_ROOTS:
+        # A recovery parser can turn a truncated response into a quiet run.
+        # Require a complete RSS document before reporting an empty feed.
+        try:
+            root = ET.fromstring(xml)
+        except ET.ParseError:
+            return self._feed_error(FeedUnavailable.MALFORMED, rss_url, raise_on_error)
+        kind = root.tag.rsplit("}", 1)[-1]
+        if kind not in _FEED_ROOTS or (kind == "rss" and root.find("{*}channel") is None):
             return self._feed_error(FeedUnavailable.MALFORMED, rss_url, raise_on_error)
 
-        entries = soup.find_all("item")
+        entries = root.findall(".//{*}item")
         items = []
         for item in entries:
-            # Defensive: check title and link exist before accessing .text
-            if item.title and item.link:
-                title = item.title.text
-                link = item.link.text
+            title = (item.findtext("{*}title") or "").strip()
+            link = (item.findtext("{*}link") or "").strip()
+            if title and link:
                 items.append({"title": title, "link": link})
             else:
-                # Log but don't crash - skip malformed items
                 logger.warning("Skipping RSS item with missing title or link")
 
         if entries and not items:

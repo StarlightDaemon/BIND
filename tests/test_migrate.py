@@ -237,10 +237,11 @@ def test_encoded_titles_round_trip(tmp_path):
     lines = [generate_magnet(_hash(i), t, TRACKERS) for i, t in enumerate(ENCODED_TITLES)]
     (tmp_path / "magnets_2026-02-01.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     db = str(tmp_path / "bind.db")
-    summary = migrate(str(tmp_path), db)
+    summary = migrate(str(tmp_path), db, ambiguous_titles="decode")
     assert _titles(db) == {_hash(i): t for i, t in enumerate(ENCODED_TITLES)}
     assert summary.complete
-    assert summary.literal == summary.ambiguous == 0
+    assert summary.literal == 0
+    assert summary.ambiguous == summary.decoded > 0
 
 
 def test_v1_and_encoded_files_side_by_side(tmp_path):
@@ -254,7 +255,7 @@ def test_v1_and_encoded_files_side_by_side(tmp_path):
         generate_magnet(_hash(3), "C++ Fundamentals", TRACKERS) + "\n"
     )
     db = str(tmp_path / "bind.db")
-    summary = migrate(str(tmp_path), db)
+    summary = migrate(str(tmp_path), db, ambiguous_titles="decode")
     assert _titles(db) == {
         _hash(1): "C++ Fundamentals",
         _hash(2): "Dune",
@@ -382,7 +383,7 @@ def test_decoded_control_characters_are_removed(tmp_path):
         f"magnet:?xt=urn:btih:{_hash(1)}&dn=Bell%07+Book\n"
     )
     db = str(tmp_path / "bind.db")
-    migrate(str(tmp_path), db)
+    migrate(str(tmp_path), db, ambiguous_titles="decode")
     assert _titles(db) == {_hash(1): "Bell Book"}
 
 
@@ -397,3 +398,17 @@ def test_undecodable_percent_escapes_are_kept_as_written(tmp_path):
     summary = migrate(str(tmp_path), db)
     assert _titles(db) == {_hash(1): "Odd%FF+Title"}
     assert summary.literal == 1
+
+
+@pytest.mark.parametrize("title", ["C++", "Book+One", "100%20"])
+def test_ambiguous_title_alone_cannot_identify_the_writer(tmp_path, title):
+    from src.core.migrate import migrate
+
+    name = "magnets_2025-10-01.txt"
+    (tmp_path / name).write_text(_v1_line(_hash(1), title) + "\n")
+    db = str(tmp_path / "bind.db")
+    summary = migrate(str(tmp_path), db)
+    assert summary.held == [f"{name}:1"]
+    assert not _titles(db)
+    assert migrate(str(tmp_path), db, ambiguous_titles="literal").complete
+    assert _titles(db) == {_hash(1): title}

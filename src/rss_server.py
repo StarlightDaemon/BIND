@@ -1041,9 +1041,20 @@ def api_metrics() -> Any:
     db_stats = store.stats()
     runs = store.scrape_runs(limit=30)
     total_runs = len(runs)
-    success_count = sum(1 for r in runs if r[1] == "success")
+    # The database keeps the original four outcomes for older versions.
+    # Expose mixed saves separately so the UI and rate agree on full success.
+    runs_out = [
+        {
+            "run_at": run_at,
+            "result": "partial" if result == "success" and failed else result,
+            "new_items": saved,
+            "failed_items": failed,
+            "duration": duration,
+        }
+        for run_at, result, saved, duration, failed in runs
+    ]
+    success_count = sum(1 for run in runs_out if run["result"] == "success")
     success_rate = round(success_count / total_runs * 100) if total_runs else None
-    runs_out = [{"run_at": r[0], "result": r[1], "new_items": r[2], "duration": r[3]} for r in runs]
     return jsonify(
         {
             "stats": db_stats,
@@ -1213,6 +1224,15 @@ def api_settings_post() -> Any:
     # (F-D23-1). The password check above stays outside the lock.
     try:
         with config_manager.locked():
+            # A protection may have been enabled while this request was
+            # waiting. Never apply a decision based on its old state.
+            if any(was_on[key] != live_config.get_bool(key) for key in now_on):
+                return jsonify(
+                    {
+                        "ok": False,
+                        "message": "Protection settings changed. Reload Settings and try again.",
+                    }
+                ), 409
             new_config, problem = _merge_settings(config_manager.read_config(), data, changed)
             if problem is not None:
                 return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400

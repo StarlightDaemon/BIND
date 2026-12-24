@@ -51,7 +51,9 @@ def settings_body(**config: str) -> dict[str, Any]:
     return {"config": {**CONFIG, **config}, "pinned": [], "trackers_text": TRACKERS}
 
 
-def me_body(*, authenticated: bool, auth_enabled: bool = True, totp: bool = False) -> dict[str, Any]:
+def me_body(
+    *, authenticated: bool, auth_enabled: bool = True, totp: bool = False
+) -> dict[str, Any]:
     return {
         "authenticated": authenticated,
         "auth_enabled": auth_enabled,
@@ -110,11 +112,13 @@ class SettingsLoadTests(Forms23Case):
             else:
                 route.fulfill(json=settings_body())
 
-        self.serve({
-            ("GET", "/api/settings"): settings_get,
-            ("POST", "/api/settings"): self.ok("Settings saved."),
-            ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
-        })
+        self.serve(
+            {
+                ("GET", "/api/settings"): settings_get,
+                ("POST", "/api/settings"): self.ok("Settings saved."),
+                ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
+            }
+        )
         page = self.page
         self.goto("/settings")
 
@@ -148,19 +152,30 @@ class SettingsLoadTests(Forms23Case):
         self.assertEqual(self.posts("/api/settings/trackers"), [{"trackers": TRACKERS}])
 
         page.get_by_role("tab", name="Scraping").click()
-        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_label("Target URL", exact=True)).to_have_value(CONFIG["ABB_URL"])
+        interval = page.get_by_label("Scraping Interval (minutes)", exact=True)
+        expect(interval).to_have_value(CONFIG["SCRAPE_INTERVAL"])
+        interval.fill("90")
+        save.click()
         expect(page.get_by_text("Settings saved.")).to_be_visible()
-        saved = self.posts("/api/settings")
-        self.assertEqual(len(saved), 1)
-        self.assertEqual(saved[0]["ABB_URL"], CONFIG["ABB_URL"])
-        self.assertEqual(saved[0]["SCRAPE_INTERVAL"], CONFIG["SCRAPE_INTERVAL"])
+        # Another tab may have changed the other fields since this load.
+        self.assertEqual(self.posts("/api/settings"), [{"SCRAPE_INTERVAL": "90"}])
+        save.click()
+        expect(page.get_by_text("No changes to save.")).to_be_visible()
+        self.assertEqual(len(self.posts("/api/settings")), 1)
+        interval.fill("60")
+        with page.expect_response("**/api/settings"):
+            save.click()
+        self.assertEqual(self.posts("/api/settings")[-1], {"SCRAPE_INTERVAL": "60"})
 
     def test_pending_load_blocks_saves_and_then_fills_the_form(self) -> None:
         held: list[Route] = []
-        self.serve({
-            ("GET", "/api/settings"): held.append,
-            ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
-        })
+        self.serve(
+            {
+                ("GET", "/api/settings"): held.append,
+                ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
+            }
+        )
         page = self.page
         self.goto("/settings")
 
@@ -185,10 +200,12 @@ class SettingsLoadTests(Forms23Case):
             saves["count"] += 1
             route.fulfill(json={"ok": True, "message": f"Trackers updated ({saves['count']})."})
 
-        self.serve({
-            ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
-            ("POST", "/api/settings/trackers"): save_trackers,
-        })
+        self.serve(
+            {
+                ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
+                ("POST", "/api/settings/trackers"): save_trackers,
+            }
+        )
         page = self.page
         self.goto("/settings")
         page.get_by_role("tab", name="Trackers").click()
@@ -220,12 +237,14 @@ class SettingsLoadTests(Forms23Case):
         self.assertEqual(len(self.posts("/api/settings/trackers")), 2)
 
     def test_failed_tracker_save_keeps_the_draft(self) -> None:
-        self.serve({
-            ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
-            ("POST", "/api/settings/trackers"): lambda r: r.fulfill(
-                status=503, json={"ok": False, "message": "Could not save trackers."}
-            ),
-        })
+        self.serve(
+            {
+                ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
+                ("POST", "/api/settings/trackers"): lambda r: r.fulfill(
+                    status=503, json={"ok": False, "message": "Could not save trackers."}
+                ),
+            }
+        )
         page = self.page
         self.goto("/settings")
         page.get_by_role("tab", name="Trackers").click()
@@ -286,10 +305,12 @@ class SettingsPresentationTests(Forms23Case):
         self.page.add_init_script(
             f"window.localStorage.setItem('mantine-color-scheme-value', '{scheme}');"
         )
-        self.serve({
-            ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
-            ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
-        })
+        self.serve(
+            {
+                ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
+                ("POST", "/api/settings/trackers"): self.ok("Trackers updated successfully."),
+            }
+        )
         page = self.page
         self.goto("/settings")
         expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme", scheme)
@@ -431,13 +452,17 @@ class AccountFlowTests(Forms23Case):
             state["signed_in"] = True
             route.fulfill(json={"ok": True})
 
-        self.serve({
-            ("GET", "/api/me"): lambda r: r.fulfill(
-                json=me_body(authenticated=state["signed_in"], totp=True)
-            ),
-            ("POST", "/api/login"): lambda r: r.fulfill(json={"ok": True, "two_factor_required": True}),
-            ("POST", "/api/login/2fa"): code,
-        })
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(
+                    json=me_body(authenticated=state["signed_in"], totp=True)
+                ),
+                ("POST", "/api/login"): lambda r: r.fulfill(
+                    json={"ok": True, "two_factor_required": True}
+                ),
+                ("POST", "/api/login/2fa"): code,
+            }
+        )
         page = self.page
         self.goto("/login")
         page.get_by_label("User name").fill("demo")
@@ -458,15 +483,17 @@ class AccountFlowTests(Forms23Case):
         self.assertEqual([b["code"] for b in self.posts("/api/login/2fa")], ["111111", "222222"])
 
     def test_password_change_with_sign_in_off_is_confirmed(self) -> None:
-        self.serve({
-            ("GET", "/api/me"): lambda r: r.fulfill(
-                json=me_body(authenticated=True, auth_enabled=False)
-            ),
-            ("GET", "/api/settings"): lambda r: r.fulfill(
-                json=settings_body(BIND_AUTH_ENABLED="false")
-            ),
-            ("POST", "/api/settings/password"): self.ok("Password changed."),
-        })
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(
+                    json=me_body(authenticated=True, auth_enabled=False)
+                ),
+                ("GET", "/api/settings"): lambda r: r.fulfill(
+                    json=settings_body(BIND_AUTH_ENABLED="false")
+                ),
+                ("POST", "/api/settings/password"): self.ok("Password changed."),
+            }
+        )
         page = self.page
         self.goto("/settings")
         page.get_by_role("tab", name="Access & Security").click()
@@ -476,17 +503,21 @@ class AccountFlowTests(Forms23Case):
         page.get_by_label("Confirm New Password", exact=True).fill(new_password)
         page.get_by_role("button", name="Change Password").click()
 
-        notice = page.get_by_role("status").filter(has_text="Password changed. Sign-in is turned off")
+        notice = page.get_by_role("status").filter(
+            has_text="Password changed. Sign-in is turned off"
+        )
         expect(notice).to_be_visible()
         expect(page.get_by_label("Current Password", exact=True)).to_have_value("")
         expect(page).to_have_url(re.compile(r"/settings$"))
         self.assertEqual(
             self.posts("/api/settings/password"),
-            [{
-                "current_password": PASSWORD,
-                "new_password": new_password,
-                "confirm_new_password": new_password,
-            }],
+            [
+                {
+                    "current_password": PASSWORD,
+                    "new_password": new_password,
+                    "confirm_new_password": new_password,
+                }
+            ],
         )
 
     def test_interrupted_two_step_enrollment_leads_to_new_backup_codes(self) -> None:
@@ -511,28 +542,28 @@ class AccountFlowTests(Forms23Case):
                     },
                 )
                 return
-            route.fulfill(
-                json={"ok": True, "backup_codes": codes, "message": "New backup codes."}
-            )
+            route.fulfill(json={"ok": True, "backup_codes": codes, "message": "New backup codes."})
 
-        self.serve({
-            ("GET", "/api/me"): lambda r: r.fulfill(
-                json=me_body(authenticated=True, totp=state["totp"])
-            ),
-            ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
-            ("GET", "/api/2fa/status"): lambda r: r.fulfill(
-                json={"enabled": state["totp"], "backup_codes_left": 10 if state["totp"] else 0}
-            ),
-            ("POST", "/api/2fa/setup"): lambda r: r.fulfill(
-                json={
-                    "ok": True,
-                    "secret": secret,
-                    "otpauth_uri": f"otpauth://totp/BIND:demo?secret={secret}&issuer=BIND",
-                }
-            ),
-            ("POST", "/api/2fa/enable"): enable,
-            ("POST", "/api/2fa/backup-codes"): new_codes,
-        })
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(
+                    json=me_body(authenticated=True, totp=state["totp"])
+                ),
+                ("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body()),
+                ("GET", "/api/2fa/status"): lambda r: r.fulfill(
+                    json={"enabled": state["totp"], "backup_codes_left": 10 if state["totp"] else 0}
+                ),
+                ("POST", "/api/2fa/setup"): lambda r: r.fulfill(
+                    json={
+                        "ok": True,
+                        "secret": secret,
+                        "otpauth_uri": f"otpauth://totp/BIND:demo?secret={secret}&issuer=BIND",
+                    }
+                ),
+                ("POST", "/api/2fa/enable"): enable,
+                ("POST", "/api/2fa/backup-codes"): new_codes,
+            }
+        )
         page = self.page
         self.goto("/settings")
         page.get_by_role("tab", name="Access & Security").click()
@@ -578,13 +609,15 @@ class AccountFlowTests(Forms23Case):
             state["created"] = True
             route.abort()
 
-        self.serve({
-            ("GET", "/api/me"): lambda r: r.fulfill(json=me_body(authenticated=False)),
-            ("GET", "/api/setup/status"): lambda r: r.fulfill(
-                json={"setup_complete": state["created"]}
-            ),
-            ("POST", "/api/setup"): create,
-        })
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(json=me_body(authenticated=False)),
+                ("GET", "/api/setup/status"): lambda r: r.fulfill(
+                    json={"setup_complete": state["created"]}
+                ),
+                ("POST", "/api/setup"): create,
+            }
+        )
         page = self.page
         self.goto("/setup")
         page.get_by_label("Username").fill("owner_1")

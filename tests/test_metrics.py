@@ -107,3 +107,15 @@ class TestMetricsRoute:
         fresh_store.record_scrape_run("empty", 0, 0.5)
         data = client.get("/api/metrics").get_json()
         assert data["success_rate"] == 50
+
+    def test_partial_run_retains_counts_without_inflating_success_rate(self, client, fresh_store):
+        fresh_store.record_scrape_run("success", 1, 0.25)
+        fresh_store.record_scrape_run("success", 4, 1.5, items_failed=3)
+        fresh_store.record_scrape_run("timeout", 2, 120.0, items_failed=1)
+        data = client.get("/api/metrics").get_json()
+        assert data["success_rate"] == 33
+        assert [(r["result"], r["new_items"], r["failed_items"]) for r in data["runs"]] == [
+            ("timeout", 2, 1),
+            ("partial", 4, 3),
+            ("success", 1, 0),
+        ]

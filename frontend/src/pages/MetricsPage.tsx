@@ -130,6 +130,7 @@ const COLUMNS: DataColumn<ScrapeRun>[] = [
     },
   },
   { key: 'new_items', label: 'New Items', sortable: true, width: 100 },
+  { key: 'failed_items', label: 'Failed Items', sortable: true, width: 110 },
   {
     key:    'duration',
     label:  'Duration',

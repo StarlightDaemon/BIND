@@ -178,6 +178,18 @@ export default function SettingsPage() {
     try {
       const res = await settings.save(payload);
       if (res.ok) {
+        // Keep a baseline for this tab. Resending its untouched fields could
+        // overwrite a later save from another browser. Store only masked proxies.
+        setData((prev) => {
+          if (!prev) return prev;
+          const config = { ...prev.config };
+          for (const key of Object.keys(payload) as (keyof SettingsConfig)[]) {
+            config[key] = key === 'BIND_PROXY' || key === 'BIND_PROXIES'
+              ? res.masked_proxies?.[key] ?? ''
+              : payload[key] ?? '';
+          }
+          return { ...prev, config };
+        });
         setCfg((prev) => {
           const next = { ...prev };
           // Preserve edits made while the request was in flight.
@@ -221,8 +233,13 @@ export default function SettingsPage() {
     setSavingCfg(true);
     try {
       const toSave = Object.fromEntries(
-        keys.filter((key) => !isPinned(key)).map((key) => [key, cfg[key]]),
+        keys.filter((key) => !isPinned(key) && cfg[key] !== data?.config[key])
+          .map((key) => [key, cfg[key]]),
       );
+      if (Object.keys(toSave).length === 0) {
+        toast.show({ status: 'success', message: 'No changes to save.' });
+        return;
+      }
       await saveConfig(toSave);
     } finally {
       setSavingCfg(false);

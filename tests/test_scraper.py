@@ -420,6 +420,14 @@ class TestFeedFailuresAreDistinct:
     def test_html_page_is_malformed(self):
         self._raises("<html><body><h1>Not here</h1></body></html>", "malformed")
 
+    def test_truncated_or_incomplete_rss_is_not_a_quiet_run(self):
+        self._raises("<rss><channel><title>Feed</title>", "malformed")
+        self._raises("<rss/>", "malformed")
+        self._raises(
+            "<rss><channel><item><title>A</title><link> </link></item></channel></rss>",
+            "malformed",
+        )
+
     def test_empty_body_is_malformed(self):
         self._raises("", "malformed")
 

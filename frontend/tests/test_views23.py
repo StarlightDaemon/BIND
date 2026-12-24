@@ -12,9 +12,8 @@ import time
 import unittest
 from urllib.parse import parse_qs
 
-from playwright.sync_api import expect
-
 from browser_case import BrowserCase
+from playwright.sync_api import expect
 
 
 def magnet(title):
@@ -69,8 +68,20 @@ METRICS = {
         "last_date": "2026-12-22",
     },
     "runs": [
-        {"run_at": "2026-12-22T10:00:00", "result": "success", "new_items": 7, "duration": 1.5},
-        {"run_at": "2026-12-22T09:00:00", "result": "failure", "new_items": 0, "duration": 0.4},
+        {
+            "run_at": "2026-12-22T10:00:00",
+            "result": "success",
+            "new_items": 7,
+            "failed_items": 0,
+            "duration": 1.5,
+        },
+        {
+            "run_at": "2026-12-22T09:00:00",
+            "result": "partial",
+            "new_items": 3,
+            "failed_items": 8,
+            "duration": 0.4,
+        },
     ],
     "success_rate": 50,
     "daily_counts": [{"date": "2026-12-21", "count": 4}, {"date": "2026-12-22", "count": 3}],
@@ -350,6 +361,9 @@ class MetricsViewTest(ViewsCase):
         self.page.get_by_role("button", name="Retry").click()
         expect(self.page.get_by_text("50% success over last 2 runs")).to_be_visible()
         expect(self.page.get_by_text("1234", exact=True)).to_be_visible()
+        partial = self.page.get_by_role("row").filter(has_text="partial")
+        expect(partial.get_by_text("8", exact=True)).to_be_visible()
+        expect(partial.get_by_text("3", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Last updated: 2026-12-23 10:00:00")).to_be_visible()
         expect(alert).to_have_count(0)
         self.assertEqual(len(calls), 2)

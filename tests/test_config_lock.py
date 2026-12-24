@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-
 from src import rss_server
 from src.config_manager import ConfigLockError, ConfigManager
 
@@ -258,3 +257,28 @@ def test_busy_lock_saves_nothing_and_says_so(
     assert resp.status_code == status
     assert "Another settings change is still being saved" in resp.get_json()[field]
     assert contents(manager) == before
+
+
+@pytest.mark.parametrize("key", ["BIND_AUTH_ENABLED", "BIND_IP_FILTER"])
+def test_protection_change_requires_a_fresh_decision(app_with_config, manager, monkeypatch, key):
+    """A save prepared with protection off must respect a later enable."""
+    assert manager.write_config({key: "false"})[0]
+    monkeypatch.delitem(rss_server.live_config.env_snapshot, key, raising=False)
+    monkeypatch.setattr(
+        rss_server.live_config,
+        "get_bool",
+        lambda name: name == key and manager.read_config().get(name) == "true",
+    )
+    real_locked = manager.locked
+
+    @contextmanager
+    def after_enable():
+        monkeypatch.setattr(manager, "locked", real_locked)
+        assert manager.write_config({key: "true"})[0]
+        with real_locked():
+            yield
+
+    monkeypatch.setattr(manager, "locked", after_enable)
+    result = _post(app_with_config, "/api/settings", {key: "false"})
+    assert result.status_code == 409
+    assert manager.read_config()[key] == "true"
