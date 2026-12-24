@@ -85,6 +85,9 @@ function BindIcon() {
   );
 }
 
+// The way back in when the password is lost (see docs/TROUBLESHOOTING.md).
+const RESET_COMMAND = 'python -m src.admin reset-password';
+
 interface SetupPageProps {
   onSetupComplete?: () => void;
 }
@@ -95,6 +98,13 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
   const [fields,   setFields]  = useState({ username: '', password: '', confirm: '' });
   const [error,    setError]   = useState('');
   const [loading,  setLoading] = useState(false);
+
+  const finish = (notice: string) => {
+    setFields({ username: '', password: '', confirm: '' });
+    showNotice(notice);
+    onSetupComplete?.();
+    navigate('/login');
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -111,11 +121,27 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
     setLoading(true);
     try {
       await setup.create(fields.username, fields.password, fields.confirm);
-      showNotice('Account created. Sign in with your new account.');
-      onSetupComplete?.();
-      navigate('/login');
+      finish('Account created. Sign in with your new account.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Setup failed.');
+      // The account may exist although this page did not hear so: the
+      // reply was lost, or an earlier try went through. Ask before saying
+      // that setup failed.
+      let complete = false;
+      try {
+        complete = (await setup.status()).setup_complete;
+      } catch {
+        // Nothing more is known; report the original error.
+      }
+      if (complete) {
+        finish(
+          'An account already exists, so setup is finished. If you just created it, sign in with it. '
+          + `If you did not, reset the password from the container: ${RESET_COMMAND}.`,
+        );
+        return;
+      }
+      setError(err instanceof ApiError
+        ? err.message
+        : 'Could not reach BIND, so the account was not confirmed. Check the connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -143,9 +169,10 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
               onChange={set('username')}
               required
               pattern="[a-zA-Z0-9_]{3,32}"
+              aria-describedby="setup-username-help"
               autoComplete="username"
             />
-            <span style={HELPER}>3–32 characters, letters, numbers, or underscore</span>
+            <span id="setup-username-help" style={HELPER}>3–32 characters, letters, numbers, or underscore</span>
           </div>
           <div>
             <label style={LABEL} htmlFor="setup-password">Password</label>
@@ -155,12 +182,13 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
               style={INPUT}
               value={fields.password}
               onChange={set('password')}
+              aria-describedby="setup-password-help"
               required
               minLength={PASSWORD_MIN_LENGTH}
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
             />
-            <span style={HELPER}>{PASSWORD_HINT}</span>
+            <span id="setup-password-help" style={HELPER}>{PASSWORD_HINT}</span>
           </div>
           <div>
             <label style={LABEL} htmlFor="setup-confirm">Confirm Password</label>
@@ -177,6 +205,10 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
             />
           </div>
         </FormShell>
+        <p style={{ ...HELPER, textAlign: 'center', margin: '12px 0 0', lineHeight: 1.5 }}>
+          This is the only account. Keep the password somewhere safe: if it is lost, reset it
+          from the container with <code>{RESET_COMMAND}</code>.
+        </p>
       </div>
     </div>
   );

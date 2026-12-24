@@ -29,6 +29,9 @@ export function TwoStepSection() {
   const [codeError,   setCodeError]   = useState('');
   const [confirming,  setConfirming]  = useState(false);
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+  // Two-step sign-in was turned on, but its backup codes never reached
+  // this page.
+  const [codesMissed, setCodesMissed] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -50,6 +53,38 @@ export function TwoStepSection() {
     setDialog(null);
   };
 
+  // The answer to "turn it on" did not arrive (connection lost, server
+  // error) or said it is already on. The server may have turned it on and
+  // made backup codes this page never showed. Ask the server which it is.
+  const recoverEnable = async (fallback: string) => {
+    let current: TwoFactorStatus;
+    try {
+      current = await twoFactor.status();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      setCodeError(
+        'BIND did not answer, so it is not clear whether two-step sign-in was turned on. '
+        + 'Check the connection, then reload this page to see.',
+      );
+      setCode('');
+      return;
+    }
+    setStatus(current);
+    setLoadError('');
+    if (current.enabled) {
+      // Turned on: the codes it made are lost to this page and cannot be
+      // shown again. Replacing them is the only way to get usable ones.
+      setSetup(null);
+      setCode('');
+      setCodeError('');
+      setCodesMissed(true);
+      await refresh();
+      return;
+    }
+    setCodeError(fallback);
+    setCode('');
+  };
+
   const confirmSetup = async (e: FormEvent) => {
     e.preventDefault();
     const entered = code.replace(/\s+/g, '');
@@ -62,12 +97,25 @@ export function TwoStepSection() {
     try {
       const res = await twoFactor.enable(entered);
       setSetup(null);
+      setCodesMissed(false);
       setBackupCodes(res.backup_codes);
       toast.show({ status: 'success', message: res.message });
       await Promise.all([load(), refresh()]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
-      setCodeError(err instanceof Error ? err.message : 'Could not turn on two-step sign-in.');
+      if (!(err instanceof ApiError) || err.status === 409 || err.status >= 500) {
+        await recoverEnable(
+          `${err instanceof ApiError ? err.message : 'BIND did not answer.'} `
+          + 'Two-step sign-in is still off. Wait for a new code in your app and enter it.',
+        );
+        return;
+      }
+      // A refused code carries "error" as well; an expired set-up does not.
+      setCodeError(
+        err.status === 400 && err.body.error
+          ? `${err.message} If you already entered the code the app shows now, wait for the next one.`
+          : err.message,
+      );
       setCode('');
     } finally {
       setConfirming(false);
@@ -78,6 +126,7 @@ export function TwoStepSection() {
     const res = await twoFactor.disable(password, entered);
     setDialog(null);
     setBackupCodes(null);
+    setCodesMissed(false);
     toast.show({ status: 'success', message: res.message });
     await Promise.all([load(), refresh()]);
   };
@@ -85,6 +134,7 @@ export function TwoStepSection() {
   const newCodes = async ({ password, code: entered }: ReauthInput) => {
     const res = await twoFactor.newBackupCodes(password, entered);
     setDialog(null);
+    setCodesMissed(false);
     setBackupCodes(res.backup_codes);
     toast.show({ status: 'success', message: res.message });
     await load();
@@ -111,15 +161,33 @@ export function TwoStepSection() {
                 ? `Two-step sign-in is on. ${status.backup_codes_left} of 10 backup codes left.`
                 : 'Two-step sign-in is off.'}
             </p>
-            {enabled && status.backup_codes_left <= 3 && (
+            {enabled && codesMissed && (
+              <div role="alert" style={{ ...TEXT, color: 'var(--fujin-status-warning)', marginTop: 8 }}>
+                <p style={{ margin: 0, fontWeight: 600 }}>
+                  Two-step sign-in was turned on, but your backup codes did not reach this page.
+                </p>
+                <p style={{ margin: '4px 0 0' }}>
+                  They cannot be shown again. Get new backup codes now so you are not locked out
+                  if you lose your phone; the ones you did not see stop working. You will need your
+                  password and a new code from your app. The code you just entered works only once,
+                  so wait for the app to show the next one.
+                </p>
+              </div>
+            )}
+            {enabled && !codesMissed && status.backup_codes_left <= 3 && (
               <p style={{ ...TEXT, color: 'var(--fujin-status-warning)', marginTop: 4 }}>
                 Few backup codes are left. Get new ones so you are not locked out if you lose your phone.
+              </p>
+            )}
+            {enabled && !codesMissed && (
+              <p style={{ ...HELPER, marginTop: 4 }}>
+                Never saw or saved your backup codes? Get new ones; the old ones stop working.
               </p>
             )}
             <div style={{ ...BUTTON_ROW, justifyContent: 'flex-start' }}>
               {enabled ? (
                 <>
-                  <button type="button" style={BUTTON_SECONDARY} onClick={() => setDialog('new-codes')}>
+                  <button type="button" style={codesMissed ? BUTTON_PRIMARY : BUTTON_SECONDARY} onClick={() => setDialog('new-codes')}>
                     Get new backup codes
                   </button>
                   <button type="button" style={BUTTON_DANGER} onClick={() => setDialog('disable')}>
@@ -139,6 +207,10 @@ export function TwoStepSection() {
           <form onSubmit={confirmSetup} noValidate style={{ marginTop: 16 }} aria-label="Set up two-step sign-in">
             <p style={{ ...TEXT, fontWeight: 600, color: 'var(--fujin-text-primary)' }}>
               1. Scan this QR code with your authenticator app.
+            </p>
+            <p style={{ ...TEXT, marginTop: 4 }}>
+              Each set-up makes a new key. If your app already has a BIND entry from a set-up you
+              did not finish, delete that entry: its codes will not work.
             </p>
             <div style={{ margin: '12px 0', padding: 8, background: '#ffffff', display: 'inline-block' }}>
               <QrCode value={setup.otpauth_uri} label="QR code for adding BIND to an authenticator app" />
