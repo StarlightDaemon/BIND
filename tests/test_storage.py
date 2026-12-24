@@ -230,6 +230,120 @@ class TestUpgradeSchema:
         assert conn.execute("SELECT COUNT(*) FROM scrape_runs").fetchone()[0] == 1
         conn.close()
 
+    def _make_timeout_era_db(self, path: str) -> None:
+        """A table with 'timeout' but without items_failed (images up to 2026-12)."""
+        conn = _open(path)
+        conn.execute(
+            """CREATE TABLE scrape_runs (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_at     TEXT NOT NULL,
+                result     TEXT NOT NULL
+                               CHECK(result IN ('success', 'failure', 'empty', 'timeout')),
+                items_new  INTEGER NOT NULL DEFAULT 0,
+                duration_s REAL    NOT NULL DEFAULT 0.0
+            )"""
+        )
+        conn.execute(
+            "INSERT INTO scrape_runs (run_at, result, items_new, duration_s)"
+            " VALUES ('2024-01-01T00:00:00', 'timeout', 4, 9.0)"
+        )
+        conn.close()
+
+    @staticmethod
+    def _columns(conn) -> list[str]:
+        return [r[1] for r in conn.execute("PRAGMA table_info(scrape_runs)")]
+
+    def test_upgrade_adds_items_failed_and_keeps_rows(self, tmp_path):
+        db = str(tmp_path / "timeout-era.db")
+        self._make_timeout_era_db(db)
+        store = MagnetStore(db)
+        try:
+            assert "items_failed" in self._columns(store._conn)
+            row = store.scrape_runs()[0]
+            assert (row["result"], row["items_new"], row["items_failed"]) == ("timeout", 4, 0)
+        finally:
+            store.close()
+
+    def test_pre_timeout_db_gets_both_upgrades(self, tmp_path):
+        db = str(tmp_path / "old.db")
+        self._make_old_db(db)
+        store = MagnetStore(db)
+        try:
+            assert self._columns(store._conn) == [
+                "id",
+                "run_at",
+                "result",
+                "items_new",
+                "duration_s",
+                "items_failed",
+            ]
+            store.record_scrape_run("timeout", 1, 2.0, items_failed=2)
+            rows = [tuple(r) for r in store.scrape_runs()]
+            assert [r[1:3] + r[4:] for r in rows] == [("timeout", 1, 2), ("success", 5, 0)]
+        finally:
+            store.close()
+
+    def test_older_image_inserts_still_work_after_upgrade(self, tmp_path):
+        # Rollback compatibility: an older image writes four columns and
+        # reads four columns by name; both keep working on the new table.
+        db = str(tmp_path / "fresh.db")
+        MagnetStore(db).close()
+        conn = _open(db)
+        conn.execute(
+            "INSERT INTO scrape_runs (run_at, result, items_new, duration_s)"
+            " VALUES ('2024-01-01T00:00:00', 'empty', 0, 0.5)"
+        )
+        row = conn.execute(
+            "SELECT run_at, result, items_new, duration_s, items_failed FROM scrape_runs"
+        ).fetchone()
+        assert tuple(row) == ("2024-01-01T00:00:00", "empty", 0, 0.5, 0)
+        sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='scrape_runs'"
+        ).fetchone()[0]
+        # An older image's own upgrade check looks for 'timeout' and must find it.
+        assert "'timeout'" in sql
+        conn.close()
+
+    def test_items_failed_upgrade_is_idempotent(self, tmp_path):
+        db = str(tmp_path / "timeout-era.db")
+        self._make_timeout_era_db(db)
+        MagnetStore(db).close()
+        store = MagnetStore(db)
+        try:
+            assert self._columns(store._conn).count("items_failed") == 1
+            assert len(store.scrape_runs()) == 1
+        finally:
+            store.close()
+
+
+class TestScrapeRunCounts:
+    """F-D23-4: the history keeps failed-item counts next to saved ones."""
+
+    def test_items_failed_defaults_to_zero(self, fresh_store):
+        fresh_store.record_scrape_run("success", 3, 1.0)
+        row = fresh_store.scrape_runs()[0]
+        assert row["items_failed"] == 0
+
+    def test_partial_run_keeps_both_counts(self, fresh_store):
+        fresh_store.record_scrape_run("success", 2, 1.0, items_failed=1)
+        fresh_store.record_scrape_run("failure", 0, 0.5, items_failed=3)
+        newest, older = (tuple(r)[1:3] + tuple(r)[4:] for r in fresh_store.scrape_runs())
+        assert newest == ("failure", 0, 3)
+        assert older == ("success", 2, 1)
+
+    def test_rows_keep_their_first_four_positions(self, fresh_store):
+        # Index-based readers (the metrics page and API) read r[0]..r[3].
+        fresh_store.record_scrape_run("empty", 0, 0.25, items_failed=0)
+        row = fresh_store.scrape_runs()[0]
+        assert (row[1], row[2], row[3]) == ("empty", 0, 0.25)
+        assert row[4] == 0
+
+    def test_unknown_result_is_still_rejected(self, fresh_store):
+        import sqlite3
+
+        with pytest.raises(sqlite3.IntegrityError):
+            fresh_store.record_scrape_run("partial", 1, 1.0, items_failed=1)
+
 
 class TestDailyCounts:
     def test_empty_store_returns_all_zeros(self, fresh_store):

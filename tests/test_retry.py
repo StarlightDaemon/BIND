@@ -242,3 +242,62 @@ def test_real_http_429_honors_zero_and_declines_excessive_delay():
         with pytest.raises(RetryDeferred):
             RetryEngine().execute(MagicMock(side_effect=exc), config, "test")
         sleep.assert_called_once()
+
+
+class TestFailureCategories:
+    """F-D23-9: the error category survives retries and decides proxy health."""
+
+    def test_http_status_reads_the_response(self):
+        from src.core.retry import http_status
+
+        assert http_status(_make_exc(404)) == 404
+        assert http_status(ConnectionError("down")) == 0
+        assert http_status(None) == 0
+
+    def test_http_status_ignores_non_integer_codes(self):
+        from src.core.retry import http_status
+
+        exc = Exception("odd")
+        exc.response = MagicMock()  # status_code is a MagicMock, not an int
+        assert http_status(exc) == 0
+        exc.response = MagicMock(status_code=True)
+        assert http_status(exc) == 0
+
+    def test_real_requests_error_carries_its_status(self):
+        import requests
+        from src.core.retry import http_status, is_proxy_fault
+
+        response = requests.Response()
+        response.status_code = 404
+        exc = requests.HTTPError(response=response)
+        assert http_status(exc) == 404
+        assert is_proxy_fault(exc) is False
+
+    def test_document_statuses_do_not_implicate_the_proxy(self):
+        from src.core.retry import is_proxy_fault
+
+        for status in (400, 401, 404, 410, 451, 500, 503):
+            assert is_proxy_fault(_make_exc(status)) is False, status
+
+    def test_proxy_statuses_implicate_the_proxy(self):
+        from src.core.retry import PROXY_FAULT_STATUSES, is_proxy_fault
+
+        assert PROXY_FAULT_STATUSES == {403, 407, 429, 502, 504}
+        for status in PROXY_FAULT_STATUSES:
+            assert is_proxy_fault(_make_exc(status)) is True, status
+
+    def test_transport_and_unknown_failures_implicate_the_proxy(self):
+        import curl_cffi.requests.exceptions as curl_exc
+        import requests
+        from src.core.retry import is_proxy_fault
+
+        for exc in (
+            ConnectionError("refused"),
+            TimeoutError("timed out"),
+            curl_exc.ConnectionError("connect failed"),
+            curl_exc.Timeout("timed out"),
+            requests.exceptions.ConnectionError("down"),
+            ValueError("Cloudflare block detected"),
+            None,
+        ):
+            assert is_proxy_fault(exc) is True, exc

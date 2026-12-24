@@ -6,13 +6,28 @@ import re
 import time
 from typing import Any
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from src.config_manager import LiveConfig
 from src.core.egress_manager import EgressManager, FetchExhausted, get_source_response, source_url
 from src.core.schema_monitor import SchemaHealthMonitor
 
 logger = logging.getLogger("Scraper")
+
+# Root elements of an RSS 2.0 (``rss``) or RSS 1.0 (``rdf:RDF``) document.
+_FEED_ROOTS = ("rss", "RDF")
+
+
+class FeedUnavailable(Exception):
+    """The source feed could not be read, as opposed to a feed with no items."""
+
+    UNAVAILABLE = "unavailable"  # no response after every egress path and retry
+    MALFORMED = "malformed"  # a response, but not a usable RSS feed
+
+    def __init__(self, reason: str, url: str) -> None:
+        super().__init__(f"Source feed {reason}: {url}")
+        self.reason = reason
+        self.url = url
 
 
 class CircuitBreaker:
@@ -180,15 +195,29 @@ class BindScraper:
             return match.group(1).lower()
         return None
 
-    def get_recent_books(self) -> list[dict[str, str]]:
+    def get_recent_books(self, *, raise_on_error: bool = False) -> list[dict[str, str]]:
+        """Items of the source's RSS feed as ``{"title", "link"}`` dicts.
+
+        An empty list means a readable feed with no items, unless the feed
+        could not be read. With ``raise_on_error`` a feed that could not be
+        fetched, or a response that is not an RSS feed (or whose every item
+        lacks a title or link), raises ``FeedUnavailable`` instead of
+        returning ``[]``, so a caller can tell a failure from a quiet day.
+        Items missing a title or link are skipped either way.
+        """
         rss_url = f"{self.base_url}/rss"
         xml = self._get_page(rss_url)
-        if not xml:
-            return []
+        if xml is None:
+            return self._feed_error(FeedUnavailable.UNAVAILABLE, rss_url, raise_on_error)
 
         soup = BeautifulSoup(xml, "xml")
+        root = next((node for node in soup.contents if isinstance(node, Tag)), None)
+        if root is None or root.name.rsplit(":", 1)[-1] not in _FEED_ROOTS:
+            return self._feed_error(FeedUnavailable.MALFORMED, rss_url, raise_on_error)
+
+        entries = soup.find_all("item")
         items = []
-        for item in soup.find_all("item"):
+        for item in entries:
             # Defensive: check title and link exist before accessing .text
             if item.title and item.link:
                 title = item.title.text
@@ -198,7 +227,17 @@ class BindScraper:
                 # Log but don't crash - skip malformed items
                 logger.warning("Skipping RSS item with missing title or link")
 
+        if entries and not items:
+            return self._feed_error(FeedUnavailable.MALFORMED, rss_url, raise_on_error)
         return items
+
+    @staticmethod
+    def _feed_error(reason: str, url: str, raise_on_error: bool) -> list[dict[str, str]]:
+        error = FeedUnavailable(reason, url)
+        if raise_on_error:
+            raise error
+        logger.warning("%s", error)
+        return []
 
     def probe_target(self) -> str:
         """

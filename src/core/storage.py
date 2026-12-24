@@ -15,6 +15,22 @@ def strip_xml_control_chars(text: str) -> str:
     return _XML_ILLEGAL_CHARS.sub("", text)
 
 
+# One row per scrape job. ``result`` keeps its four historical values so older
+# images and readers of the table still work. ``items_failed`` (added later,
+# default 0) counts items that could not be saved: a 'success' row with
+# items_failed > 0 is a partial save, and a 'failure' or 'timeout' row keeps
+# the counts of what was saved and what failed before the job stopped.
+_SCRAPE_RUNS_DDL = """CREATE TABLE {if_not_exists}scrape_runs (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_at       TEXT NOT NULL,
+        result       TEXT NOT NULL CHECK(result IN ('success', 'failure', 'empty', 'timeout')),
+        items_new    INTEGER NOT NULL DEFAULT 0,
+        duration_s   REAL    NOT NULL DEFAULT 0.0,
+        items_failed INTEGER NOT NULL DEFAULT 0
+    )"""
+
+SCRAPE_RESULTS = ("success", "failure", "empty", "timeout")
+
 _SCHEMA_DDL = [
     """CREATE TABLE IF NOT EXISTS magnets (
         id              INTEGER PRIMARY KEY,
@@ -24,13 +40,7 @@ _SCHEMA_DDL = [
         collected_at    TEXT    NOT NULL,
         source          TEXT    DEFAULT NULL
     )""",
-    """CREATE TABLE IF NOT EXISTS scrape_runs (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_at     TEXT NOT NULL,
-        result     TEXT NOT NULL CHECK(result IN ('success', 'failure', 'empty', 'timeout')),
-        items_new  INTEGER NOT NULL DEFAULT 0,
-        duration_s REAL    NOT NULL DEFAULT 0.0
-    )""",
+    _SCRAPE_RUNS_DDL.format(if_not_exists="IF NOT EXISTS "),
     """CREATE TABLE IF NOT EXISTS daemon_heartbeat (
         id           INTEGER PRIMARY KEY CHECK (id = 1),
         beat_at      TEXT    NOT NULL,
@@ -97,25 +107,28 @@ def _probe(db_path: str) -> sqlite3.Connection:
 
 
 def _upgrade_schema(conn: sqlite3.Connection) -> None:
-    """Migrate scrape_runs CHECK constraint to include 'timeout' if missing."""
+    """Bring an older scrape_runs table up to date, keeping every row.
+
+    - Adds 'timeout' to the result CHECK constraint (table rebuild).
+    - Adds the ``items_failed`` column (additive; older images ignore it and
+      their four-column inserts get the default 0).
+    """
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='scrape_runs'"
     ).fetchone()
     if row and "'timeout'" not in row[0]:
         conn.execute("ALTER TABLE scrape_runs RENAME TO _scrape_runs_old")
+        conn.execute(_SCRAPE_RUNS_DDL.format(if_not_exists=""))
         conn.execute(
-            """CREATE TABLE scrape_runs (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                run_at     TEXT NOT NULL,
-                result     TEXT NOT NULL
-                               CHECK(result IN ('success', 'failure', 'empty', 'timeout')),
-                items_new  INTEGER NOT NULL DEFAULT 0,
-                duration_s REAL    NOT NULL DEFAULT 0.0
-            )"""
+            "INSERT INTO scrape_runs (id, run_at, result, items_new, duration_s)"
+            " SELECT id, run_at, result, items_new, duration_s FROM _scrape_runs_old"
         )
-        conn.execute("INSERT INTO scrape_runs SELECT * FROM _scrape_runs_old")
         conn.execute("DROP TABLE _scrape_runs_old")
         logger.info("Upgraded scrape_runs schema: added 'timeout' result variant")
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(scrape_runs)")}
+    if columns and "items_failed" not in columns:
+        conn.execute("ALTER TABLE scrape_runs ADD COLUMN items_failed INTEGER NOT NULL DEFAULT 0")
+        logger.info("Upgraded scrape_runs schema: added items_failed column")
 
 
 class MagnetStore:
@@ -241,17 +254,25 @@ class MagnetStore:
         }
 
     def scrape_runs(self, limit: int = 30) -> list[Any]:
+        """Latest runs, newest first.
+
+        Each row is (run_at, result, items_new, duration_s, items_failed); the
+        first four positions are unchanged for index-based readers.
+        """
         return self._conn.execute(
-            "SELECT run_at, result, items_new, duration_s"
+            "SELECT run_at, result, items_new, duration_s, items_failed"
             " FROM scrape_runs ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
 
-    def record_scrape_run(self, result: str, items_new: int, duration_s: float) -> None:
+    def record_scrape_run(
+        self, result: str, items_new: int, duration_s: float, items_failed: int = 0
+    ) -> None:
         run_at = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
-            "INSERT INTO scrape_runs (run_at, result, items_new, duration_s) VALUES (?, ?, ?, ?)",
-            (run_at, result, items_new, duration_s),
+            "INSERT INTO scrape_runs (run_at, result, items_new, duration_s, items_failed)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (run_at, result, items_new, duration_s, items_failed),
         )
 
     def beat(self, state: str, interval_min: int) -> None:

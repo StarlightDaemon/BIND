@@ -14,11 +14,12 @@ from typing import Any
 
 import click
 import schedule
+from click.core import ParameterSource
 
-from src.config_manager import LiveConfig
+from src.config_manager import ConfigManager, LiveConfig
 from src.core.magnet import generate_magnet
-from src.core.scraper import BindScraper
-from src.core.storage import MagnetStore
+from src.core.scraper import BindScraper, FeedUnavailable
+from src.core.storage import SCRAPE_RESULTS, MagnetStore
 from src.core.tracker_manager import TrackerManager
 from src.security import get_logs_dir
 
@@ -53,19 +54,62 @@ def check_disk_space(path: str, required_mb: int = 100) -> bool:
         return True
 
 
+@dataclass(frozen=True)
+class JobOutcome:
+    """What one scrape job did, as recorded in the run history.
+
+    ``result`` is one of the stored values (``SCRAPE_RESULTS``):
+
+    - ``success``: at least one item was saved. With ``failed > 0`` this is a
+      partial save (``partial`` is True); the history keeps both counts.
+    - ``empty``: the feed was read and nothing was new (no items, or only
+      items already stored). A quiet day, not a fault.
+    - ``failure``: nothing was saved and something went wrong: the feed could
+      not be read or was not a feed, disk space was too low to start, or
+      every new item failed. ``reason`` says which.
+
+    A job cut off by its time limit is recorded as ``timeout`` by the daemon.
+    """
+
+    result: str
+    saved: int = 0
+    duplicates: int = 0
+    failed: int = 0
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if self.result not in SCRAPE_RESULTS:
+            raise ValueError(f"Unknown scrape result: {self.result!r}")
+
+    @property
+    def partial(self) -> bool:
+        return self.result == "success" and self.failed > 0
+
+
+def _report(counter: list[int] | None, value: int) -> None:
+    """Publish a running count to the daemon thread (read after a timeout)."""
+    if counter is not None:
+        counter[0] = value
+
+
 def run_job(
     data_dir: str,
     scraper: BindScraper,
     store: MagnetStore,
     tracker_manager: TrackerManager,
     _saved_counter: list[int] | None = None,
-) -> int:
+    _failed_counter: list[int] | None = None,
+) -> JobOutcome:
     if not check_disk_space(data_dir, required_mb=100):
         logger.error("Insufficient disk space, skipping scrape job")
-        return 0
+        return JobOutcome("failure", reason="low disk space")
 
     logger.info("Checking for new uploads...")
-    books = scraper.get_recent_books()
+    try:
+        books = scraper.get_recent_books(raise_on_error=True)
+    except FeedUnavailable as e:
+        logger.error(f"Scrape failed: {e}")
+        return JobOutcome("failure", reason=f"feed {e.reason}")
     logger.info(f"Found {len(books)} recent books.")
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -81,14 +125,14 @@ def run_job(
         if not info_hash:
             logger.warning(f"Could not extract hash for: {book['title']}")
             failed_saves += 1
-            continue
-
-        if store.has_hash(info_hash):
-            logger.debug(f"Skipping duplicate: {book['title']}")
-            skipped_dupes += 1
+            _report(_failed_counter, failed_saves)
             continue
 
         try:
+            if store.has_hash(info_hash):
+                logger.debug(f"Skipping duplicate: {book['title']}")
+                skipped_dupes += 1
+                continue
             saved = store.add_magnet(info_hash, book["title"], today)
             if saved:
                 # Log the magnet URI for operator reference
@@ -96,8 +140,7 @@ def run_job(
                 logger.info(f"✓ Saved ({successful_saves + 1}): {book['title'][:50]}...")
                 logger.debug(f"  {magnet}")
                 successful_saves += 1
-                if _saved_counter is not None:
-                    _saved_counter[0] = successful_saves
+                _report(_saved_counter, successful_saves)
             else:
                 # Race condition: another process inserted between has_hash and add_magnet
                 logger.debug(f"Skipping duplicate (race): {book['title']}")
@@ -105,16 +148,84 @@ def run_job(
         except Exception as e:
             logger.error(f"Failed to save '{book['title']}': {e}")
             failed_saves += 1
+            _report(_failed_counter, failed_saves)
 
-    if successful_saves > 0 or failed_saves > 0:
-        logger.info(
-            f"Job finished: {successful_saves} saved, {skipped_dupes} duplicates, {failed_saves} failed."
-        )
+    counts = f"{successful_saves} saved, {skipped_dupes} duplicates, {failed_saves} failed."
+    if successful_saves > 0 and failed_saves > 0:
+        outcome = JobOutcome("success", successful_saves, skipped_dupes, failed_saves, "partial")
+        logger.warning(f"Job finished with a partial save: {counts}")
+    elif successful_saves > 0:
+        outcome = JobOutcome("success", successful_saves, skipped_dupes)
+        logger.info(f"Job finished: {counts}")
+    elif failed_saves > 0:
+        outcome = JobOutcome("failure", 0, skipped_dupes, failed_saves, "no new item saved")
+        logger.error(f"Job failed: no new item could be saved. {counts}")
     else:
-        logger.info("Job finished: No new magnets found.")
+        outcome = JobOutcome("empty", 0, skipped_dupes)
+        logger.info(f"Job finished: No new magnets found ({skipped_dupes} duplicates).")
     if failed_saves > 0:
         logger.warning(f"⚠️  {failed_saves} magnets could not be saved - check errors above")
-    return successful_saves
+    return outcome
+
+
+# Accepted SCRAPE_INTERVAL range in minutes. The same bounds as the settings
+# validator (ConfigManager.VALIDATORS); a test keeps the two in step. The
+# scheduler cannot handle a period of zero or less: it never registers the job.
+SCRAPE_INTERVAL_MIN = 15
+SCRAPE_INTERVAL_MAX = 1440
+DEFAULT_SCRAPE_INTERVAL = int(ConfigManager.DEFAULTS["SCRAPE_INTERVAL"])
+
+
+def interval_in_range(minutes: int) -> bool:
+    return SCRAPE_INTERVAL_MIN <= minutes <= SCRAPE_INTERVAL_MAX
+
+
+def _interval_problem(minutes: int) -> str:
+    return (
+        f"SCRAPE_INTERVAL must be between {SCRAPE_INTERVAL_MIN} and "
+        f"{SCRAPE_INTERVAL_MAX} minutes, got {minutes}"
+    )
+
+
+def resolve_startup_interval(
+    cli_interval: int | None, from_environment: bool, live_config: LiveConfig
+) -> tuple[int, int | None]:
+    """Pick the interval to schedule at startup, never one outside the range.
+
+    - ``--interval`` on the command line: an out-of-range value is a usage
+      error (exit status 2), so nothing is scheduled.
+    - ``SCRAPE_INTERVAL`` in the environment, or the value saved in
+      config.env: an out-of-range value is logged as an error and the default
+      (60 minutes) is used, so a container keeps running.
+
+    Returns ``(interval, rejected)``: ``rejected`` is the out-of-range saved
+    value that was replaced, so a reload does not report it again.
+    """
+    if cli_interval is not None:
+        if interval_in_range(cli_interval):
+            return cli_interval, None
+        if not from_environment:
+            raise click.BadParameter(
+                f"{_interval_problem(cli_interval)}.", param_hint="'--interval'"
+            )
+        logger.error(
+            "%s (environment variable). Using the default of %d minutes; "
+            "set the container variable to a value in range.",
+            _interval_problem(cli_interval),
+            DEFAULT_SCRAPE_INTERVAL,
+        )
+        return DEFAULT_SCRAPE_INTERVAL, None
+
+    saved = live_config.get_int("SCRAPE_INTERVAL")
+    if interval_in_range(saved):
+        return saved, None
+    logger.error(
+        "%s (in config.env). Using the default of %d minutes until it is "
+        "corrected on the Settings page or in the file.",
+        _interval_problem(saved),
+        DEFAULT_SCRAPE_INTERVAL,
+    )
+    return DEFAULT_SCRAPE_INTERVAL, saved
 
 
 @dataclass
@@ -129,13 +240,16 @@ class DaemonContext:
     # True iff the scrape job is currently on the scheduler. Reconciled against
     # the live SCRAPING_ENABLED value every tick by sync_scraping_schedule().
     scraping_enabled: bool = False
-    # False when the interval was given on the command line: that value stays.
+    # False when the interval was given on the command line or as the
+    # SCRAPE_INTERVAL environment variable: that value stays.
     interval_live: bool = False
     # Builds a fresh scraper from the current settings. Returns False when it
     # cannot do so yet (a job is running); the caller retries on the next tick.
     rebuild_scraper: Callable[[], bool] | None = None
     # Scraper settings the current scraper was built from (see SCRAPER_KEYS).
     scraper_sig: tuple[str, ...] | None = None
+    # Last out-of-range SCRAPE_INTERVAL seen in config.env, reported once.
+    rejected_interval: int | None = None
 
     @property
     def trigger_file(self) -> str:
@@ -164,6 +278,22 @@ def cleanup_stale_signal_files(data_dir: str) -> None:
             logger.warning("Could not remove stale %s: %s", name, e)
 
 
+def schedule_scrape_job(ctx: DaemonContext) -> None:
+    """Put the scrape job on the scheduler every ``ctx.interval`` minutes.
+
+    The interval is checked again here, so no path can hand the scheduler a
+    period it cannot handle: an out-of-range value is replaced by the default.
+    """
+    if not interval_in_range(ctx.interval):
+        logger.error(
+            "%s. Scheduling every %d minutes instead.",
+            _interval_problem(ctx.interval),
+            DEFAULT_SCRAPE_INTERVAL,
+        )
+        ctx.interval = DEFAULT_SCRAPE_INTERVAL
+    schedule.every(ctx.interval).minutes.do(ctx.run_job)
+
+
 def sync_scraping_schedule(ctx: DaemonContext) -> bool:
     """Reconcile the scheduler with the live SCRAPING_ENABLED value (ARCH-2).
 
@@ -174,7 +304,7 @@ def sync_scraping_schedule(ctx: DaemonContext) -> bool:
     desired = ctx.live_config.get_bool("SCRAPING_ENABLED")
     if desired and not ctx.scraping_enabled:
         ctx.scraping_enabled = True
-        schedule.every(ctx.interval).minutes.do(ctx.run_job)
+        schedule_scrape_job(ctx)
         logger.info("SCRAPING_ENABLED=true — scrape job scheduled every %dm.", ctx.interval)
         return True
     if not desired and ctx.scraping_enabled:
@@ -213,13 +343,25 @@ def sync_runtime_settings(ctx: DaemonContext) -> None:
     """
     if ctx.interval_live:
         interval = ctx.live_config.get_int("SCRAPE_INTERVAL")
-        # A hand-edited value below one minute cannot be scheduled: keep the old one.
-        if interval != ctx.interval and interval >= 1:
+        if interval == ctx.interval:
+            ctx.rejected_interval = None
+        elif not interval_in_range(interval):
+            # A hand-edited value outside the range: keep the current
+            # schedule, and say so once rather than on every tick.
+            if interval != ctx.rejected_interval:
+                logger.error(
+                    "%s (in config.env). Keeping the current interval of %d minutes.",
+                    _interval_problem(interval),
+                    ctx.interval,
+                )
+                ctx.rejected_interval = interval
+        else:
+            ctx.rejected_interval = None
             logger.info("SCRAPE_INTERVAL changed: %dm -> %dm.", ctx.interval, interval)
             ctx.interval = interval
             if ctx.scraping_enabled:
                 schedule.clear()
-                schedule.every(interval).minutes.do(ctx.run_job)
+                schedule_scrape_job(ctx)
             ctx.maybe_beat(force=True)
 
     if ctx.rebuild_scraper is not None:
@@ -267,7 +409,11 @@ def cli() -> None:
     envvar="SCRAPE_INTERVAL",
     default=None,
     type=int,
-    help="Check interval in minutes (default: SCRAPE_INTERVAL from env/config.env, else 60)",
+    help=(
+        f"Check interval in minutes, {SCRAPE_INTERVAL_MIN} to {SCRAPE_INTERVAL_MAX} "
+        "(default: SCRAPE_INTERVAL from env/config.env, else 60). An out-of-range "
+        "--interval is an error; an out-of-range SCRAPE_INTERVAL falls back to 60."
+    ),
 )
 @click.option(
     "--db-path",
@@ -284,10 +430,13 @@ def daemon(interval: int | None, db_path: str) -> None:
     live_config = LiveConfig()
 
     # Without --interval the daemon follows SCRAPE_INTERVAL live (see
-    # sync_runtime_settings); an explicit --interval stays fixed.
+    # sync_runtime_settings); an explicit --interval stays fixed. The value is
+    # range-checked before anything is scheduled (F-D23-5).
     interval_live = interval is None
-    if interval is None:
-        interval = live_config.get_int("SCRAPE_INTERVAL")
+    source = click.get_current_context().get_parameter_source("interval")
+    interval, rejected_interval = resolve_startup_interval(
+        interval, source is ParameterSource.ENVIRONMENT, live_config
+    )
 
     logger.info(f"Starting BIND Daemon (Interval: {interval}m)")
     logger.info(f"Database: {db_path}")
@@ -339,9 +488,18 @@ def daemon(interval: int | None, db_path: str) -> None:
         t0 = time.monotonic()
         run_result = "failure"
         items_new = 0
+        items_failed = 0
+        # Running counts written by the worker, read here if it is cut off.
         _saved_counter: list[int] = [0]
+        _failed_counter: list[int] = [0]
         future = _job_executor.submit(
-            run_job, data_dir, scraper_ref["scraper"], store, tracker_manager, _saved_counter
+            run_job,
+            data_dir,
+            scraper_ref["scraper"],
+            store,
+            tracker_manager,
+            _saved_counter,
+            _failed_counter,
         )
         _last_future["future"] = future
         try:
@@ -352,29 +510,42 @@ def daemon(interval: int | None, db_path: str) -> None:
                 if remaining <= 0:
                     raise concurrent.futures.TimeoutError
                 try:
-                    new_count = future.result(timeout=min(remaining, HEARTBEAT_INTERVAL_S))
+                    outcome = future.result(timeout=min(remaining, HEARTBEAT_INTERVAL_S))
                     break
                 except concurrent.futures.TimeoutError:
                     if future.done() or time.monotonic() >= deadline:
                         raise
-            items_new = new_count or 0
-            run_result = "success" if items_new > 0 else "empty"
+            if not isinstance(outcome, JobOutcome):
+                raise TypeError(f"run_job returned {type(outcome).__name__}, not JobOutcome")
+            run_result = outcome.result
+            items_new = outcome.saved
+            items_failed = outcome.failed
         except concurrent.futures.TimeoutError:
             items_new = _saved_counter[0]
+            items_failed = _failed_counter[0]
             run_result = "timeout"
             logger.warning(
                 f"⏰ Job exceeded {job_timeout}s timeout — "
-                f"{items_new} item(s) saved before cutoff. "
+                f"{items_new} item(s) saved and {items_failed} failed before cutoff. "
                 "The next scheduled run will be skipped if this job has not completed."
             )
         except Exception as e:
+            # Keep whatever the job saved before it raised.
+            items_new = _saved_counter[0]
+            items_failed = _failed_counter[0]
             logger.error(f"Job raised unexpected exception: {e}")
         finally:
             try:
-                store.record_scrape_run(run_result, items_new, time.monotonic() - t0)
+                store.record_scrape_run(
+                    run_result, items_new, time.monotonic() - t0, items_failed=items_failed
+                )
             except sqlite3.Error as exc:
                 logger.error(
-                    "Could not record scrape history (%s, %d new): %s", run_result, items_new, exc
+                    "Could not record scrape history (%s, %d new, %d failed): %s",
+                    run_result,
+                    items_new,
+                    items_failed,
+                    exc,
                 )
 
     HEARTBEAT_INTERVAL_S = 30
@@ -419,6 +590,7 @@ def daemon(interval: int | None, db_path: str) -> None:
         interval_live=interval_live,
         rebuild_scraper=_rebuild_scraper,
         scraper_sig=scraper_signature(live_config),
+        rejected_interval=rejected_interval,
     )
 
     # Kill any stale .enable-scraping / .trigger before the first scheduled run

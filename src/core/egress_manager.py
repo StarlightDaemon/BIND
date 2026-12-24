@@ -11,7 +11,7 @@ import cloudscraper
 from curl_cffi.curl import CURL_WRITEFUNC_ERROR
 
 from src.config_manager import LiveConfig
-from src.core.retry import RetryConfig, RetryDeferred, RetryEngine
+from src.core.retry import RetryConfig, RetryDeferred, RetryEngine, http_status, is_proxy_fault
 
 logger = logging.getLogger("EgressManager")
 
@@ -222,15 +222,28 @@ class EgressManager:
         Each path is retried up to MAX_RETRIES times with exponential backoff
         via RetryEngine before escalating to the next path.
         Raises FetchExhausted if every path on every retry fails.
+
+        A proxy leaves rotation only when its last failed attempt implicates
+        it (see ``is_proxy_fault``): a transport failure does, while an HTTP
+        answer such as 404 from the source, delivered through it, does not.
         """
         config = RetryConfig(max_attempts=MAX_RETRIES)
         proxy = self._proxy_pool.get_next()
+        # Last error of the proxy layer, kept across its retries.
+        proxy_error: list[BaseException | None] = [None]
+
+        def fetch_via_proxy() -> str:
+            try:
+                return self._fetch_curl_cffi(url, proxy=proxy)
+            except Exception as exc:
+                proxy_error[0] = exc
+                raise
 
         layers: list[tuple[str, Any]] = [
             ("curl_cffi", lambda: self._fetch_curl_cffi(url, proxy=None)),
         ]
         if proxy:
-            layers.append(("curl_cffi_proxy", lambda: self._fetch_curl_cffi(url, proxy=proxy)))
+            layers.append(("curl_cffi_proxy", fetch_via_proxy))
         layers.append(("cloudscraper", lambda: self._fetch_cloudscraper(url, proxy=proxy)))
 
         for layer_name, attempt_fn in layers:
@@ -246,7 +259,15 @@ class EgressManager:
             # cloudscraper failures are too noisy (JS-challenge mismatch, etc.)
             # to be attributed to the proxy.
             if layer_name == "curl_cffi_proxy" and proxy:
-                self._proxy_pool.mark_failed(proxy)
+                if is_proxy_fault(proxy_error[0]):
+                    self._proxy_pool.mark_failed(proxy)
+                else:
+                    logger.info(
+                        "[curl_cffi_proxy] source answered HTTP %d through %s; "
+                        "the proxy stays in rotation",
+                        http_status(proxy_error[0]),
+                        redact_proxy(proxy),
+                    )
 
         raise FetchExhausted(url)
 
