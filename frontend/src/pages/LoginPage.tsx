@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FormShell }  from '../fujin/components/FormShell';
-import { useAuth }    from '../context/AuthContext';
+import { SessionCheckError, useAuth } from '../context/AuthContext';
 import { ApiError }   from '../api/client';
 
 const OUTER: React.CSSProperties = {
@@ -101,18 +101,48 @@ function noticeStyle(color: string): React.CSSProperties {
   };
 }
 
+// Shown with a refused code. The server refuses a code that was already
+// used (each one works once) with the same words as a wrong one.
+const REUSED_CODE_HINT =
+  'Each code works only once. If you already entered this code, wait for your app to show a new one.';
+
 export default function LoginPage() {
-  const { login, loginCode, notice: authNotice, noticeTone } = useAuth();
+  const { login, loginCode, refresh, notice: authNotice, noticeTone } = useAuth();
   const navigate   = useNavigate();
   const [fields,     setFields]     = useState({ username: '', password: '' });
-  const [step,       setStep]       = useState<'password' | 'code'>('password');
+  // "confirm": the server accepted the sign-in, but the check of the new
+  // session that follows did not get through.
+  const [step,       setStep]       = useState<'password' | 'code' | 'confirm'>('password');
   const [code,       setCode]       = useState('');
   const [useBackup,  setUseBackup]  = useState(false);
   const [error,      setError]      = useState('');
+  const [codeHint,   setCodeHint]   = useState('');
   const [loading,    setLoading]    = useState(false);
 
   const failed = (err: unknown) =>
     err instanceof ApiError ? err.message : 'Could not reach BIND. Check the connection and try again.';
+
+  const startAgain = (message = '') => {
+    setStep('password');
+    setCode('');
+    setCodeHint('');
+    setError(message);
+  };
+
+  // Handles a sign-in the server accepted but this page could not confirm.
+  // Returns false for any other error.
+  const unconfirmed = (err: unknown): boolean => {
+    if (!(err instanceof SessionCheckError)) return false;
+    setFields((p) => ({ ...p, password: '' }));
+    setCode('');
+    if (err.result === 'unreachable') {
+      setError('');
+      setStep('confirm');
+    } else {
+      startAgain(err.message);
+    }
+    return true;
+  };
 
   const handlePassword = async (e: FormEvent) => {
     e.preventDefault();
@@ -127,22 +157,36 @@ export default function LoginPage() {
       if (needsCode) {
         setFields((p) => ({ ...p, password: '' }));
         setCode('');
+        setCodeHint('');
         setUseBackup(false);
         setStep('code');
       } else {
         navigate('/');
       }
     } catch (err) {
-      setError(failed(err));
+      if (!unconfirmed(err)) setError(failed(err));
     } finally {
       setLoading(false);
     }
   };
 
-  const startAgain = (message = '') => {
-    setStep('password');
-    setCode('');
-    setError(message);
+  // Checks the session again without sending the password or code again.
+  const retryConfirm = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const result = await refresh();
+      if (result === 'signed-in') {
+        navigate('/');
+      } else if (result === 'signed-out') {
+        startAgain('BIND did not keep the sign-in. Sign in again.');
+      } else {
+        setError('BIND still did not answer. Check the connection and try again.');
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleCode = async (e: FormEvent) => {
@@ -153,15 +197,21 @@ export default function LoginPage() {
       setError(useBackup ? 'Enter one of your backup codes.' : 'Enter the 6-digit code from your authenticator app.');
       return;
     }
+    setCodeHint('');
     setLoading(true);
     try {
       await loginCode(useBackup ? entered : entered.replace(/\s+/g, ''));
       navigate('/');
     } catch (err) {
+      if (unconfirmed(err)) return;
       if (err instanceof ApiError && err.body.reason === 'pending_expired') {
         startAgain(err.message);
       } else {
         setError(failed(err));
+        // A refusal of the code itself (not a lockout or a lost connection).
+        if (err instanceof ApiError && err.status === 401) {
+          setCodeHint(useBackup ? 'Each backup code works only once. Use one you have not used yet.' : REUSED_CODE_HINT);
+        }
         setCode('');
       }
     } finally {
@@ -192,7 +242,15 @@ export default function LoginPage() {
           </div>
         )}
 
-        {step === 'password' ? (
+        {step === 'confirm' ? (
+          <FormShell onSubmit={retryConfirm} submitLabel="Try again" loading={loading} error={error}>
+            <p role="status" style={STEP_TEXT}>
+              BIND accepted your sign-in, but this page could not confirm it because BIND did
+              not answer. Check the connection, then try again. You do not need to enter your
+              password again.
+            </p>
+          </FormShell>
+        ) : step === 'password' ? (
           <FormShell onSubmit={handlePassword} submitLabel="Sign In" loading={loading} error={error}>
             <div>
               <label style={LABEL} htmlFor="login-username">User name</label>
@@ -253,6 +311,7 @@ export default function LoginPage() {
                   spellCheck={false}
                   placeholder="xxxxx-xxxxx"
                   maxLength={32}
+                  aria-describedby={codeHint ? 'login-code-hint' : undefined}
                   autoFocus
                   required
                 />
@@ -267,17 +326,19 @@ export default function LoginPage() {
                   autoComplete="one-time-code"
                   inputMode="numeric"
                   maxLength={8}
+                  aria-describedby={codeHint ? 'login-code-hint' : undefined}
                   autoFocus
                   required
                 />
               )}
-              {useBackup && <span style={HELPER}>Each backup code works only once.</span>}
+              {useBackup && !codeHint && <span style={HELPER}>Each backup code works only once.</span>}
+              {codeHint && <span id="login-code-hint" style={HELPER}>{codeHint}</span>}
             </div>
             <div>
               <button
                 type="button"
                 style={LINK_BUTTON}
-                onClick={() => { setUseBackup((b) => !b); setCode(''); setError(''); }}
+                onClick={() => { setUseBackup((b) => !b); setCode(''); setError(''); setCodeHint(''); }}
               >
                 {useBackup ? 'Use the code from your app instead' : 'Use a backup code instead'}
               </button>

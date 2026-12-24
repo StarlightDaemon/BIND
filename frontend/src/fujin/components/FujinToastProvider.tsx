@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { UnstyledButton } from '@mantine/core';
 import tokens from '../tokens.json';
 
@@ -167,17 +166,19 @@ export function FujinToastProvider({ children }: FujinToastProviderProps) {
     pointerEvents: 'none',
   };
 
+  // Rendered in place rather than in a portal on document.body: the theme's
+  // colour variables are set on the element FujinThemeProvider wraps around
+  // the app, and a portal outside it would draw notifications with no
+  // background and no status stripe. Fixed positioning still pins the stack
+  // to the viewport corner.
   return (
     <ToastContext.Provider value={context}>
       {children}
-      {createPortal(
-        <div style={container} role="status" aria-live="polite" aria-label="Notifications">
-          {toasts.map((entry) => (
-            <ToastItem key={entry.id} entry={entry} onDismiss={dismiss} />
-          ))}
-        </div>,
-        document.body
-      )}
+      <div style={container} role="status" aria-live="polite" aria-label="Notifications">
+        {toasts.map((entry) => (
+          <ToastItem key={entry.id} entry={entry} onDismiss={dismiss} />
+        ))}
+      </div>
     </ToastContext.Provider>
   );
 }

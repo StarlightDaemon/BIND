@@ -6,6 +6,7 @@ import tokens from '../tokens.json';
 const RAIL_EXPANDED    = 220;
 const RAIL_COLLAPSED   = 68;
 const NAV_ITEM_HEIGHT  = 40;
+const NAV_ID           = 'fujin-main-nav';
 
 export interface NavItem {
   icon:     ReactNode;
@@ -108,70 +109,88 @@ export function ToolShell({ navItems, logo, footer, children, header, headerMobi
       )}
       <AppShell.Navbar style={rail}>
 
-        {/* Logo / collapse toggle */}
-        <UnstyledButton onClick={toggleRail} style={logoBar}>
+        {/* Logo / collapse toggle. Its name says what it does, since the
+            collapsed rail shows only the logo. */}
+        <UnstyledButton
+          onClick={toggleRail}
+          style={logoBar}
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+          aria-expanded={!collapsed}
+          aria-controls={NAV_ID}
+        >
           {logo}
-          {!collapsed && <span style={logoLabel}>Menu</span>}
+          {!collapsed && <span style={logoLabel} aria-hidden="true">Menu</span>}
         </UnstyledButton>
 
-        {/* Nav items */}
-        <Stack gap={0} style={{ flex: 1, overflowY: 'auto', padding: `${tokens.spacing.scale.xs}px 0` }}>
-          {navItems.map((item) =>
-            collapsed ? (
-              <Tooltip key={item.label} label={item.label} position="right" withArrow={false} radius={tokens.radius.default}>
+        {/* Nav items. A collapsed rail shows icons only, so each button
+            carries its label as its accessible name; the tooltip alone is
+            not announced. */}
+        <nav
+          id={NAV_ID}
+          aria-label="Main"
+          style={{ flex: 1, overflowY: 'auto', padding: `${tokens.spacing.scale.xs}px 0` }}
+        >
+          <Stack gap={0}>
+            {navItems.map((item) =>
+              collapsed ? (
+                <Tooltip key={item.label} label={item.label} position="right" withArrow={false} radius={tokens.radius.default}>
+                  <UnstyledButton
+                    onClick={() => { item.onClick?.(); closeMobile(); }}
+                    aria-label={item.label}
+                    aria-current={item.active ? 'page' : undefined}
+                    style={{
+                      display:         'flex',
+                      alignItems:      'center',
+                      justifyContent:  'center',
+                      height:          NAV_ITEM_HEIGHT,
+                      width:           '100%',
+                      color:           item.active
+                                         ? 'var(--fujin-text-primary)'
+                                         : 'var(--fujin-text-muted)',
+                      background:      item.active
+                                         ? 'var(--fujin-bg-elevated)'
+                                         : 'transparent',
+                    }}
+                  >
+                    {item.icon}
+                  </UnstyledButton>
+                </Tooltip>
+              ) : (
                 <UnstyledButton
+                  key={item.label}
                   onClick={() => { item.onClick?.(); closeMobile(); }}
+                  onMouseEnter={() => setHoveredLabel(item.label)}
+                  onMouseLeave={() => setHoveredLabel(null)}
+                  aria-current={item.active ? 'page' : undefined}
                   style={{
-                    display:         'flex',
-                    alignItems:      'center',
-                    justifyContent:  'center',
-                    height:          NAV_ITEM_HEIGHT,
-                    width:           '100%',
-                    color:           item.active
-                                       ? 'var(--fujin-text-primary)'
-                                       : 'var(--fujin-text-muted)',
-                    background:      item.active
-                                       ? 'var(--fujin-bg-elevated)'
-                                       : 'transparent',
+                    display:      'flex',
+                    alignItems:   'center',
+                    gap:          tokens.spacing.scale.sm,
+                    height:       NAV_ITEM_HEIGHT,
+                    width:        '100%',
+                    padding:      `0 ${tokens.spacing.scale.sm}px`,
+                    borderRadius: tokens.radius.default,
+                    background:   item.active || hoveredLabel === item.label
+                                    ? 'var(--fujin-bg-elevated)'
+                                    : 'transparent',
+                    color:        item.active
+                                    ? 'var(--fujin-text-primary)'
+                                    : 'var(--fujin-text-secondary)',
+                    fontFamily:   tokens.typography.fontFamily.base,
+                    fontSize:     tokens.typography.fontSize.sm,
+                    cursor:       'pointer',
+                    whiteSpace:   'nowrap',
+                    overflow:     'hidden',
+                    transition:   `background ${tokens.transition.duration.base} ${tokens.transition.easing.default}`,
                   }}
                 >
-                  {item.icon}
+                  <span aria-hidden="true" style={{ display: 'flex' }}>{item.icon}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>
                 </UnstyledButton>
-              </Tooltip>
-            ) : (
-              <UnstyledButton
-                key={item.label}
-                onClick={() => { item.onClick?.(); closeMobile(); }}
-                onMouseEnter={() => setHoveredLabel(item.label)}
-                onMouseLeave={() => setHoveredLabel(null)}
-                style={{
-                  display:      'flex',
-                  alignItems:   'center',
-                  gap:          tokens.spacing.scale.sm,
-                  height:       NAV_ITEM_HEIGHT,
-                  width:        '100%',
-                  padding:      `0 ${tokens.spacing.scale.sm}px`,
-                  borderRadius: tokens.radius.default,
-                  background:   item.active || hoveredLabel === item.label
-                                  ? 'var(--fujin-bg-elevated)'
-                                  : 'transparent',
-                  color:        item.active
-                                  ? 'var(--fujin-text-primary)'
-                                  : 'var(--fujin-text-secondary)',
-                  fontFamily:   tokens.typography.fontFamily.base,
-                  fontSize:     tokens.typography.fontSize.sm,
-                  cursor:       'pointer',
-                  whiteSpace:   'nowrap',
-                  overflow:     'hidden',
-                  transition:   `background ${tokens.transition.duration.base} ${tokens.transition.easing.default}`,
-                }}
-              >
-                {item.icon}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>
-              </UnstyledButton>
-            )
-          )}
-        </Stack>
+              )
+            )}
+          </Stack>
+        </nav>
 
         {/* Footer slot — user profile, settings, etc. */}
         {footer && <div style={footerSlot}>{footer}</div>}

@@ -112,6 +112,7 @@ export function ReauthDialog({
               />
               <span id="reauth-code-help" style={HELPER}>
                 The 6-digit code from your authenticator app, or one of your backup codes.
+                Each code works only once: if you just used the code the app shows, wait for the next one.
               </span>
             </div>
           )}
