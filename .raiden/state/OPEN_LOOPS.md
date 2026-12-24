@@ -9,28 +9,27 @@
 - **P4 · open · gate: none per platform; real-hardware testing only on Unraid; every store submission is the owner's** · Platform packages. In `platforms/`, all preliminary: Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS (on `main`), and CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro plus a first-draft icon (2026-12-15). The store submission routes were researched in December 2026; `platforms/NEXT.md` has the summary of what each store needs first. Checked locally on 2026-12-15 (all nine packages started with a locally built image under each platform's usual user IDs and folder ownership; healthy, data kept across restarts; no package file needed a fix): each guide has a "Checked locally" section and a real-system checklist, and `platforms/unraid/check-locally.sh` repeats the Unraid run. A read-only root file system needs writable `/tmp`. The ownership repair now checks entries inside the data folder as well (smoke test 8). The owner runs the Unraid template on real hardware, then the drafts are corrected from feedback. MOS work paused after [local packaging and container checks](../../platforms/mos/README.md#checked-locally-on-2026-12-22) on 2026-12-22. Resume with an owner-approved disposable MOS VM trial. Verify the actual installer, pool mapping, launch URL, update and recovery before listing.
 - **P5 · deferred · gate: owner** · Hand-off to a download client. Restarts when: the owner scopes it (which clients, what is sent, safety rules).
 - **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. A third ignored validator under scripts/governance also reports zod (high) and diff (low). Include it when updating the local tooling. Details in the F-J3 entry below.
-- **F6 · deferred · gate: owner** · The frontend has no tests. Restarts when: the owner holds the scoping conversation (test runner, fixtures, CI). Details in the F6 entry below.
-- **F-D23-1 through F-D23-12 · open · gate: none for local corrections** · [December 23 review](#2026-12-23-working-set-review). Prioritize lost settings and tracker list changes. P4 still gates real platform trials and P3 gates releases.
+- **F6 · deferred · gate: owner** · [Local browser tests](../../frontend/tests/README.md) now cover the December regressions. Broader component coverage and CI integration still await scoping.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
 
 ## 2026-12-23 working set review
 
-Reviewed 18b1cc0, including the local MOS package. The application and image sources match c83cf22. Each row describes an observed problem and the next check for a fix. The browser cases used synthetic responses with the built frontend. These checks do not decide the frontend test framework (F6).
+The review covered 18b1cc0, including the MOS package. All twelve local corrections are complete on this branch at bd52021. P4 still covers real platform trials, including what the MOS form sends for blank IDs. P3 covers releases. Browser checks use a production bundle and synthetic API responses.
 
-| ID | Status | Evidence and next check |
+| ID | Status | Correction and regression evidence |
 | --- | --- | --- |
-| F-D23-1 | open | In `src/rss_server.py`, two settings writes that read the same snapshot both reported success. Saving threshold 5 erased interval 90. Serialize read, merge and replacement across workers. Repeat with two disjoint changes and check both persist. |
-| F-D23-2 | open | `SettingsPage.tsx` sent a blank tracker list after a failed settings load and a click on Update Trackers. The tracker manager saves that as zero entries. Block writes until loaded and test a failed load followed by retry. |
-| F-D23-3 | open | In `MagnetsPage.tsx`, an earlier search replaced newer results. A failed request left stale rows or an empty message. Logs showed the previous file on tab failure and Metrics reported no runs on a 503. Test delays, errors, retry and browser Back with the displayed query and results checked together. |
-| F-D23-4 | open | In `src/bind.py`, no feed response, low disk and all inserts failing each recorded the same empty outcome as a valid empty feed. Distinguish failures from no changes and cover partial saves in history tests. |
-| F-D23-5 | open | A startup interval of zero or below stalled schedule creation before the first heartbeat. Apply the documented range to startup and reload. Test CLI, environment and file inputs with a bounded wait. |
-| F-D23-6 | open | `src/core/migrate.py` misread literal ampersands and plus signs from the raw v1.0 writer. A 41-digit hash also occupied a valid 40-digit key. Test old and encoded titles, ambiguous lines and exact hash boundaries. Count unresolved items before reporting completion. |
-| F-D23-7 | open | With blank IDs the MOS Compose file selected 500:500 and the image given blank Docker variables selected 1001:1001. Defaults agree. Document blank handling, check the selected data path, and verify actual form behavior under P4. |
-| F-D23-8 | open | Root and generic Compose select different volume names even with the same project. The FAQ restore needs a retained local image and the migration command omits the two-minute stop timeout. Document switching and rollback with the actual mount, recoverable image and matching backup. Check candidate data compatibility before using a moving tag. |
-| F-D23-9 | open | A simulated HTTP 404 removed the only healthy proxy from rotation for 1,800 seconds in `src/core/egress_manager.py`. Distinguish missing pages from transport failures and test both outcomes. |
-| F-D23-10 | open | The Synology guide sends users to Settings for an admin-only trusted proxy key. The configuration guide implies a scraping switch that the page lacks. Scope setup and recovery steps to the selected image version. Check instructions against the corresponding UI and CLI. |
-| F-D23-11 | open | In Chrome the Target URL field had no associated label. Notifications rendered with transparent backgrounds and no status stripe. Associate settings labels and help with inputs, render notices within the theme and check both color schemes. |
-| F-D23-12 | open | A 503 during the session refresh after successful sign-in returned to the form without explanation. A successful password change with sign-in disabled cleared the fields without a message. Verify recovery after interrupted account changes, including a missed reply when enabling two-step sign-in. Preserve existing checks on reused codes. |
+| F-D23-1 | closed | Serialize settings reads, merges and replacement across workers. Send only edited fields. `test_config_lock.py` covers setup, dashboard, competing saves, protection changes and timeouts. |
+| F-D23-2 | closed | Block settings writes until loaded. Test retry, saved tracker clearing and draft preservation in `test_forms23.py`. |
+| F-D23-3 | closed | Drop stale responses and expose retries. `test_views23.py` reverses responses, navigates history and injects failures on four pages. |
+| F-D23-4 | closed | Distinguish valid empty runs, partial saves, failures and timeouts. Daemon, storage, scraper and Metrics tests verify item counts, history migration and rendering. |
+| F-D23-5 | closed | Bound startup and reload to 15–1440 minutes. `test_bind_daemon.py` exercises the CLI, environment, file and reload under a watchdog. |
+| F-D23-6 | closed | Keep raw titles, hold ambiguous encodings for an explicit choice and reject malformed hashes. See [import guide](../../docs/legacy-import.md) and `test_migrate.py`. |
+| F-D23-7 | closed | MOS Compose requires explicit IDs. The Docker template warns about blank values. `check_package.py` checks both templates and the guide. Actual ownership on MOS remains under P4. |
+| F-D23-8 | closed | Document different Compose volume names, image retention and a two-minute shutdown. Guide tests and a synthetic offline restore checked the local steps. A new host with an empty image store remains untested. |
+| F-D23-9 | closed | Keep the proxy available after a missing page. Egress and retry tests distinguish HTTP 404 from transport failures. |
+| F-D23-10 | closed | Align proxy and collection instructions with the UI. Scope account recovery to compatible versions. `test_operator_guides.py` checks instructions and examples. |
+| F-D23-11 | closed | Browser tests cover form labels, help text, keyboard navigation and notification styles in both themes. |
+| F-D23-12 | closed | Recover from a lost sign-in check or setup response. Browser tests cover password confirmation with sign-in off, rejected codes and replacing unseen backup codes. |
 
 ## F1 — ruff format CI failure [closed]
 
@@ -183,18 +182,11 @@ Reviewed 18b1cc0, including the local MOS package. The application and image sou
   F12/F16
 - **Status:** closed — commit f5f6685, 2026-06-22
 
-## F6 — frontend zero tests [deferred]
+## F6 — broader frontend tests and CI [deferred]
 
-- **Opened:** as part of T1 audit
-- **Cause:** 29 TypeScript/TSX files in the frontend codebase with zero test
-  coverage; no test infrastructure (runner, fixtures, assertion libraries) in
-  place; investment is significant
-- **Deferred:** pending scoping conversation on test runner setup (Jest, Vitest,
-  other), fixture patterns, and integration with CI. Sprawling effort requiring
-  test infrastructure before any handoff prompt for coverage expansion can be
-  authored.
-- **Status:** deferred 2026-06-22 — scoping conversation required
-- Gate: owner. Restarts when: the owner holds the scoping conversation (test runner, fixtures, CI integration).
+- Opened during T1 when the frontend had no test suite.
+- On 2026-12-23, 22 [local browser tests](../../frontend/tests/README.md) passed in Chromium with synthetic API responses. They run separately from pytest.
+- Gate owner is the repository owner. Decide on wider component coverage and CI integration before expanding the test infrastructure.
 
 ## F-A2 — BIND_DB_PATH absent from config.env.example [closed]
 

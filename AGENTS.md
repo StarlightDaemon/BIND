@@ -22,7 +22,7 @@ Test notes: `tests/conftest.py` sets `BIND_AUTH_ENABLED=false`, so `@requires_se
 
 - `src/`: the daemon (`bind.py`), RSS and web server (`rss_server.py`), config (`config_manager.py`), security, health check; `src/core/` holds scraping, storage, retry and egress
 - `tests/`: the pytest suite
-- `frontend/`: the TypeScript/Vite frontend (no tests yet; see F6)
+- `frontend/`: the TypeScript/Vite frontend and [local browser tests](frontend/tests/README.md). Run these separately from pytest after building the UI.
 - `docker/`, `docker-compose.yml`: container files. `docker/Dockerfile.single` is the only image recipe: the published image, and what `docker-compose.yml` builds from a checkout (D-007). Its entrypoint handles `PUID`/`PGID` and supervises both processes. After changing either, build the image and run `docker/smoke-test.sh IMAGE` (needs a local Docker daemon; it publishes no ports and contacts nothing outside the machine)
 - `platforms/`: one folder per NAS platform (template or Compose file plus a short install doc) over the same image; never a per-platform image. Anything not run on the real platform is labelled preliminary.
 - `scripts/`: `build-frontend.sh` (builds the web UI from a checkout)
