@@ -179,3 +179,7 @@ Starting with 3.0.0-rc.3, the login file `credentials.json` has a new format (ve
 Before upgrading, keep a [verified backup](FAQ.md#how-do-i-back-up-bind) for that upgrade. To roll back, stop the new container, restore that snapshot to separate empty storage and use the matching old image. The backup keeps that image as `bind-rollback:…` and in `image.tar`. Pulling a tag again is no substitute: the tag may now name a different build. Keep the newer volume untouched. Changes made after the backup will be absent from the restored version.
 
 For a login-only rollback to an image that reads `/app/data/credentials.json`, BIND keeps the **first** older login file as `credentials.json.pre-v4`. A second upgrade does not refresh this copy. It may contain a superseded password or even an older account. Use it only if you know it belongs to the intended pre-upgrade state. With the container stopped and a backup secured, restore it as `credentials.json` on the rollback copy. This does not reverse database or settings changes. Versions 2.2.0 and older used [different file locations](#from-a-docker-container-of-version-220-or-older).
+
+## Daily magnet text files
+
+For archives of `magnets_YYYY-MM-DD.txt` files from older versions, follow [the legacy import guide](legacy-import.md). Preserve the original files. Review ambiguous titles before choosing how to interpret them.

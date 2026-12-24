@@ -256,7 +256,7 @@ def test_backup_keeps_matching_image_offline():
     for phrase in ("RepoDigests", "docker tag", "docker image save", "rollback-tag.txt"):
         assert phrase in backup
     # The image is kept before BIND stops, so a failure leaves it running.
-    assert backup.index("docker image save") < backup.index("docker stop bind")
+    assert backup.index("docker image save") < backup.index("docker stop -t 120 bind")
     assert "trap 'docker start bind" in backup
     assert "docker image load" in restore and ID_CHECK in restore
     assert restore.index("docker image load") < restore.index(ID_CHECK)

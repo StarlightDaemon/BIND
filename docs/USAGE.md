@@ -30,6 +30,8 @@ After first-run setup BIND collects nothing until you choose **Begin Archiving**
 
 ## Monitoring
 
+Open **Metrics** for the last 30 collection runs. **Empty** means the feed was readable and nothing new was found, including a run of duplicates. A missing or unusable feed, low disk space or a run where every new item failed shows **failure**. A **partial** run saved some items and failed on others. **Timeout** means the job reached its time limit. Check the new and failed item counts and the daemon log for details. The success percentage counts only runs that saved new items with no recorded failures. Older runs have no recorded failed-item count and show zero.
+
 **Health Check**:
 ```bash
 curl http://localhost:5050/health

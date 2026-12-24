@@ -11,6 +11,13 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 
 ### Fixes after 3.0.0-rc.3
 
+- Preserve concurrent settings changes and block saves until settings load. Confirm clearing saved trackers.
+- Keep search results, downloads and log tabs in sync. Show failed loads and retries, label form fields and restore notification styling.
+- Help users recover from interrupted sign-in, setup and two-step enrollment. Confirm password changes when sign-in is off.
+- Distinguish failed, partial and empty collection runs in Metrics. Enforce the 15–1440 minute interval and keep proxies available after a missing page.
+- Preserve legacy titles, require a choice for ambiguous encodings and reject malformed hashes.
+- Clarify MOS ownership, image selection, volume reuse, backup and offline rollback.
+
 - Show a retry prompt if sign-out cannot be confirmed, even after switching pages. A failed account write leaves the session available for retry.
 - Save only the selected settings tab, mask saved proxy passwords immediately and allow letters in backup codes on mobile keyboards.
 - Keep Unraid test data separate from existing installations. Document how to back up the installed volume and verify a restore before upgrading.

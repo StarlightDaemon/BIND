@@ -81,6 +81,8 @@ Prevents a hung scrape job from blocking the scheduler. Default is 3600 seconds 
 ### Scrape Interval (`SCRAPE_INTERVAL`)
 Minutes between scrapes, 15 to 1440. Default 60.
 
+The daemon rejects a command-line `--interval` outside this range. An out-of-range integer in the container environment or saved file at startup produces an error in the log and uses 60 minutes. During a live reload, the daemon keeps the last valid interval until the file is corrected. A command-line override stays fixed until restart.
+
 ## RSS Feed Authentication
 
 `/feed.xml` is **intentionally unauthenticated**. RSS consumers (torrent clients, feed readers)

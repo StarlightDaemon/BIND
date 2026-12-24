@@ -80,7 +80,7 @@ For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#f
   echo "$rollback" > "$backup/rollback-tag.txt"
   docker image save -o "$backup/image.tar" "$rollback"
   test "$(docker inspect -f '{{.State.Running}}' bind)" = true
-  docker stop bind
+  docker stop -t 120 bind
   trap 'docker start bind >/dev/null' EXIT
   docker run --rm --pull=never --network none --volumes-from bind:ro \
     --entrypoint sh "$image" -ec 'cd /app/data && test -s bind.db && tar czf - .' \
@@ -91,7 +91,7 @@ For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#f
 )
 ```
 
-The image steps run before the container stops, so a failure there leaves BIND running. If `docker image save` fails on a Docker that keeps multi-platform images, add `--platform` with your platform, for example `--platform linux/amd64`, where your Docker supports it. Confirm the container restarted. If the final message is missing, treat the archive as incomplete and check the mount and free space. Keep the entire backup private, including the file list. The archive can contain login records, session keys, proxy settings and logs. Keep a protected copy off the Docker host. `digests.txt` lists the registry digests of the image where Docker knows them. The `bind-rollback:` tag keeps the image through pulls and image cleanup; remove it with `docker image rm` once you no longer need to roll back.
+The image steps run before the container stops, so a failure there leaves BIND running. If `docker image save` fails on a Docker that keeps multi-platform images, add `--platform` with your platform, for example `--platform linux/amd64`, where your Docker supports it. Confirm the container restarted. If the final message is missing, treat the archive as incomplete and check the mount and free space. Keep the entire backup private, including the file list. The archive can contain login records, session keys, proxy settings and logs. Keep a protected copy off the Docker host. `digests.txt` lists the registry digests of the image where Docker knows them. The `bind-rollback:` tag keeps the image through pulls and ordinary dangling-image cleanup. An aggressive prune can still remove it, so retain the image archive. Remove the tag with `docker image rm` once you no longer need to roll back.
 
 ### How do I restore a backup safely?
 
