@@ -8,9 +8,21 @@
 - **P3 · open · gate: owner (tags and releases)** · In the workflows since 2026-12-16 with the owner's go-ahead for a 3.0.0 release candidate (`docker-publish.yml`, `ci.yml`, `docker/start-check.sh`; procedure in `docs/RELEASING.md`): `edge` for `main`, version tags for releases, arm64, and the tests, smoke test and arm64 start check before any push. arm64 is checked in an emulator only. Left: the 3.0.0 release itself after testing a release candidate, and the optional GitHub Container Registry mirror. Earlier wording of this loop: Release channels: `latest` only for tagged releases, `edge` for `main`, branch test tags, optional GitHub Container Registry mirror. The Docker Hub repository was private until the owner made it public on 2026-12-15. Checked the same day: `starlightdaemon/bind:latest` pulls without a login (amd64, built from `fcfade7`) and passes `docker/smoke-test.sh`. Several app stores also need the first fixed version tag (3.0.0).
 - **P4 · open · gate: none per platform; real-hardware testing only on Unraid; every store submission is the owner's** · Platform packages. In `platforms/`, all preliminary: Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS (on `main`), and CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro plus a first-draft icon (2026-12-15). The store submission routes were researched in December 2026; `platforms/NEXT.md` has the summary of what each store needs first. Checked locally on 2026-12-15 (all nine packages started with a locally built image under each platform's usual user IDs and folder ownership; healthy, data kept across restarts; no package file needed a fix): each guide has a "Checked locally" section and a real-system checklist, and `platforms/unraid/check-locally.sh` repeats the Unraid run. A read-only root file system needs writable `/tmp`. The ownership repair now checks entries inside the data folder as well (smoke test 8). The owner runs the Unraid template on real hardware, then the drafts are corrected from feedback. MOS work paused after [local packaging and container checks](../../platforms/mos/README.md#checked-locally-on-2026-12-22) on 2026-12-22. Resume with an owner-approved disposable MOS VM trial. Verify the actual installer, pool mapping, launch URL, update and recovery before listing.
 - **P5 · deferred · gate: owner** · Hand-off to a download client. Restarts when: the owner scopes it (which clients, what is sent, safety rules).
-- **F-J3 · open · gate: none (ordinary work)** · The governance validator's `zod` (^3) carries one high advisory (memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5). The fix is zod 4, a major bump, and the validator's `src/rules.ts` uses zod 3 APIs. Dev tooling only; not shipped, not in CI. Next step: migrate `rules.ts` to zod 4 and re-run `npm run validate`, or record acceptance. A third ignored validator under scripts/governance also reports zod (high) and diff (low). Include it when updating the local tooling. Details in the F-J3 entry below.
+- **F-J3 · open · gate: none (ordinary work)** · Three local validator copies need a coordinated dependency update. A two-file migration passed isolated synthetic checks. See [remaining validation](#f-j3--governance-validator-zod-3-high-advisory-needs-a-major-bump-open).
 - **F6 · deferred · gate: owner** · [Local browser tests](../../frontend/tests/README.md) now cover the December regressions. Broader component coverage and CI integration still await scoping.
+- **F-D24-1 through F-D24-4 · open · gate: none for local corrections** · [Deployment and data checks](#2026-12-24-follow-up). Correct the Unraid trial instructions before use. The P4 platform gates remain in force.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
+
+## 2026-12-24 follow-up
+
+Local checks of c5a51b3, following the twelve December 23 corrections. No hardware trial or release.
+
+| ID | Status | Evidence and next check |
+| --- | --- | --- |
+| F-D24-1 | open | The Unraid checklist requests a separate test path and port, then uses the default path in a recursive ownership command and 5050 for direct access. Use the actual test container, mapped folder and port throughout. Stop on a mismatch or lock error. Confirm the saved template retains the candidate image and mount before re-adding. Test instructions against nondefault values. |
+| F-D24-2 | open | In a disposable container the entrypoint accepted writable data and log directories owned by 99:100 while a nested synthetic log owned by 0:0 with mode 0600 stayed unwritable. Check the existing log files during restore and test an actionable diagnostic. Avoid a blanket recursive ownership change. |
+| F-D24-3 | open | In a scheduled job stub, queue a manual trigger and then switch collection off before returning. The same tick dispatched another callback with the live flag already false. Recheck it before manual dispatch. Test the disabled path, a normal manual request and a trigger coinciding with enable. |
+| F-D24-4 | open | A synthetic daily file containing an invalid UTF-8 byte imported a replacement character and reported completion. A date-shaped filename for February 31 also imported. Define the hold or rejection policy, preserve originals and test retry counts. The verified count includes existing hashes. |
 
 ## 2026-12-23 working set review
 
@@ -340,9 +352,8 @@ The review covered 18b1cc0, including the MOS package. All twelve local correcti
   hostile input, which does not happen here.
 - **Mitigating context:** same as F-J2 — both copies are untracked, nothing
   ships, nothing runs in CI.
-- **Success condition:** `rules.ts` migrated to zod 4 in both copies and
-  `npm run validate` still passes, or the advisory is explicitly accepted and
-  recorded in `DECISIONS.md`.
+- **2026-12-24 follow-up:** All three copies share the schema. The third has a distinct lockfile. A scratch type check with zod 4.6.7 failed on the one-argument record and the CLI's error access. An explicit string key and reading `error.issues` together passed the isolated type check. Synthetic positive and negative cases kept the same exit statuses as 3.25.76. An empty input directory still returns success.
+- **Success condition:** Update both schema and CLI in each maintained copy, check each distinct dependency tree including the third copy's `diff`, verify the intended input directory is populated, run `npm run validate` and recheck advisories. Alternatively record an explicit acceptance in `DECISIONS.md`. Neither path is complete.
 
 ## F-J4 — uv.lock soupsieve 2.10 branch for older Python [closed]
 

@@ -14,6 +14,8 @@ On 2026-12-23, 1,246 tests passed with built assets on Python 3.13.5 (95.63% cov
 
 ## Recent Work
 
+- 2026-12-24: [Four follow-ups](OPEN_LOOPS.md#2026-12-24-follow-up) from local platform, scheduling and import checks on c5a51b3. Eight Compose templates rendered with required inputs. A disposable amd64 entrypoint check exposed a nested log ownership gap. F-J3 remains open after a synthetic validator migration test. Records only. The Unraid checklist needs correction before trial and MOS remains on hold.
+
 - 2026-12-23: The [twelve local corrections](OPEN_LOOPS.md#2026-12-23-working-set-review) from the review of 18b1cc0 are integrated at bd52021. MOS Compose now requires explicit PUID and PGID. Review the [migration steps](../../docs/MIGRATION.md) before changing installations. No release or deployment.
 
 - 2026-12-22: P4 MOS templates use consistent ownership defaults and explicit Compose storage. A local builder stages Docker and optional Compose directories from committed files. [Local results](../../platforms/mos/README.md#checked-locally-on-2026-12-22) cover synthetic data on amd64. MOS Hub remains untested and unpublished.
