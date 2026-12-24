@@ -26,7 +26,7 @@ BIND stores release metadata in SQLite at `/app/data/bind.db` inside the contain
 
 ## How It Works
 
-The daemon scrapes release metadata on a configurable interval (60 minutes by default). The RSS server reads the most recent 100 entries, generates magnet URIs with trackers, and serves them at `/feed.xml` on port 5050. Change the interval on the Settings page; the daemon picks it up within seconds and uses it from its next scrape. No restart is needed.
+After first-run setup BIND collects nothing until you choose **Begin Archiving** on the dashboard; the Settings page has no scraping switch (see [Configuration](CONFIGURATION.md#what-applies-without-a-restart)). The daemon then scrapes release metadata on a configurable interval (60 minutes by default). The RSS server reads the most recent 100 entries, generates magnet URIs with trackers, and serves them at `/feed.xml` on port 5050. Change the interval on the Settings page; the daemon picks it up within seconds and uses it from its next scrape. No restart is needed.
 
 ## Monitoring
 

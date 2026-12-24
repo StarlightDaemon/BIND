@@ -27,6 +27,7 @@ When this scheme first went live, the existing `latest` stayed where it was (the
 2. The `edge` image was pulled and tried on at least one real system. For a release that changes start-up, storage or user handling, that means the checklist in `platforms/unraid/README.md`.
 3. `CHANGELOG.md`: the "Unreleased" section says what changed, and its upgrade notes are complete.
 4. For a large release, publish a release candidate first: tag `vX.Y.Z-rc.1` on `main`, wait for the workflow, test that exact tag. It does not move `latest`.
+5. Rehearse what users will do, with the exact candidate: a fresh install, an upgrade from the image `latest` names at that moment and from the previous candidate, and a rollback with the [backup and restore steps](FAQ.md#how-do-i-back-up-bind). Run the restore once on a Docker with an empty image store (a fresh VM or a separate rootless daemon), so it depends only on the backup's `image.tar`. Check the [image comparison](MIGRATION.md#check-an-image-before-switching) on both. Record the digests used. Only then change the image that guides recommend.
 
 ## The release commit
 
@@ -34,7 +35,7 @@ One commit on `main` (through a branch, as usual):
 
 1. Set the version in `pyproject.toml` and `src/__init__.py`, then run `uv lock` so `uv.lock` carries the same version. A release candidate uses the Python spelling (`3.0.0rc1` for the tag `v3.0.0-rc.1`).
 2. In `CHANGELOG.md`, rename "Unreleased" to the version and date, and start a new empty "Unreleased" section above it.
-3. Search for sentences that describe the time before this release and correct them: `rg -n -i 'until 3\.0|3\.0 in progress|is released|amd64 only|release candidate' README.md docs platforms`.
+3. Search for sentences that describe the time before this release and correct them: `rg -n -i 'until 3\.0|3\.0 in progress|is released|amd64 only|release candidate|pre-3\.0' README.md docs platforms`. `tests/test_operator_guides.py` checks some of these guides offline; update it with them.
 4. Packages that name a fixed version: `platforms/casaos/docker-compose.yml` (`x-casaos.version` and, if the store wants it, the image tag).
 5. Run the local checks (tests, Ruff, mypy, an image build and `docker/smoke-test.sh`).
 

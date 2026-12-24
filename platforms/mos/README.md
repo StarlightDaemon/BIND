@@ -6,7 +6,9 @@ The nested source directory is for development. Hub expects files at a repositor
 
 ## Pending MOS verification
 
-Check path selection on a non-cache pool, the icon, category, terminal, stop timeout and the launch link on a remapped port. Compare the Docker [IP] and Compose [ADDRESS] tokens with a template exported by MOS. Trial the alternative webui key separately. Verify required variable editing, long bind syntax, generated service names, reboot, updates and reinstall before listing Compose.
+Run these only in an owner-approved disposable MOS VM until listing is decided. Check path selection on a non-cache pool, the icon, category, terminal, stop timeout and the launch link on a remapped port. Compare the Docker [IP] and Compose [ADDRESS] tokens with a template exported by MOS. Trial the alternative webui key separately. Verify required variable editing, long bind syntax, generated service names, reboot, updates and reinstall before listing Compose.
+
+Blank IDs need their own check. The image treats a blank PUID or PGID as unset and runs as 1001:1001, while the Compose stack refuses blank values. Record whether the MOS Docker form lets you clear either field, and what it sends. After installation record `realpath` of the selected folder, `ls -ldn` of it and its entries, and the process user in `docker top`. Do not assume `/mnt/cache` exists.
 
 ## Adding a repository to MOS Hub (later)
 
@@ -27,7 +29,7 @@ Check path selection on a non-cache pool, the icon, category, terminal, stop tim
 
 ## Build a trial package
 
-From the BIND root use Python 3.11+ and Docker Compose v2 or later. The builder reads committed HEAD, so commit template changes before testing. Choose a new destination outside the checkout. The following example uses the December 20 trial image and proposed repository coordinates. It makes no network calls and cannot publish.
+From the BIND root use Python 3.11+ and Docker Compose v2 or later. The checks read the working tree. The builder reads committed HEAD and refuses to run while `platforms/mos`, the icon or the license differ from it, so the printed revision identifies the builder and every template. Choose a new destination outside the checkout. The following example uses the December 20 trial image and proposed repository coordinates. It makes no network calls and cannot publish.
 
 ```sh
 python3 platforms/mos/check_package.py -v
@@ -35,7 +37,7 @@ python3 platforms/mos/package.py ../mos-trial --repo StarlightDaemon/BIND-MOS \
   --branch main --image starlightdaemon/bind@sha256:a4921cccc5acbb7ca6929f483a969ff43182e2b2c1e6ab62fc824074f8062d2f
 ```
 
-Append `--compose` for the alternative trial. Set APP_DATA before launching it. The builder generates public defaults without reading any environment file. Save stdout outside the package and compare inventories between builds. Repository links are prospective until hosted. A valid digest or fixed version identifies a build, it does not establish release approval or MOS compatibility.
+Append `--compose` for the alternative trial. Set APP_DATA, PUID and PGID before launching it. The builder generates public defaults without reading any environment file. Save stdout outside the package and compare inventories between builds. Repository links are prospective until hosted. A valid digest or fixed version identifies a build, it does not establish release approval or MOS compatibility.
 
 ## Checked locally on 2026-12-22
 
@@ -46,3 +48,5 @@ A fresh export produced identical Docker-only and optional Compose package inven
 - Occupied ports, read-only folders and invalid IDs caused startup failures as expected. Corrected runs succeeded. The test disabled restart on negative cases. Both routes had a 120-second stop allowance. Only idle shutdown was measured.
 
 These checks leave Hub installation, remapping in the MOS interface, platform updates, restart after host reboot and ARM behavior unverified.
+
+Since the December 23 review the Compose file refuses blank or missing PUID and PGID instead of substituting 500, so a cleared field cannot silently select a different owner. The Docker template cannot express that guard. Its field descriptions warn that a blank ID means 1001.

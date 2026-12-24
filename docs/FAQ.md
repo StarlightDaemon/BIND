@@ -62,9 +62,9 @@ Yes, on the host side. The container always listens on 5050. Change the port map
 - **Recommended**: a few GB free for the Docker storage and the data volume
 
 ### How do I back up BIND?
-Before an update, save the image name and ID and back up the **actual mount** of the running container. Compose often prefixes the volume name with its project name. Guessing the name with `-v` can create and back up an empty volume.
+Before an update, keep the image that matches your data and back up the **actual mount** of the running container. Compose often prefixes the volume name with its project name. Guessing the name with `-v` can create and back up an empty volume. A moving tag such as `latest` or `edge` can point elsewhere after the next pull, and a cleanup can then delete the old image, so the backup keeps it under a local name and as an archive (about 300 MB).
 
-For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#from-a-docker-container-of-version-220-or-older) first. Check [older mount paths](MIGRATION.md#if-an-older-docker-container-used-optbinddata) as well. The example below assumes one running BIND container named `bind`, a database at `/app/data/bind.db` and a private current directory outside the checkout and data folder. Stop any other writers first.
+For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#from-a-docker-container-of-version-220-or-older) first. Check [older mount paths](MIGRATION.md#if-an-older-docker-container-used-optbinddata) as well. The example below assumes one running BIND container named `bind`, a database at `/app/data/bind.db` and a private current directory outside the checkout and data folder. Stop any other writers first. Stopping waits up to the container's stop timeout (120 seconds in the documented setups) for a running scrape.
 
 ```bash
 (
@@ -74,6 +74,11 @@ For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#f
   echo "Backup directory: $backup"
   docker inspect -f '{{.Config.Image}} {{.Image}}' bind > "$backup/image.txt"
   image=$(docker inspect -f '{{.Image}}' bind)
+  docker image inspect -f '{{json .RepoDigests}}' "$image" > "$backup/digests.txt"
+  rollback="bind-rollback:$(basename "$backup")"
+  docker tag "$image" "$rollback"
+  echo "$rollback" > "$backup/rollback-tag.txt"
+  docker image save -o "$backup/image.tar" "$rollback"
   test "$(docker inspect -f '{{.State.Running}}' bind)" = true
   docker stop bind
   trap 'docker start bind >/dev/null' EXIT
@@ -86,16 +91,20 @@ For a 2.2.0 or older install, [rescue the old login and settings](MIGRATION.md#f
 )
 ```
 
-Confirm the container restarted. If the final message is missing, treat the archive as incomplete and check the mount and free space. Keep the entire backup private, including the file list. The archive can contain login records, session keys, proxy settings and logs. Keep a protected copy off the Docker host.
+The image steps run before the container stops, so a failure there leaves BIND running. If `docker image save` fails on a Docker that keeps multi-platform images, add `--platform` with your platform, for example `--platform linux/amd64`, where your Docker supports it. Confirm the container restarted. If the final message is missing, treat the archive as incomplete and check the mount and free space. Keep the entire backup private, including the file list. The archive can contain login records, session keys, proxy settings and logs. Keep a protected copy off the Docker host. `digests.txt` lists the registry digests of the image where Docker knows them. The `bind-rollback:` tag keeps the image through pulls and image cleanup; remove it with `docker image rm` once you no longer need to roll back.
 
 ### How do I restore a backup safely?
 
-Use a trusted backup and the matching image recorded in `image.txt`. Set `backup` to the directory printed above. The image ID must still be present locally. Restore into **new** storage to keep the existing data available for recovery.
+Use a trusted backup and the matching image recorded in `image.txt`. Set `backup` to the directory printed above. If the image is no longer present locally, the commands load it from `image.tar` without contacting a registry, then check that it is the recorded image. Restore into **new** storage to keep the existing data available for recovery.
 
 ```bash
 (
   set -eu
   image=$(awk '{print $2}' "$backup/image.txt")
+  if ! docker image inspect "$image" > /dev/null 2>&1; then
+    docker image load -i "$backup/image.tar"
+  fi
+  test "$(docker image inspect -f '{{.Id}}' "$image")" = "$image"
   restored=$(docker volume create)
   echo "New restore volume: $restored"
   docker run --rm -i --pull=never --network none -v "$restored:/restore" \
@@ -112,7 +121,7 @@ print("Restored magnet count:", db.execute("SELECT count(*) FROM magnets").fetch
 )
 ```
 
-Compare the count with the original. Keep access isolated and scraping disabled for a test start. Verify login and settings before switching the installation to the restored volume at `/app/data`. Restoring a snapshot can bring back older passwords, sessions, remembered browsers and two-step settings. On rc.3 or later, use `python -m src.admin sign-out-all` inside the restored container and recheck access before reopening it. For a version downgrade, read [the rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) first.
+If the ID check fails after loading, the archive holds a different build than the one recorded: stop and compare `digests.txt` before using it. Do not replace the recorded image with a fresh pull of the same tag. Compare the count with the original. Keep access isolated and scraping disabled for a test start. Verify login and settings before switching the installation to the restored volume at `/app/data`. Restoring a snapshot can bring back older passwords, sessions, remembered browsers and two-step settings. On rc.3 or later, use `python -m src.admin sign-out-all` inside the restored container and recheck access before reopening it. For a version downgrade, read [the rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) first.
 
 ---
 

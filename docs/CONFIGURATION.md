@@ -13,7 +13,7 @@ Highest priority first:
 To change a pinned variable, edit the container definition and recreate the container:
 ```bash
 docker stop bind && docker rm bind
-# run the same `docker run` command again, with the new -e value
+# run the same `docker run` command again (keep --stop-timeout 120 and the same data mount), with the new -e value
 ```
 With Compose: edit the file, then `docker compose up -d`.
 
@@ -21,7 +21,8 @@ With Compose: edit the file, then `docker compose up -d`.
 
 Values saved on the Settings page take effect without restarting anything:
 
-- Scraping on/off, authentication and IP-filter settings apply within seconds.
+- Authentication and IP-filter settings apply within seconds.
+- The Settings page has no scraping switch. Completing first-run setup saves `SCRAPING_ENABLED=false`, so a new installation collects nothing until you choose **Begin Archiving** on the dashboard (shown while scraping is off). That saves `SCRAPING_ENABLED=true` and the daemon starts within seconds. To stop collecting again, set the container variable `SCRAPING_ENABLED=false` and recreate the container, or change the line in `/app/data/config.env` while nobody is saving settings. Before setup is completed nothing has been saved, so the default (on) applies: see [Container settings](#container-settings) to keep a new container offline.
 - "Require sign-in" (`BIND_AUTH_ENABLED`) and "IP filter" (`BIND_IP_FILTER`) are switches on the Access & Security tab that save at once. Turning either off opens a dialog that asks for your password first (and a code, with two-step sign-in on); Cancel leaves it on. A wrong password counts toward the sign-in lockout, and nothing is saved. Turning them back on needs no password. Both changes are written to the security log.
 - The target URL, scrape interval, proxy and circuit-breaker settings are picked up by the daemon within seconds and used from its next scrape.
 
@@ -45,21 +46,21 @@ These are container environment variables, not `config.env` keys. They are read 
 | `BIND_LOG_DIR` | `/app/data/logs` | Folder for `bind.log` and `security.log`. |
 | `SCRAPING_ENABLED` | `true` | `false` starts BIND without collecting (the web page and feed still work). While it is off BIND does not contact the target site at all: no scheduled scrape, no manual one, no reachability check. It is also a normal setting: if it is set here, the dashboard's enable button cannot change it. |
 
-A blank variable (`NAME=`) counts as not set. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
+A blank variable (`NAME=`) counts as not set. For `PUID` and `PGID` that means 1001, whatever number a platform template showed before the field was cleared. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
 
 ## Available Settings
 
 ### Target Domain (`ABB_URL`)
 Change the audiobook site URL if it moves domains. Use the Settings page, or pin it:
 ```bash
-docker run -d --name bind -e ABB_URL=http://audiobookbay.new-domain ... starlightdaemon/bind:latest
+docker run -d --name bind --stop-timeout 120 -e ABB_URL=http://audiobookbay.new-domain ... starlightdaemon/bind:latest
 ```
 
 ### Proxy Settings
 Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence. Proxy credentials saved on the Settings page are stored in `config.env` in the data folder; keep that folder private. The Settings page shows a saved proxy password as `********` and never sends it to the browser. Saving the page with `********` left in place keeps the saved password, but only for the same scheme, user, host and port; for any other address, type the password again. `BIND_PROXY_COOLDOWN` (seconds a failed proxy stays out of rotation, default 1800) is read only from the container environment.
 
 ### RSS Server Base URL (`BASE_URL`)
-Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`.
+Override auto-detected RSS feed URLs, for example `http://bind.mydomain.com`. On the Settings page it is **RSS Base URL Override** on the Scraping tab.
 
 It also tells BIND which address the web page is opened at. Every save or sign-in on the web page (a POST) is refused with "This request came from a page on another address" unless the browser says it came from the address the request was sent to, from `BASE_URL`'s address, or (only from a proxy listed in `BIND_TRUSTED_PROXIES`) from the address in the proxy's `X-Forwarded-Host` header. The scheme (`http`/`https`) is not compared. If you open BIND through a reverse proxy that changes the host name and you see that message, set `BASE_URL` to the address you type in the browser, or list the proxy in `BIND_TRUSTED_PROXIES`.
 

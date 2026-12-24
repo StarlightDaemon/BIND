@@ -1,4 +1,6 @@
-# Preliminary. Create a dedicated directory and set APP_DATA before starting.
+# Preliminary. Create a dedicated directory, then set APP_DATA, PUID and PGID before starting.
+# Blank or missing values stop rendering. The image would otherwise pick 1001:1001 and can
+# recursively give the folder to that user.
 services:
   bind:
     image: starlightdaemon/bind:latest
@@ -8,8 +10,8 @@ services:
       - "${PORT:-5050}:5050"
     environment:
       TZ: "${TZ:-Etc/UTC}"
-      PUID: "${PUID:-500}"
-      PGID: "${PGID:-500}"
+      PUID: "${PUID:?Set PUID to the numeric owner of APP_DATA}"
+      PGID: "${PGID:?Set PGID to the numeric group of APP_DATA}"
     volumes:
       - type: bind
         source: "${APP_DATA:?Set APP_DATA to an existing dedicated BIND directory}"

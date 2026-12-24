@@ -14,7 +14,9 @@ services:
     #   PGID: "1000"
     #   TZ: "Europe/London"
     volumes:
-      # Named volume (simplest):
+      # Named volume (simplest). Compose calls it <project>_bind_data; the
+      # repository's docker-compose.yml uses <project>_data. Before switching
+      # between them, see docs/MIGRATION.md (Switching Compose files).
       - bind_data:/app/data
       # Or a host folder instead (remove the line above and the volumes
       # section below):
