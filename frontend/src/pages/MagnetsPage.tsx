@@ -1,12 +1,14 @@
 import { useMediaQuery } from '@mantine/hooks';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BindShell }      from '../components/BindShell';
+import { ERROR_TEXT }     from '../components/formStyles';
 import { SectionHeader }  from '../fujin/components/SectionHeader';
 import { DataTable }      from '../fujin/components/DataTable';
 import type { DataColumn }     from '../fujin/components/DataTable';
 import type { Magnet, MagnetsData } from '../api/endpoints';
 import { magnets as magnetsApi } from '../api/endpoints';
+import { loadFailureMessage, useLatestRequest } from '../hooks/useLatestRequest';
 
 const COLUMNS: DataColumn<Magnet>[] = [
   { key: 'title', label: 'Title', sortable: true },
@@ -56,32 +58,77 @@ const BTN_SECONDARY: React.CSSProperties = {
   cursor:      'pointer',
 };
 
+const ERROR_PANEL: React.CSSProperties = {
+  display:    'flex',
+  alignItems: 'center',
+  flexWrap:   'wrap',
+  gap:        12,
+  padding:    16,
+  background: 'var(--fujin-bg-surface)',
+  border:     '1px solid var(--fujin-status-danger)',
+};
+
+// Identifies one search: results and errors are kept with the search they
+// answer, so the table never shows rows for a different search than the one
+// in the address bar and the search box.
+const searchKey = (q: string, p: number) => `${p}:${q}`;
+
 export default function MagnetsPage() {
   // On a phone the hash column is dropped so the Download button stays in view.
   const isPhone = useMediaQuery('(max-width: 48em)');
   const [searchParams, setSearchParams] = useSearchParams();
-  const [data,    setData]    = useState<MagnetsData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [draft,   setDraft]   = useState(searchParams.get('q') ?? '');
-
   const query = searchParams.get('q') ?? '';
-  const page  = parseInt(searchParams.get('page') ?? '1', 10);
+  const page  = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
+  const key   = searchKey(query, page);
 
-  const load = useCallback(async (q: string, p: number) => {
+  const [result,  setResult]  = useState<{ key: string; data: MagnetsData } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const begin = useLatestRequest();
+
+  // The search box follows the address, so Back, Forward and Clear show the
+  // search whose results are listed.
+  const [draft,    setDraft]    = useState(query);
+  const [draftFor, setDraftFor] = useState(query);
+  if (draftFor !== query) {
+    setDraftFor(query);
+    setDraft(query);
+  }
+
+  useEffect(() => {
+    const isLatest = begin();
+    const requested = searchKey(query, page);
     setLoading(true);
-    try {
-      const d = await magnetsApi.list(q || undefined, p);
-      setData(d);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setFailure(null);
+    magnetsApi.list(query || undefined, page).then(
+      (data) => {
+        if (!isLatest()) return;
+        setResult({ key: requested, data });
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (!isLatest()) return;
+        const message = loadFailureMessage(err, 'the magnet list');
+        if (message === null) return;
+        setFailure({ key: requested, message });
+        setLoading(false);
+      },
+    );
+  }, [begin, query, page, attempt]);
 
-  useEffect(() => { void load(query, page); }, [load, query, page]);
+  const retry = () => setAttempt((n) => n + 1);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearchParams(draft ? { q: draft } : {});
+    const q = draft.trim();
+    // Searching again for what is already shown asks the server again.
+    if (q === query && page === 1) {
+      setDraft(q);
+      retry();
+      return;
+    }
+    setSearchParams(q ? { q } : {});
   };
 
   const setPage = (p: number) => {
@@ -90,13 +137,17 @@ export default function MagnetsPage() {
     setSearchParams(params);
   };
 
+  const error = failure?.key === key ? failure.message : '';
+  const data  = !error && result?.key === key ? result.data : null;
+
   return (
     <BindShell>
       <SectionHeader title="Magnets" description="Search and download indexed audiobook magnet links." />
 
-      <form onSubmit={handleSearch} style={{ display: 'flex', gap: 8, marginTop: 20, marginBottom: 16 }}>
+      <form role="search" onSubmit={handleSearch} style={{ display: 'flex', gap: 8, marginTop: 20, marginBottom: 16 }}>
         <input
           type="text"
+          aria-label="Search magnet titles"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Search by title…"
@@ -110,21 +161,28 @@ export default function MagnetsPage() {
         )}
       </form>
 
-      <DataTable
-        columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
-        rows={data?.magnets ?? []}
-        rowKey="hash"
-        loading={loading}
-        emptyMessage={query ? 'No results for that search.' : 'No magnets indexed yet.'}
-        rowActions={(row) => (
-          <a
-            href={row.magnet}
-            style={{ fontSize: 11, padding: '3px 8px', border: '1px solid var(--fujin-border-subtle)', color: 'var(--fujin-text-secondary)', textDecoration: 'none' }}
-          >
-            Download
-          </a>
-        )}
-      />
+      {error ? (
+        <div style={ERROR_PANEL}>
+          <p role="alert" style={{ ...ERROR_TEXT, flex: 1, minWidth: 200 }}>{error}</p>
+          <button type="button" style={BTN_SECONDARY} onClick={retry}>Retry</button>
+        </div>
+      ) : (
+        <DataTable
+          columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
+          rows={data?.magnets ?? []}
+          rowKey="hash"
+          loading={loading || !data}
+          emptyMessage={query ? `No results for “${query}”.` : 'No magnets indexed yet.'}
+          rowActions={(row) => (
+            <a
+              href={row.magnet}
+              style={{ fontSize: 11, padding: '3px 8px', border: '1px solid var(--fujin-border-subtle)', color: 'var(--fujin-text-secondary)', textDecoration: 'none' }}
+            >
+              Download
+            </a>
+          )}
+        />
+      )}
 
       {data && data.total_pages > 1 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, fontSize: 12, color: 'var(--fujin-text-muted)' }}>

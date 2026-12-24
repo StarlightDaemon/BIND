@@ -9,6 +9,8 @@ import type { DataColumn }    from '../fujin/components/DataTable';
 import type { DashboardData, Magnet } from '../api/endpoints';
 import { dashboard } from '../api/endpoints';
 import { ApiError } from '../api/client';
+import { BUTTON_SECONDARY, ERROR_TEXT, disabledStyle } from '../components/formStyles';
+import { loadFailureMessage, useLatestRequest } from '../hooks/useLatestRequest';
 
 const KPI_STYLE: React.CSSProperties = {
   display:             'grid',
@@ -41,6 +43,16 @@ const TILE_VALUE: React.CSSProperties = {
   lineHeight: 1,
 };
 
+const ERROR_PANEL: React.CSSProperties = {
+  display:    'flex',
+  alignItems: 'center',
+  flexWrap:   'wrap',
+  gap:        12,
+  padding:    16,
+  background: 'var(--fujin-bg-surface)',
+  border:     '1px solid var(--fujin-status-danger)',
+};
+
 const COLUMNS: DataColumn<Magnet>[] = [
   { key: 'title', label: 'Title',     sortable: true },
   { key: 'date',  label: 'Collected', sortable: true, width: 120 },
@@ -62,13 +74,23 @@ export default function DashboardPage() {
   const [triggering,      setTriggering]     = useState(false);
   const [scrapingEnabled, setScrapingEnabled] = useState<boolean | null>(null);
   const [enabling,        setEnabling]       = useState(false);
+  const [error,           setError]          = useState('');
   const prevHashRef = useRef('');
+  // True while the latest request is on its way; timed refreshes wait for it.
+  const pendingRef  = useRef(false);
+  const begin = useLatestRequest();
   const toast = useToast();
 
-  // background: a timed refresh, which must not count as activity.
+  // background: a timed refresh, which must not count as activity. Only the
+  // answer to the latest request is shown, so a slow refresh cannot undo the
+  // result of a newer one or of an action taken meanwhile.
   const load = useCallback(async (background = false) => {
+    if (background && pendingRef.current) return;
+    const isLatest = begin();
+    pendingRef.current = true;
     try {
       const d = await dashboard.stats(background);
+      if (!isLatest()) return;
       const hash = JSON.stringify(d);
       if (hash !== prevHashRef.current) {
         prevHashRef.current = hash;
@@ -81,19 +103,31 @@ export default function DashboardPage() {
         });
         setScrapingEnabled(d.scraping_enabled);
       }
+      setError('');
       setLastChecked(new Date().toLocaleTimeString());
-    } catch {
-      // silently ignore poll failures
+    } catch (err) {
+      if (!isLatest()) return;
+      const message = loadFailureMessage(err, 'the dashboard');
+      if (message !== null) setError(message);
     } finally {
-      setLoading(false);
+      if (isLatest()) {
+        pendingRef.current = false;
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [begin]);
 
   useEffect(() => {
     void load();
     const id = setInterval(() => void load(true), 10_000);
     return () => clearInterval(id);
   }, [load]);
+
+  const retry = () => {
+    setError('');
+    setLoading(true);
+    void load();
+  };
 
   const handleEnable = async () => {
     setEnabling(true);
@@ -102,6 +136,10 @@ export default function DashboardPage() {
       if (result.ok) {
         setScrapingEnabled(true);
         toast.show({ status: 'success', message: 'Scraping enabled. The daemon is starting up.' });
+        // Ask again now: a refresh sent before the change would still report
+        // archiving as paused, and its answer is dropped by this newer request.
+        prevHashRef.current = '';
+        void load();
       } else {
         toast.show({ status: 'danger', message: result.message });
       }
@@ -259,27 +297,47 @@ export default function DashboardPage() {
         )}
       </div>
 
-      <DataTable
-        columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
-        rows={data?.magnets ?? []}
-        rowKey="hash"
-        loading={loading}
-        emptyMessage="No magnets indexed yet."
-        rowActions={(row) => (
-          <a
-            href={row.magnet}
-            style={{
-              fontSize:       11,
-              padding:        '3px 8px',
-              border:         '1px solid var(--fujin-border-subtle)',
-              color:          'var(--fujin-text-secondary)',
-              textDecoration: 'none',
-            }}
+      {error && (
+        <div style={{ ...ERROR_PANEL, marginBottom: data ? 12 : 0 }}>
+          <p role="alert" style={{ ...ERROR_TEXT, flex: 1, minWidth: 200 }}>
+            {error}
+            {data && lastChecked && ` The figures shown are from ${lastChecked}.`}
+          </p>
+          <button
+            type="button"
+            onClick={retry}
+            disabled={loading}
+            style={disabledStyle(BUTTON_SECONDARY, loading)}
           >
-            Download
-          </a>
-        )}
-      />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Without any answer yet, an empty table would claim nothing is indexed. */}
+      {!(error && !data) && (
+        <DataTable
+          columns={isPhone ? COLUMNS.filter((c) => c.key !== 'hash') : COLUMNS}
+          rows={data?.magnets ?? []}
+          rowKey="hash"
+          loading={loading}
+          emptyMessage="No magnets indexed yet."
+          rowActions={(row) => (
+            <a
+              href={row.magnet}
+              style={{
+                fontSize:       11,
+                padding:        '3px 8px',
+                border:         '1px solid var(--fujin-border-subtle)',
+                color:          'var(--fujin-text-secondary)',
+                textDecoration: 'none',
+              }}
+            >
+              Download
+            </a>
+          )}
+        />
+      )}
     </BindShell>
   );
 }
