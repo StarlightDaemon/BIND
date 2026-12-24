@@ -374,7 +374,8 @@ class TestAtomicWrite:
 
         from src.config_manager import ConfigManager
 
-        source = inspect.getsource(ConfigManager.write_config)
+        # write_config validates and takes the settings lock; _write_locked replaces.
+        source = inspect.getsource(ConfigManager._write_locked)
         # The atomic pattern writes to a tmp file and replaces — never truncates config_path directly.
         # We confirm the source has os.replace and does NOT have open(..., "w") on config_path.
         assert "os.replace" in source
