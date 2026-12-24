@@ -54,12 +54,13 @@ if [[ $(id -u) == 0 ]]; then
 fi
 
 # From here on: the user BIND runs as.
-if ! mkdir -p "$DATA_DIR" 2>/dev/null || ! [[ -w $DATA_DIR && -x $DATA_DIR ]]; then
+if ! mkdir -p "$DATA_DIR" 2>/dev/null || ! [[ -w $DATA_DIR ]]; then
     fail "the data folder $DATA_DIR is not writable by user $(id -u):$(id -g).
       Verify the mounted data path and its permissions. Check PUID and PGID
       or the user selected by the container platform."
 fi
 # Without search permission, existing files can look absent to the checks below.
+[[ -x $DATA_DIR ]] || fail "the data folder $DATA_DIR requires search permission for user $(id -u):$(id -g)."
 export BIND_LOG_DIR=${BIND_LOG_DIR:-$DATA_DIR/logs}
 if ! mkdir -p -- "$BIND_LOG_DIR" 2>/dev/null || ! [[ -w $BIND_LOG_DIR && -x $BIND_LOG_DIR ]]; then
     fail "the log folder $BIND_LOG_DIR requires write and search permission for user $(id -u):$(id -g).
