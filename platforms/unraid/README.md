@@ -10,7 +10,7 @@ The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and ca
 
 - Port 5050 for the web page and the RSS feed.
 - One data folder, `/mnt/user/appdata/bind`, mounted at `/app/data`.
-- `PUID=99`, `PGID=100` and `UMASK=022`, so the files belong to Unraid's `nobody:users`. These are in Advanced View.
+- `PUID=99`, `PGID=100` and `UMASK=022`, so the files belong to Unraid's `nobody:users`. These are in Advanced View. Keep PUID and PGID filled in: a cleared field counts as not set, and BIND then runs as 1001 and gives the data folder to that user.
 - Optional, empty, Advanced fields: public base URL, secret key (masked), allowed IPs, trusted proxies. Empty fields are sent to the container as blank values. BIND treats a blank value as "not set".
 - No `TZ` field. Unraid passes the server time zone to every container itself.
 - Extra Parameters: `--stop-timeout=120`. BIND finishes a running scrape before it stops; without this, Docker ends the container after 10 seconds.

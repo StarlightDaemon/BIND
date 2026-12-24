@@ -23,6 +23,8 @@ Two fixes:
 - Set `PUID` and `PGID` to the owner of the host folder (`ls -ln /path/to/bind-data` shows the numbers), for example `-e PUID=1000 -e PGID=1000`.
 - Or change the folder's owner: `sudo chown -R 1001:1001 /path/to/bind-data`.
 
+A blank `PUID` or `PGID` counts as not set and selects 1001. Platform templates that fill in other numbers (Unraid 99:100, TrueNAS 568, MOS 500) therefore run as 1001:1001, and can give the whole folder to that user, if a field is cleared. Keep both filled in, and check the owner with `ls -ln` after the first start.
+
 On shares that use ACLs (Synology-style shares) or some network mounts, the container cannot change the owner and prints "could not change the owner". That is fine if the folder is writable. If it is not, set `PUID` and `PGID` to the folder's owner, or start with `--user UID:GID`. With `--user`, the folder must already be writable by that user.
 
 Named volumes need no change.
@@ -66,7 +68,7 @@ A variable set on the container (`docker run -e`, Compose `environment:`) beats 
 ### Port 5050 already in use
 Change the host side of the mapping, for example `-p 8080:5050`. The port inside the container stays 5050.
 
-> **Version check** — The session limits, two-step sign-in and `src.admin` commands below require `3.0.0-rc.3` or later. Until 3.0.0 ships, `latest` lacks these features. Back up your data before changing versions and review [the login file rollback procedure](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading).
+> **Version check** — The session limits, two-step sign-in and `src.admin` commands below require `3.0.0-rc.3` or later. Until 3.0.0 ships, `latest` lacks these features. Back up your data before changing versions and review [the login file rollback procedure](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading). To see what the container runs: `docker exec bind python -c 'import src; print(src.__version__)'` (`3.0.0rc3` is 3.0.0-rc.3).
 
 ### Logged out after every restart
 Sessions are signed with a key saved in `/app/data/.secret_key`. If the data folder is not persistent, the key is lost on each recreate. Mount `/app/data` as a volume or folder.
@@ -108,6 +110,8 @@ If you have a backup of the data folder, restore `credentials.json` from it. The
 Deleting the file is the last resort: it loses the account, the two-step sign-in set-up and every signed-in device, and while it is missing the first person who can reach the page creates a new administrator account. If you must, stop the container, delete `credentials.json` (and `credentials.json.lock`) from the data folder, start the container and open the web page straight away, on a network you trust, with the port not open to the internet.
 
 ### Forgot the password or locked out: the admin command
+These need `3.0.0-rc.3` or later. On an older image, including `latest` before 3.0.0, they fail with `No module named src.admin`. There, restore `credentials.json` from a backup, or follow the last resort in [Cannot sign in and setup says it is already complete](#cannot-sign-in-and-setup-says-it-is-already-complete). Upgrading only to get the command converts the login file, and older images cannot read it afterwards: back up first.
+
 Run these on the Docker host (replace `bind` with your container's name). They need no password, because whoever can run `docker exec` already controls the container. Each one prints one sentence and writes a line to the security log with the address `local`.
 
 | Command | What it does |
@@ -121,7 +125,10 @@ Run these on the Docker host (replace `bind` with your container's name). They n
 On a NAS without a command line, open a console or terminal for the container in its container manager (on Unraid: the container's Console), if it offers one, and type the part after `docker exec -it bind`, for example `python -m src.admin unlock`. Files the command writes keep the owner the app needs, also when it runs as root.
 
 ### Update went wrong
-Stop the new container and read the [rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) before starting an older image. Restore the matching [pre-upgrade snapshot](FAQ.md#how-do-i-restore-a-backup-safely) to separate storage. Keep the new data intact.
+Stop the new container and read the [rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) before starting an older image. Restore the matching [pre-upgrade snapshot](FAQ.md#how-do-i-restore-a-backup-safely) to separate storage and start it with the image kept by that backup (`bind-rollback:…` or its `image.tar`), not with a fresh pull of a moving tag. Keep the new data intact.
+
+### Setup page after switching Compose files
+The source checkout's `docker-compose.yml` and `platforms/generic/compose.yaml` use different volume names, so switching between them starts an empty installation. Stop at once, before anyone creates an account, and follow [Switching Compose files](MIGRATION.md#switching-between-the-source-build-and-the-published-image-compose-file).
 
 ### BiglyBT XML parsing error
 Fixed in recent versions (ampersands are escaped). Update the image.

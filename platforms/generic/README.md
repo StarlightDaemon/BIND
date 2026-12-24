@@ -16,11 +16,11 @@ Open `http://<host-ip>:5050`. BIND asks you to create a login on the first visit
 
 ## Data folder
 
-BIND keeps everything (database, settings, credentials, logs) in `/app/data`. The file uses a named volume. To use a host folder instead, switch the two lines marked in the file.
+BIND keeps everything (database, settings, credentials, logs) in `/app/data`. The file uses a named volume, which Compose names `<project>_bind_data` (with the folder above, `bind_bind_data`). The repository's own `docker-compose.yml`, which builds from source, uses `<project>_data` instead. To move an installation between the two files, follow [Switching Compose files](../../docs/MIGRATION.md#switching-between-the-source-build-and-the-published-image-compose-file); a plain switch starts empty. To use a host folder instead, switch the two lines marked in the file.
 
 With a host folder:
 
-- If you leave `PUID` and `PGID` unset, the container gives the folder to user and group 1001 when it starts.
+- If you leave `PUID` and `PGID` unset or blank, the container gives the folder to user and group 1001 when it starts.
 - To use your own user, set `PUID` and `PGID` to its numbers (`id -u` and `id -g`).
 - If you run the container with `user:` instead, the folder must already be writable by that user. The container then skips the ownership step.
 
@@ -30,10 +30,14 @@ Do not set app settings (target URL, scrape interval, proxies, login) in this fi
 
 ## Update
 
+[Back up](../../docs/FAQ.md#how-do-i-back-up-bind) first; the backup keeps the current image for a rollback. Then:
+
 ```bash
 docker compose pull
 docker compose up -d
 ```
+
+Never change `image:` to an older build. An installation that has run `3.0.0-rc.3`, a later candidate or `edge` must not return to a pre-3.0 `latest`, which cannot read its login file. [Check the image](../../docs/MIGRATION.md#check-an-image-before-switching) before changing the tag.
 
 ## Sources
 

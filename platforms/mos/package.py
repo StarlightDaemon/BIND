@@ -14,6 +14,12 @@ STACK = "compose/bind/"
 DOCKER = "docker/BIND.json"
 DEFAULTS = {"PUID": "500", "PGID": "500", "TZ": "Etc/UTC"}
 FLAGS = "--restart=unless-stopped --stop-timeout=120"
+# Stack variables offered with the Compose route. APP_DATA stays blank on purpose.
+STACK_ENV = b"APP_DATA=\nPORT=5050\nPUID=500\nPGID=500\nTZ=Etc/UTC\n"
+# The image treats a blank PUID or PGID as unset and falls back to 1001.
+IMAGE_FALLBACK_ID = "1001"
+# Tracked files an artifact is built from.
+SOURCES = ("platforms/mos", "platforms/unraid/icon.png", "LICENSE")
 
 
 def require(condition, field):
@@ -123,6 +129,16 @@ def validate(files, image, compose):
     require(
         unique([(v["key"], v["value"]) for v in d["variables"]]) == DEFAULTS, "Docker variables"
     )
+    # The Docker form cannot be made to refuse a cleared field, so it must say
+    # what a blank ID does.
+    for v in d["variables"]:
+        if v["key"] in ("PUID", "PGID"):
+            require(
+                v["description"].startswith("Required.")
+                and "blank" in v["description"]
+                and IMAGE_FALLBACK_ID in v["description"],
+                "blank ID warning",
+            )
     if not compose:
         return
     t = parse(files[STACK + "template.json"])
@@ -134,19 +150,35 @@ def validate(files, image, compose):
         and t["readme_url"] == d["readme_url"],
         "Compose metadata",
     )
+    lines = files[STACK + ".env"].decode().splitlines()
+    require(
+        len(lines) == 5
+        and dict(x.split("=", 1) for x in lines) == {"APP_DATA": "", "PORT": "5050"} | DEFAULTS,
+        "Compose stack defaults",
+    )
     yaml = files[STACK + "compose.yaml"]
-    for env in ({}, {"APP_DATA": ""}):
+    folder = "/mnt/other pool/appdata/bind"
+    ids = {"PUID": "500", "PGID": "500"}
+    # Storage and both IDs must be explicit. A blank ID would otherwise reach
+    # the image as unset and select a different owner than the Docker template.
+    for name, env in (
+        ("APP_DATA", ids),
+        ("APP_DATA", ids | {"APP_DATA": ""}),
+        ("PUID", {"APP_DATA": folder, "PGID": "500"}),
+        ("PUID", {"APP_DATA": folder, "PGID": "500", "PUID": ""}),
+        ("PGID", {"APP_DATA": folder, "PUID": "500"}),
+        ("PGID", {"APP_DATA": folder, "PUID": "500", "PGID": ""}),
+    ):
         try:
             render(yaml, **env)
         except ValueError as error:
-            require("Set APP_DATA" in str(error), "unexpected Compose error")
+            require("Set " + name in str(error), "unexpected Compose error")
         else:
-            raise ValueError("missing APP_DATA guard")
-    folder = "/mnt/other pool/appdata/bind"
+            raise ValueError("missing " + name + " guard")
     for overrides in (
-        {},
-        {"PUID": "", "PGID": ""},
-        {"PUID": "1201"},
+        ids,
+        ids | {"TZ": ""},
+        {"PUID": "1201", "PGID": "500"},
         {"PORT": "15050", "PUID": "1201", "PGID": "1301", "TZ": "Europe/London"},
     ):
         s = render(yaml, APP_DATA=folder, **overrides)
@@ -155,7 +187,7 @@ def validate(files, image, compose):
         require(
             s["image"] == image
             and s["restart"] == "unless-stopped"
-            and s["stop_grace_period"] in ("2m0s", "2m")
+            and s.get("stop_grace_period") in ("2m0s", "2m")
             and not s.get("privileged")
             and not s.get("devices")
             and not s.get("cap_add")
@@ -167,7 +199,7 @@ def validate(files, image, compose):
             and v["target"] == "/app/data"
             and v["type"] == "bind"
             and not v.get("read_only")
-            and v.get("bind", {}).get("create_host_path") is False,
+            and (v.get("bind") or {}).get("create_host_path") is False,
             "Compose mount",
         )
         require(
@@ -177,12 +209,49 @@ def validate(files, image, compose):
             "Compose port",
         )
         require(
-            s["environment"] == {k: overrides.get(k) or val for k, val in DEFAULTS.items()},
+            s["environment"]
+            == {
+                "PUID": overrides["PUID"],
+                "PGID": overrides["PGID"],
+                "TZ": overrides.get("TZ") or DEFAULTS["TZ"],
+            },
             "Compose variables",
         )
 
 
-def build(repo, branch, image, compose):
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def committed():
+    """Read package sources from HEAD. Used for artifacts."""
+    rev = git("rev-parse", "HEAD").decode().strip()
+
+    def source(name):
+        require(git("ls-tree", rev, "--", name).startswith((b"100644 ", b"100755 ")), name)
+        return git("show", rev + ":" + name)
+
+    return rev, source
+
+
+def working_tree():
+    """Read package sources from the checkout. Used by the checks before a commit."""
+
+    def source(name):
+        path = ROOT / name
+        require(path.is_file() and not path.is_symlink(), name)
+        return path.read_bytes()
+
+    return "working-tree", source
+
+
+def unchanged():
+    """True when the tracked package sources match HEAD (the builder's own code included)."""
+    diff = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", *SOURCES], cwd=ROOT)
+    return diff.returncode == 0
+
+
+def build(repo, branch, image, compose, reader=committed):
     require(
         re.fullmatch(r"[\w-]+/[\w.-]+", repo)
         and repo.split("/")[1] not in (".", "..")
@@ -193,15 +262,7 @@ def build(repo, branch, image, compose):
         re.fullmatch(r"starlightdaemon/bind(?:@sha256:[0-9a-f]{64}|:\d+\.\d+\.\d+)", image),
         "use a digest or fixed version",
     )
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=ROOT)
-
-    rev = git("rev-parse", "HEAD").decode().strip()
-
-    def source(name):
-        require(git("ls-tree", rev, "--", name).startswith((b"100644 ", b"100755 ")), name)
-        return git("show", rev + ":" + name)
+    rev, source = reader()
 
     def mos(name):
         return source("platforms/mos/" + name)
@@ -223,7 +284,7 @@ def build(repo, branch, image, compose):
         files[STACK + "compose.yaml"] = mos(STACK + "compose.yaml").replace(
             b"starlightdaemon/bind:latest", image.encode()
         )
-        files[STACK + ".env"] = b"APP_DATA=\nPORT=5050\nPUID=500\nPGID=500\nTZ=Etc/UTC\n"
+        files[STACK + ".env"] = STACK_ENV
     validate(files, image, compose)
     return rev, files
 
@@ -241,6 +302,8 @@ if __name__ == "__main__":
         not dest.resolve().is_relative_to(ROOT) and not any(p.is_symlink() for p in dest.parents),
         "unsafe destination",
     )
+    # An artifact must come from one commit, including this script.
+    require(unchanged(), "commit or discard local changes to the MOS package sources first")
     rev, files = build(args.repo, args.branch, args.image, args.compose)
     dest.mkdir()
     print(rev, args.repo, args.branch, args.image, "compose", args.compose)

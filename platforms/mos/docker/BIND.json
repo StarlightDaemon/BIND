@@ -20,7 +20,7 @@
       "mode": "",
       "host": "/mnt/cache/appdata/bind",
       "container": "/app/data",
-      "description": "Select a dedicated BIND folder on your pool. Startup can change ownership recursively. Back up the entire folder.",
+      "description": "Replace the cache example with a dedicated, existing BIND folder on your pool, never the pool or appdata parent. Startup can change ownership recursively. Back up the entire folder.",
       "required": true
     }
   ],
@@ -41,14 +41,14 @@
       "key": "PUID",
       "value": "500",
       "mask": false,
-      "description": "User ID BIND runs as."
+      "description": "Required. Numeric owner of the data folder, normally 500. Never leave blank: BIND then runs as 1001 and can give the whole folder to that user."
     },
     {
       "name": "PGID",
       "key": "PGID",
       "value": "500",
       "mask": false,
-      "description": "Group ID BIND runs as."
+      "description": "Required. Numeric group of the data folder, normally 500. Never leave blank: BIND then uses group 1001 and can give the whole folder to it."
     },
     {
       "name": "Timezone",

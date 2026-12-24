@@ -54,11 +54,12 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
    docker run -d \
      --name bind \
      --restart unless-stopped \
+     --stop-timeout 120 \
      -p 5050:5050 \
      -v /srv/bind-data:/app/data \
      starlightdaemon/bind:latest
    ```
-   `latest` is amd64 only until 3.0.0 is released.
+   `latest` is amd64 only until 3.0.0 is released. `--stop-timeout 120` gives a running scrape two minutes to finish when the container stops; Docker's default is 10 seconds.
 
 6. **Verify.**
    ```bash
@@ -130,10 +131,51 @@ Some earlier Docker setups mounted a volume at `/opt/bind/data`. Check both `/ap
 
 If a volume is still mounted there, the container log now says so at start: look for `your data seems to be mounted at /opt/bind/data`. Change the mount target to `/app/data` and recreate the container.
 
+## Check an image before switching
+
+Pulling a tag does not change a running container, so you can compare images first. This prints the BIND version inside the running image and the candidate, and whether each has the admin command added in 3.0.0-rc.3. Replace `NEW-TAG` with the tag you intend to use; for a digest, write `starlightdaemon/bind@sha256:…` in both places. After the pull the check runs offline, without your data.
+
+```bash
+docker pull starlightdaemon/bind:NEW-TAG
+for image in "$(docker inspect -f '{{.Image}}' bind)" starlightdaemon/bind:NEW-TAG; do
+  docker run --rm --pull=never --network none --entrypoint python "$image" -c \
+    'import importlib.util, src; print(src.__version__, "admin command:", importlib.util.find_spec("src.admin") is not None)'
+done
+```
+
+Stop if the candidate prints a lower version, if it lacks the admin command while the running image has it, or if the command fails for the candidate. If it fails only for the running image, compare `docker image inspect -f '{{.Created}}'` of both and do not switch to the older one. Versions use the Python spelling (`3.0.0rc3` is 3.0.0-rc.3). An image from before 3.0.0-rc.3 cannot read the login file that rc.3 and later write. This matters for `latest`, which stays on a pre-3.0 build until 3.0.0 is released. Keep an rc.3 or newer installation on a fixed candidate or `edge` until then.
+
+## Switching between the source build and the published-image Compose file
+
+The repository's `docker-compose.yml` (build from source) names its volume `data`, and [`platforms/generic/compose.yaml`](../platforms/generic/compose.yaml) (published image) names it `bind_data`. Compose adds the project name, so with the same project they become `<project>_data` and `<project>_bind_data`, two different volumes. The project name defaults to the folder name unless `name:`, `COMPOSE_PROJECT_NAME` or `-p` sets it. A plain switch therefore starts an empty BIND, and the first visitor can create a new administrator account.
+
+1. [Back up](FAQ.md#how-do-i-back-up-bind) the running installation.
+2. Find the real mount of the running container:
+   ```bash
+   docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Source}} -> {{.Destination}}{{println}}{{end}}' bind
+   ```
+3. In the file you are switching to, point its volume at that existing one. For the published-image file:
+   ```yaml
+   volumes:
+     bind_data:
+       external: true
+       name: bind-source_data # the Name printed in step 2
+   ```
+   For the source file the key is `data:` instead of `bind_data:`. If the type in step 2 is `bind`, the data is a host folder: use its Source path as the host side of the `/app/data` mount instead.
+4. Compare before starting. In the new folder run `docker compose config` and check that the `name:` under `volumes:` matches step 2. Check that the volume holds the database, using the current image offline:
+   ```bash
+   docker run --rm --pull=never --network none -v bind-source_data:/data:ro \
+     --entrypoint ls "$(docker inspect -f '{{.Image}}' bind)" -ln /data
+   ```
+5. Both files name the container `bind`. Stop and remove the old one with `docker compose down` in the old folder. Never add `-v`, which deletes the project's own volumes. Then run `docker compose up -d` in the new folder.
+6. Confirm the login and magnet count. An unexpected setup page means the wrong volume: stop at once and recheck step 3.
+
+`external: true` also keeps `docker compose down -v` in the new folder from deleting the volume.
+
 ## Going back to 3.0.0-rc.2 or older after upgrading
 
 Starting with 3.0.0-rc.3, the login file `credentials.json` has a new format (version 4: the password is stored as an Argon2id hash, and sign-in sessions are recorded in it). Older BIND versions refuse a file in the new format, and then nobody can sign in.
 
-Before upgrading, keep a [verified backup](FAQ.md#how-do-i-back-up-bind) for that upgrade. To roll back, stop the new container, restore that snapshot to separate empty storage and use the matching old image. Keep the newer volume untouched. Changes made after the backup will be absent from the restored version.
+Before upgrading, keep a [verified backup](FAQ.md#how-do-i-back-up-bind) for that upgrade. To roll back, stop the new container, restore that snapshot to separate empty storage and use the matching old image. The backup keeps that image as `bind-rollback:…` and in `image.tar`. Pulling a tag again is no substitute: the tag may now name a different build. Keep the newer volume untouched. Changes made after the backup will be absent from the restored version.
 
 For a login-only rollback to an image that reads `/app/data/credentials.json`, BIND keeps the **first** older login file as `credentials.json.pre-v4`. A second upgrade does not refresh this copy. It may contain a superseded password or even an older account. Use it only if you know it belongs to the intended pre-upgrade state. With the container stopped and a backup secured, restore it as `credentials.json` on the rollback copy. This does not reverse database or settings changes. Versions 2.2.0 and older used [different file locations](#from-a-docker-container-of-version-220-or-older).

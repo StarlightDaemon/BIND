@@ -56,7 +56,12 @@ Do not add app settings (target URL, scrape interval, proxies, login) as environ
 
 ## Reverse proxy
 
-DSM can proxy a name to the container (Control Panel, Login Portal, Advanced, Reverse Proxy, to `localhost` port 5050). If you do, set the base URL and trusted proxy on BIND's Settings page. The menu path is not verified. How BIND sees client addresses behind the proxy is not tested.
+DSM can proxy a name to the container (Control Panel, Login Portal, Advanced, Reverse Proxy, to `localhost` port 5050). If you do:
+
+- Set the address you open BIND at as **RSS Base URL Override** on the Scraping tab of BIND's Settings page (the `BASE_URL` setting).
+- The trusted proxy is not on the Settings page; `BIND_TRUSTED_PROXIES` is managed by the administrator. Add a line such as `BIND_TRUSTED_PROXIES=172.18.0.1` to `/volume1/docker/bind/data/config.env` (it applies within seconds), or add it under `environment:` in the file and rebuild the project. Use the single address BIND sees for the proxy, not a whole range. With DSM's proxy reaching the published port on `localhost`, that is usually the gateway of the project's Docker network: `sudo docker network inspect bind_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'`. Confirm it in the security log on BIND's Logs page. See [Trusted proxies](../../docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies).
+
+The menu path, the network name and how BIND sees client addresses behind DSM's proxy are not tested.
 
 ## Update
 

@@ -8,7 +8,7 @@ This folder holds thin install packages for running BIND on NAS and home-server 
 
 The packages default to `starlightdaemon/bind:latest`. Until 3.0.0 ships, this tag points to an older amd64-only build. The 3.0.0 release candidates and `edge` include both amd64 and arm64. CI checks arm64 startup under emulation. Physical ARM hardware and individual NAS platforms still need validation.
 
-For a 64-bit ARM test on a Docker host that accepts Compose, change the service's `image:` to `starlightdaemon/bind:edge` before starting it, or select a [specific candidate](../docs/RELEASING.md#what-gets-published-and-when) for a repeatable test. A candidate may predate fixes on `edge`. Use separate storage and a free host port. Add `SCRAPING_ENABLED: "false"` to the service's environment for an offline trial. The CasaOS and MOS Compose catalog entries still list only amd64. There is no 32-bit ARM image.
+For a 64-bit ARM test on a Docker host that accepts Compose, change the service's `image:` to `starlightdaemon/bind:edge` before starting it, or select a [specific candidate](../docs/RELEASING.md#what-gets-published-and-when) for a repeatable test. A candidate may predate fixes on `edge`. Use separate storage and a free host port. Data that a 3.0.0-rc.3 or later image has used must not go back to a pre-3.0 `latest`, which cannot read its login file; [check an image](../docs/MIGRATION.md#check-an-image-before-switching) before changing tags, and keep the image that matches each backup. Add `SCRAPING_ENABLED: "false"` to the service's environment for an offline trial. The CasaOS and MOS Compose catalog entries still list only amd64. There is no 32-bit ARM image.
 
 ## Status
 
