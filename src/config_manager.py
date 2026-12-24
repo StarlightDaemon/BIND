@@ -1,6 +1,11 @@
 """
 BIND Configuration Manager
 Handles reading/writing config.env.
+
+Every change to config.env is one read, merge and replace under the settings
+lock (``ConfigManager.locked``), so two saves in different worker processes
+or threads cannot both start from the same old file and drop each other's
+changes.
 """
 
 import fcntl
@@ -10,11 +15,32 @@ import os
 import re
 import tempfile
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from src.proxy_mask import mask_proxies
 
 logger = logging.getLogger("ConfigManager")
+
+
+class ConfigLockError(RuntimeError):
+    """The settings lock could not be taken, so nothing was saved."""
+
+
+# Lock files held by the current thread. Taking the lock again in the same
+# thread (write_config inside locked()) must not wait on itself: flock treats
+# each open file separately, even within one process.
+_held_locks = threading.local()
+
+
+def _held_lock_paths() -> set[str]:
+    paths: set[str] | None = getattr(_held_locks, "paths", None)
+    if paths is None:
+        paths = set()
+        _held_locks.paths = paths
+    return paths
 
 
 class ConfigManager:
@@ -78,6 +104,77 @@ class ConfigManager:
     # preserves their on-disk values). See LiveConfig.get_admin().
     ADMIN_KEYS = ("BIND_ALLOWED_IPS", "BIND_TRUSTED_PROXIES")
 
+    # How long a save waits for another save to finish, and how often it looks.
+    LOCK_TIMEOUT_SECONDS = 10.0
+    LOCK_POLL_SECONDS = 0.05
+
+    @property
+    def lock_path(self) -> str:
+        """The settings lock file. config.env itself is replaced on every save,
+        so it cannot carry a lock; this file beside it is never replaced."""
+        return self.config_path + ".lock"
+
+    @contextmanager
+    def locked(self, timeout: float | None = None) -> Iterator[None]:
+        """Hold the settings lock for a complete read, merge and replace.
+
+        The lock is an exclusive ``flock`` on :attr:`lock_path`, so it holds
+        across processes (gunicorn workers) and threads. Taking it again in the
+        thread that already holds it does nothing, so ``write_config`` can run
+        inside this block.
+
+        Raises:
+            ConfigLockError: another save still holds the lock after
+                ``timeout`` seconds (default ``LOCK_TIMEOUT_SECONDS``), or the
+                lock file cannot be opened or locked.
+        """
+        key = os.path.abspath(self.lock_path)
+        held = _held_lock_paths()
+        if key in held:
+            yield
+            return
+        try:
+            # Read-only is enough for flock, and works whoever created the file.
+            try:
+                fd = os.open(key, os.O_RDONLY | os.O_CLOEXEC)
+            except FileNotFoundError:
+                fd = os.open(key, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
+        except OSError as e:
+            raise ConfigLockError(
+                f"Could not open the settings lock file: {e}. Nothing was saved."
+            ) from e
+        try:
+            wait = self.LOCK_TIMEOUT_SECONDS if timeout is None else timeout
+            deadline = time.monotonic() + wait
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ConfigLockError(
+                            "Another settings change is still being saved. "
+                            "Nothing was saved. Try again in a moment."
+                        ) from None
+                    self._wait_for_lock()
+                except OSError as e:
+                    raise ConfigLockError(
+                        f"Could not lock the settings file: {e}. The data folder's "
+                        "file system may not support file locks. Nothing was saved."
+                    ) from e
+            held.add(key)
+            try:
+                yield
+            finally:
+                held.discard(key)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _wait_for_lock(self) -> None:
+        """Pause between attempts to take a busy settings lock."""
+        time.sleep(self.LOCK_POLL_SECONDS)
+
     def read_config(self) -> dict[str, str]:
         """
         Read configuration from config.env file.
@@ -123,6 +220,10 @@ class ConfigManager:
         """
         Write configuration to config.env file.
 
+        Takes the settings lock (see :meth:`locked`). A caller that read the
+        current values to merge into ``settings`` must hold the lock around
+        that read and this call, or a concurrent save can be lost.
+
         Args:
             settings: Dict of configuration values to save.
 
@@ -144,6 +245,17 @@ class ConfigManager:
                 if not is_valid:
                     return False, error
 
+        try:
+            with self.locked():
+                return self._write_locked(settings)
+        except ConfigLockError as e:
+            return False, str(e)
+
+    def _write_locked(self, settings: dict[str, str]) -> tuple[bool, str]:
+        """Merge ``settings`` with the preserved keys and replace config.env.
+
+        The caller holds the settings lock.
+        """
         # Collect any admin-managed keys that exist in the file but are not in DEFAULTS
         preserved: dict[str, str] = {}
         if os.path.exists(self.config_path):

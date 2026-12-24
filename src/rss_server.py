@@ -36,7 +36,7 @@ from flask import (
     session,
 )
 
-from src.config_manager import ConfigManager, LiveConfig
+from src.config_manager import ConfigLockError, ConfigManager, LiveConfig
 from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper
 from src.core.storage import MagnetStore, strip_xml_control_chars
@@ -950,10 +950,15 @@ def api_setup() -> Any:
         return jsonify({"error": "Passwords do not match."}), 400
     success, message = save_credentials(username, password, ip=get_client_ip(request))
     if success:
-        # Write initial config with scraping disabled so the user opts in explicitly
-        initial_config = config_manager.read_config()
-        initial_config["SCRAPING_ENABLED"] = "false"
-        write_ok, write_msg = config_manager.write_config(initial_config)
+        # Write initial config with scraping disabled so the user opts in explicitly.
+        # Read, merge and replace under the settings lock (see api_settings_post).
+        try:
+            with config_manager.locked():
+                initial_config = config_manager.read_config()
+                initial_config["SCRAPING_ENABLED"] = "false"
+                write_ok, write_msg = config_manager.write_config(initial_config)
+        except ConfigLockError as e:
+            write_ok, write_msg = False, str(e)
         if not write_ok:
             return jsonify(
                 {"error": f"Setup succeeded but config could not be written: {write_msg}"}
@@ -1119,14 +1124,38 @@ def _confirm_identity(
     return _auth_refusal(result, wrong, 403, **flags)
 
 
+def _merge_settings(
+    stored: dict[str, str], data: dict[str, Any], changed: list[str]
+) -> tuple[dict[str, str], str | None]:
+    """
+    Overlay the submitted ``changed`` keys on the ``stored`` settings.
+
+    Starting from the stored config preserves every key the page does not send
+    (BIND_DB_PATH, BIND_COOKIE_SECURE, future additions) without enumerating
+    them (ARCH-4). Returns the merged settings and None, or a problem message
+    when a masked proxy password has no stored match.
+    """
+    merged = dict(stored)
+    stored_proxies = [stored.get(key, "") for key in PROXY_KEYS]
+    for key in changed:
+        merged[key] = str(data[key]).strip()
+        if key in PROXY_KEYS:
+            # The page shows proxy passwords as ******** and sends that back.
+            value, problem = unmask_proxies(merged[key], stored_proxies)
+            if value is None:
+                return merged, problem
+            merged[key] = value
+    return merged, None
+
+
+def _settings_busy(error: ConfigLockError) -> Any:
+    return jsonify({"ok": False, "message": str(error)}), 503
+
+
 @app.route("/api/settings", methods=["POST"])
 @requires_session_auth
 def api_settings_post() -> Any:
     data = _json_fields("current_password", "totp_code")
-    # Start from the stored config so any key not exposed in the UI (e.g.
-    # BIND_DB_PATH, BIND_COOKIE_SECURE, future additions) is preserved
-    # automatically — no key enumeration required here. (ARCH-4)
-    new_config = config_manager.read_config()
     # UI-exposed keys: overlay submitted values (string-coerced and stripped)
     ui_keys = (
         "ABB_URL",
@@ -1146,15 +1175,11 @@ def api_settings_post() -> Any:
     pinned = set(live_config.pinned_keys())
     skipped = [key for key in ui_keys if key in data and key in pinned]
     changed = [key for key in ui_keys if key in data and key not in pinned]
-    stored_proxies = [new_config.get(key, "") for key in PROXY_KEYS]
-    for key in changed:
-        new_config[key] = str(data[key]).strip()
-        if key in PROXY_KEYS:
-            # The page shows proxy passwords as ******** and sends that back.
-            value, problem = unmask_proxies(new_config[key], stored_proxies)
-            if value is None:
-                return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400
-            new_config[key] = value
+    # A first merge checks the request before asking for the password. The
+    # merge that is saved runs again under the settings lock below.
+    new_config, problem = _merge_settings(config_manager.read_config(), data, changed)
+    if problem is not None:
+        return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400
     # Effective value before the change (container variable, file or default).
     was_on = {key: live_config.get_bool(key) for key in _PROTECTION_KEYS}
     now_on = {
@@ -1183,7 +1208,17 @@ def api_settings_post() -> Any:
                 ),
             }
         )
-    write_success, write_message = config_manager.write_config(new_config)
+    # Read, merge and replace as one step under the settings lock, so a save in
+    # another worker cannot start from the same old file and undo this one
+    # (F-D23-1). The password check above stays outside the lock.
+    try:
+        with config_manager.locked():
+            new_config, problem = _merge_settings(config_manager.read_config(), data, changed)
+            if problem is not None:
+                return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400
+            write_success, write_message = config_manager.write_config(new_config)
+    except ConfigLockError as e:
+        return _settings_busy(e)
     if not write_success:
         return jsonify({"ok": False, "message": write_message}), 400
     for key, on in now_on.items():
@@ -1229,11 +1264,16 @@ def api_scraping_enable() -> Any:
                 "Remove it from the container's variables, then recreate the container.",
             }
         ), 409
-    current = config_manager.read_config()
-    if current.get("SCRAPING_ENABLED", "true").lower() != "false":
-        return jsonify({"ok": True, "message": "Scraping is already enabled."})
-    current["SCRAPING_ENABLED"] = "true"
-    write_success, write_message = config_manager.write_config(current)
+    # Read, merge and replace under the settings lock (see api_settings_post).
+    try:
+        with config_manager.locked():
+            current = config_manager.read_config()
+            if current.get("SCRAPING_ENABLED", "true").lower() != "false":
+                return jsonify({"ok": True, "message": "Scraping is already enabled."})
+            current["SCRAPING_ENABLED"] = "true"
+            write_success, write_message = config_manager.write_config(current)
+    except ConfigLockError as e:
+        return _settings_busy(e)
     if not write_success:
         return jsonify({"ok": False, "message": write_message}), 400
     # The config write above is sufficient: the daemon reads SCRAPING_ENABLED
