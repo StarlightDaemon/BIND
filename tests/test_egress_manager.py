@@ -1,5 +1,6 @@
 """Tests for EgressManager, ProxyPool, and FetchExhausted."""
 
+import logging
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
@@ -353,6 +354,125 @@ def test_proxy_cooldown_never_logs_partial_userinfo(delimiter, caplog):
     assert "marked unhealthy" in caplog.text
     assert "first" not in caplog.text
     assert "1234" not in caplog.text
+
+
+def _http_error(status):
+    import requests
+
+    response = MagicMock(status_code=status, headers={})
+    return requests.exceptions.HTTPError(f"HTTP {status}", response=response)
+
+
+def _proxy_manager(proxy_failure, *, other_layers=None):
+    """Real retry engine; the proxy attempt fails with ``proxy_failure``.
+
+    The direct and cloudscraper layers fail with ``other_layers`` (a 404 by
+    default), so the fetch is exhausted and only the proxy layer's error
+    decides whether the proxy leaves rotation.
+    """
+    from src.core.retry import RetryEngine
+
+    other = other_layers if other_layers is not None else _http_error(404)
+    manager = _make_manager(["http://proxy.example:8080"])
+    manager._retry_engine = RetryEngine()
+
+    def curl_get(url, proxy=None, **kwargs):
+        raise proxy_failure if proxy else other
+
+    manager._cffi_session.get.side_effect = curl_get
+    manager._cloudscraper.get.side_effect = other
+    return manager
+
+
+class TestProxyHealthByErrorCategory:
+    """F-D23-9: a missing document must not take a healthy proxy out of rotation."""
+
+    @pytest.mark.parametrize("status", [404, 410, 400, 500, 503])
+    def test_source_answer_through_proxy_keeps_it(self, status, caplog):
+        manager = _proxy_manager(_http_error(status))
+        with (
+            caplog.at_level(logging.INFO, logger="EgressManager"),
+            patch("src.core.retry.time.sleep"),
+            pytest.raises(FetchExhausted),
+        ):
+            manager.fetch("https://source.example/missing")
+        assert len(manager._proxy_pool) == 1
+        assert manager._proxy_pool._failed == {}
+        assert manager._proxy_pool.get_next() == "http://proxy.example:8080"
+        assert "stays in rotation" in caplog.text
+
+    def test_404_keeps_the_only_proxy_available_for_the_next_fetch(self):
+        manager = _proxy_manager(_http_error(404))
+        with patch("src.core.retry.time.sleep"):
+            for _ in range(3):
+                with pytest.raises(FetchExhausted):
+                    manager.fetch("https://source.example/missing")
+        assert len(manager._proxy_pool) == 1
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            ConnectionError("proxy refused"),
+            TimeoutError("proxy timed out"),
+            "curl_connection",
+            "curl_timeout",
+            "requests_connection",
+        ],
+    )
+    def test_transport_failure_through_proxy_evicts_it(self, failure):
+        import curl_cffi.requests.exceptions as curl_exc
+        import requests
+
+        failure = {
+            "curl_connection": curl_exc.ConnectionError("connect failed"),
+            "curl_timeout": curl_exc.Timeout("timed out"),
+            "requests_connection": requests.exceptions.ConnectionError("down"),
+        }.get(failure, failure)
+        manager = _proxy_manager(failure)
+        with patch("src.core.retry.time.sleep"), pytest.raises(FetchExhausted):
+            manager.fetch("https://source.example/page")
+        assert len(manager._proxy_pool) == 0
+        assert "http://proxy.example:8080" in manager._proxy_pool._failed
+
+    def test_loss_of_connectivity_everywhere_evicts_the_proxy(self):
+        manager = _proxy_manager(ConnectionError("down"), other_layers=ConnectionError("down"))
+        with patch("src.core.retry.time.sleep"), pytest.raises(FetchExhausted):
+            manager.fetch("https://source.example/page")
+        assert len(manager._proxy_pool) == 0
+
+    @pytest.mark.parametrize("status", [403, 407, 429, 502, 504])
+    def test_proxy_fault_statuses_evict(self, status):
+        manager = _proxy_manager(_http_error(status))
+        with patch("src.core.retry.time.sleep"), pytest.raises(FetchExhausted):
+            manager.fetch("https://source.example/page")
+        assert len(manager._proxy_pool) == 0
+
+    def test_the_last_error_across_retries_decides(self):
+        # A transient failure that is retried and then answered with a 404:
+        # the proxy delivered an answer, so it stays.
+        failures = iter([ConnectionError("blip"), _http_error(404)])
+        manager = _proxy_manager(None)
+
+        def curl_get(url, proxy=None, **kwargs):
+            raise next(failures) if proxy else _http_error(404)
+
+        manager._cffi_session.get.side_effect = curl_get
+        with patch("src.core.retry.time.sleep"), pytest.raises(FetchExhausted):
+            manager.fetch("https://source.example/missing")
+        assert len(manager._proxy_pool) == 1
+
+    def test_proxy_success_after_direct_404_keeps_proxy(self):
+        manager = _proxy_manager(None)
+        ok = MagicMock(status_code=200, text="<html>ok</html>")
+
+        def curl_get(url, proxy=None, **kwargs):
+            if proxy:
+                return ok
+            raise _http_error(404)
+
+        manager._cffi_session.get.side_effect = curl_get
+        assert manager.fetch("https://source.example/page") == "<html>ok</html>"
+        assert len(manager._proxy_pool) == 1
 
 
 def test_transport_errors_do_not_echo_proxy_credentials(caplog):

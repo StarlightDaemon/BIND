@@ -369,3 +369,112 @@ def test_detail_link_stays_within_source():
 
 def test_invalid_hex_skipped():
     assert _make_scraper()._ensure_hex("z" * 40) is None
+
+
+class TestFeedFailuresAreDistinct:
+    """F-D23-4: an unreadable feed is not the same as a feed with no items."""
+
+    EMPTY_FEED = (
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title></channel></rss>'
+    )
+    ONE_ITEM = (
+        '<?xml version="1.0"?><rss version="2.0"><channel>'
+        "<item><title>Book</title><link>/b/</link></item></channel></rss>"
+    )
+
+    def _feed(self, body):
+        scraper = _make_scraper()
+        scraper.base_url = "https://source.example"
+        return scraper, patch.object(scraper, "_get_page", return_value=body)
+
+    def _raises(self, body, reason):
+        from src.core.scraper import FeedUnavailable
+
+        scraper, page = self._feed(body)
+        with page:
+            try:
+                scraper.get_recent_books(raise_on_error=True)
+            except FeedUnavailable as exc:
+                assert exc.reason == reason
+                assert exc.url == "https://source.example/rss"
+                return
+        raise AssertionError(f"expected FeedUnavailable({reason!r}) for {body!r}")
+
+    def test_no_response_is_unavailable(self):
+        self._raises(None, "unavailable")
+
+    def test_circuit_breaker_open_is_unavailable(self):
+        from src.core.scraper import FeedUnavailable
+
+        scraper = _make_scraper()
+        scraper.circuit_breaker.is_open = True
+        scraper.circuit_breaker.last_failure = time.time()
+        try:
+            scraper.get_recent_books(raise_on_error=True)
+        except FeedUnavailable as exc:
+            assert exc.reason == FeedUnavailable.UNAVAILABLE
+        else:
+            raise AssertionError("expected FeedUnavailable")
+        scraper.egress.fetch.assert_not_called()
+
+    def test_html_page_is_malformed(self):
+        self._raises("<html><body><h1>Not here</h1></body></html>", "malformed")
+
+    def test_empty_body_is_malformed(self):
+        self._raises("", "malformed")
+
+    def test_plain_text_is_malformed(self):
+        self._raises("Service temporarily unavailable", "malformed")
+
+    def test_feed_whose_every_item_lacks_a_link_is_malformed(self):
+        body = (
+            '<?xml version="1.0"?><rss version="2.0"><channel>'
+            "<item><title>A</title></item><item><title>B</title></item></channel></rss>"
+        )
+        self._raises(body, "malformed")
+
+    def test_valid_empty_feed_returns_empty_list(self):
+        scraper, page = self._feed(self.EMPTY_FEED)
+        with page:
+            assert scraper.get_recent_books(raise_on_error=True) == []
+
+    def test_rss_1_feed_is_accepted(self):
+        body = (
+            '<?xml version="1.0"?>'
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+            ' xmlns="http://purl.org/rss/1.0/">'
+            "<item><title>Book</title><link>/b/</link></item></rdf:RDF>"
+        )
+        scraper, page = self._feed(body)
+        with page:
+            assert scraper.get_recent_books(raise_on_error=True) == [
+                {"title": "Book", "link": "/b/"}
+            ]
+
+    def test_partly_malformed_feed_keeps_usable_items(self):
+        body = (
+            '<?xml version="1.0"?><rss version="2.0"><channel>'
+            "<item><title>No link</title></item>"
+            "<item><title>Book</title><link>/b/</link></item></channel></rss>"
+        )
+        scraper, page = self._feed(body)
+        with page:
+            assert scraper.get_recent_books(raise_on_error=True) == [
+                {"title": "Book", "link": "/b/"}
+            ]
+
+    def test_default_call_still_returns_empty_list_on_failure(self, caplog):
+        # Compatibility: callers that do not opt in keep the old [] result.
+        for body in (None, "<html></html>", ""):
+            scraper, page = self._feed(body)
+            with page:
+                assert scraper.get_recent_books() == []
+        assert "Source feed unavailable" in caplog.text
+        assert "Source feed malformed" in caplog.text
+
+    def test_valid_feed_is_unchanged_with_and_without_the_flag(self):
+        scraper, page = self._feed(self.ONE_ITEM)
+        with page:
+            expected = [{"title": "Book", "link": "/b/"}]
+            assert scraper.get_recent_books() == expected
+            assert scraper.get_recent_books(raise_on_error=True) == expected

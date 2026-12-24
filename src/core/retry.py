@@ -31,6 +31,36 @@ TRANSIENT_NETWORK_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+# HTTP statuses that point at a proxy rather than at the requested document:
+# proxy authentication, a gateway that could not reach the source, or the
+# source refusing or rate-limiting the address the proxy sends from. Any other
+# status means the proxy delivered the source's own answer (a missing page is
+# the page's fault), so the proxy stays in rotation.
+PROXY_FAULT_STATUSES: frozenset[int] = frozenset({403, 407, 429, 502, 504})
+
+
+def http_status(exc: BaseException | None) -> int:
+    """HTTP status carried by an exception's ``.response``, or 0 for none."""
+    status = getattr(getattr(exc, "response", None), "status_code", 0)
+    if isinstance(status, bool) or not isinstance(status, int):
+        return 0
+    return status
+
+
+def is_proxy_fault(exc: BaseException | None) -> bool:
+    """True when the last failed attempt through a proxy implicates the proxy.
+
+    Transport failures (refused or dropped connections, timeouts, proxy
+    errors) and other errors without an HTTP response count against the
+    proxy, as does an unknown failure (``None``). An HTTP response counts
+    against it only for the statuses in ``PROXY_FAULT_STATUSES``.
+    """
+    status = http_status(exc)
+    if status:
+        return status in PROXY_FAULT_STATUSES
+    return True
+
+
 class RetryDeferred(Exception):
     """The server requested a delay beyond the current fetch budget."""
 
