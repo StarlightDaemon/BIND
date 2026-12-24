@@ -10,19 +10,18 @@
 - **P5 · deferred · gate: owner** · Hand-off to a download client. Restarts when: the owner scopes it (which clients, what is sent, safety rules).
 - **F-J3 · open · gate: none (ordinary work)** · Three local validator copies need a coordinated dependency update. A two-file migration passed isolated synthetic checks. See [remaining validation](#f-j3--governance-validator-zod-3-high-advisory-needs-a-major-bump-open).
 - **F6 · deferred · gate: owner** · [Local browser tests](../../frontend/tests/README.md) now cover the December regressions. Broader component coverage and CI integration still await scoping.
-- **F-D24-1 through F-D24-4 · open · gate: none for local corrections** · [Deployment and data checks](#2026-12-24-follow-up). Correct the Unraid trial instructions before use. The P4 platform gates remain in force.
 - No-action information findings: F-A6, F-A9, F-A10. All other entries are closed.
 
 ## 2026-12-24 follow-up
 
-Local checks of c5a51b3, following the twelve December 23 corrections. No hardware trial or release.
+Local checks of c5a51b3 led to four corrections, verified at 8fd9e7a. The [regression tests](../../tests/test_qual24.py) use temporary data and synthetic jobs. [Smoke check 12](../../docker/smoke-test.sh) uses disposable volumes. P2 and P4 still cover real hardware and platform trials.
 
-| ID | Status | Evidence and next check |
+| ID | Status | Evidence |
 | --- | --- | --- |
-| F-D24-1 | open | The Unraid checklist requests a separate test path and port, then uses the default path in a recursive ownership command and 5050 for direct access. Use the actual test container, mapped folder and port throughout. Stop on a mismatch or lock error. Confirm the saved template retains the candidate image and mount before re-adding. Test instructions against nondefault values. |
-| F-D24-2 | open | In a disposable container the entrypoint accepted writable data and log directories owned by 99:100 while a nested synthetic log owned by 0:0 with mode 0600 stayed unwritable. Check the existing log files during restore and test an actionable diagnostic. Avoid a blanket recursive ownership change. |
-| F-D24-3 | open | In a scheduled job stub, queue a manual trigger and then switch collection off before returning. The same tick dispatched another callback with the live flag already false. Recheck it before manual dispatch. Test the disabled path, a normal manual request and a trigger coinciding with enable. |
-| F-D24-4 | open | A synthetic daily file containing an invalid UTF-8 byte imported a replacement character and reported completion. A date-shaped filename for February 31 also imported. Define the hold or rejection policy, preserve originals and test retry counts. The verified count includes existing hashes. |
+| F-D24-1 | closed | The [Unraid trial](../../platforms/unraid/README.md#test-on-your-unraid-server-checklist) uses the recorded name, isolated folder, host port and image. The commands passed with nondefault values and stubbed tools. The owner must verify the saved template before re-adding the container. |
+| F-D24-2 | closed | The entrypoint checks the effective log folder and both existing logs as the runtime user. The local amd64 image refused unwritable files, directories in place of files, a symbolic link and a folder without search permission. Corrected paths passed with user 99 and group 100. |
+| F-D24-3 | closed | The daemon rechecks the live setting before dispatching queued work. Disabling during a job drops a pending request. Enabling coalesces an older request into one run and keeps a new request made during that run. |
+| F-D24-4 | closed | The importer skips impossible dates by file and invalid UTF-8 by line. It reports locations and exits 3 while preserving valid neighbours and originals. Retrying repaired copies adds missing hashes and leaves existing titles and dates unchanged. |
 
 ## 2026-12-23 working set review
 

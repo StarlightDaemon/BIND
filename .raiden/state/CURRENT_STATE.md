@@ -10,11 +10,13 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
+On 2026-12-24, 1,265 tests passed on Python 3.13.5 at 8fd9e7a (96.05% coverage, no frontend rebuild). Ruff, mypy, shell syntax and ShellCheck at warning level passed. All twelve smoke checks and the amd64 start check passed with networking disabled on a cached local image updated with the changed runtime files. A clean image build and platform trials remain outstanding.
+
 On 2026-12-23, 1,246 tests passed with built assets on Python 3.13.5 (95.63% coverage). All 22 [browser regressions](../../frontend/tests/README.md) passed using the production bundle and synthetic API responses. Ruff, mypy, TypeScript, Vite, ten MOS package checks and Python and npm dependency audits passed. On amd64 the updated source and UI on the cached c83cf22 runtime passed all eleven smoke checks and the start check. A synthetic restore verified a new volume and image reload using the same local image store. A full image rebuild, arm64, real NAS trials and GitHub checks remain unverified for these changes.
 
 ## Recent Work
 
-- 2026-12-24: [Four follow-ups](OPEN_LOOPS.md#2026-12-24-follow-up) from local platform, scheduling and import checks on c5a51b3. Eight Compose templates rendered with required inputs. A disposable amd64 entrypoint check exposed a nested log ownership gap. F-J3 remains open after a synthetic validator migration test. Records only. The Unraid checklist needs correction before trial and MOS remains on hold.
+- 2026-12-24: [Four local corrections](OPEN_LOOPS.md#2026-12-24-follow-up) cover the Unraid trial guide, restored log permissions, manual collection while disabled and warnings for damaged legacy imports. Eight Compose templates rendered with required inputs. F-J3 remains open after an isolated validator migration check. The Unraid trial belongs to the owner and MOS remains on hold.
 
 - 2026-12-23: The [twelve local corrections](OPEN_LOOPS.md#2026-12-23-working-set-review) from the review of 18b1cc0 are integrated at bd52021. MOS Compose now requires explicit PUID and PGID. Review the [migration steps](../../docs/MIGRATION.md) before changing installations. No release or deployment.
 
