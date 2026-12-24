@@ -751,6 +751,10 @@ class TestRunHistory:
             failure = sqlite3.OperationalError("disk I/O error")
             patches.append(patch("src.core.storage.MagnetStore.add_magnet", side_effect=failure))
         with contextlib.ExitStack() as stack:
+            # The simulated daemon exits via SystemExit inside the same
+            # interpreter. Close its real connection before reopening the DB.
+            running_store = stack.enter_context(contextlib.closing(MagnetStore(db)))
+            stack.enter_context(patch("src.bind.MagnetStore", return_value=running_store))
             for active in patches:
                 stack.enter_context(active)
             result = CliRunner().invoke(cli, ["daemon", "--db-path", db])
