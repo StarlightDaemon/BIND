@@ -51,6 +51,8 @@ Run the same command again with the option added. For a mixed archive, group cop
 
 ## Files and lines with damaged data
 
+If another file already supplied a hash, importing a repaired copy leaves its stored date and title unchanged. Check those fields separately when the same hash appears on several days.
+
 - **Impossible date in the file name.** A file named like a daily file but for a day that does not exist (such as `magnets_2026-02-31.txt`) is skipped as a whole, counted and reported.
 - **Damaged text.** A line that is not valid UTF-8 is skipped, counted and reported by file and line. The importer never substitutes damaged bytes with a replacement character. A genuine UTF-8 replacement character is preserved, as are valid lines around damaged ones.
 

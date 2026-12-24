@@ -259,6 +259,22 @@ def test_clean_import_exits_zero_and_counts_existing_hashes(tmp_path):
     assert (summary.verified, summary.invalid_utf8, summary.invalid_dates) == (1, 0, 0)
 
 
+def test_repaired_copy_does_not_replace_an_existing_date_or_title(tmp_path):
+    (tmp_path / "magnets_2026-01-09.txt").write_bytes(_line(HASH_A, b"Damaged \xff"))
+    (tmp_path / "magnets_2026-01-10.txt").write_bytes(_line(HASH_A, b"Stored title"))
+    db = tmp_path / "bind.db"
+    assert migrate(str(tmp_path), str(db)).invalid_utf8 == 1
+
+    repaired = tmp_path / "repaired"
+    repaired.mkdir()
+    (repaired / "magnets_2026-01-09.txt").write_bytes(_line(HASH_A, b"Repaired title"))
+    report = migrate(str(repaired), str(db))
+    assert report.complete and report.verified == 1
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT title, collected_date FROM magnets").fetchall()
+    assert rows == [("Stored title", "2026-01-10")]
+
+
 def test_read_error_after_damaged_data_saves_nothing(tmp_path):
     (tmp_path / "magnets_2026-01-09.txt").write_bytes(
         _line(HASH_A, b"First Title") + _line(HASH_B, b"Bad \xff")

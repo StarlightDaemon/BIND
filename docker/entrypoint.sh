@@ -54,10 +54,16 @@ if [[ $(id -u) == 0 ]]; then
 fi
 
 # From here on: the user BIND runs as.
-if ! mkdir -p "$DATA_DIR/logs" 2>/dev/null || ! [[ -w $DATA_DIR && -w $DATA_DIR/logs ]]; then
+if ! mkdir -p "$DATA_DIR" 2>/dev/null || ! [[ -w $DATA_DIR && -x $DATA_DIR ]]; then
     fail "the data folder $DATA_DIR is not writable by user $(id -u):$(id -g).
       Verify the mounted data path and its permissions. Check PUID and PGID
       or the user selected by the container platform."
+fi
+# Without search permission, existing files can look absent to the checks below.
+export BIND_LOG_DIR=${BIND_LOG_DIR:-$DATA_DIR/logs}
+if ! mkdir -p -- "$BIND_LOG_DIR" 2>/dev/null || ! [[ -w $BIND_LOG_DIR && -x $BIND_LOG_DIR ]]; then
+    fail "the log folder $BIND_LOG_DIR requires write and search permission for user $(id -u):$(id -g).
+      Check the mounted path and permissions of the restored log folder."
 fi
 # A writable logs folder can still hold a log this user cannot write, for
 # example after a restore. The daemon would then crash at every start, and
@@ -65,7 +71,7 @@ fi
 # one file, so nothing is changed here.
 logs_ok=true
 for name in bind.log security.log; do
-    log=${BIND_LOG_DIR:-$DATA_DIR/logs}/$name
+    log=$BIND_LOG_DIR/$name
     if [[ -L $log || ( -e $log && ! -f $log ) ]]; then
         echo "BIND: $log must be a regular file, not a link or directory.
       Check the restored path and preserve the original before replacing it." >&2

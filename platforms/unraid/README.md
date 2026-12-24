@@ -39,7 +39,7 @@ If `my-bind.xml` already exists in the folder below, it may hold the settings of
 2. Open the **Docker** tab and press **Add Container**. Reload the page if it was already open.
 3. In the **Template** drop-down, choose `bind` under "User templates".
 4. Check the fields. Switch on **Advanced View** (top right) to see PUID, PGID, UMASK and the optional fields. Leave the optional fields empty.
-5. Press **Apply**. Unraid pulls the image and creates the container. Check the chosen data path before starting.
+5. Verify the chosen data path before pressing **Apply**. Unraid pulls the image and creates the container, which may start immediately.
 6. Click the container icon and choose **WebUI**, or open `http://<unraid-ip>:<chosen-host-port>`. BIND asks you to create a login on the first visit.
 
 The "Template repositories" box in Docker settings no longer exists in current Unraid, so the flash-drive folder is the way to test a template that is not yet in Community Applications. To change the template, edit the file on the flash drive, reload **Add Container** and pick it again.
@@ -91,24 +91,24 @@ Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools
 - [ ] The container uses your data folder and port. Check both before going on:
 
   ```bash
-  docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' "${name:?}"
-  docker port "${name:?}" 5050/tcp
-  echo "expected: ${data:?} and port ${port:?}"
+  echo "Checking ${name:?}, expected ${data:?} and port ${port:?}" &&
+    docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' "${name:?}" &&
+    docker port "${name:?}" 5050/tcp
   ```
 
 - [ ] Record the image tag, digest and revision. Match the revision to the intended commit.
 
   ```bash
-  docker inspect --format '{{.Config.Image}}' "${name:?}"
-  image_id=$(docker inspect --format '{{.Image}}' "${name:?}")
-  docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "${image_id:?}"
+  docker inspect --format '{{.Config.Image}}' "${name:?}" &&
+    image_id=$(docker inspect --format '{{.Image}}' "${name:?}") &&
+    docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "${image_id:?}"
   ```
 
 - [ ] Ownership must match the recorded PUID and PGID on the folder and files, including logs. Write down the folder's owner and mode, and any message in the container log about the data folder. If the folder existed before the first start, note its owner and mode then too.
 
   ```bash
-  ls -ldn "${data:?}"
-  ls -ln "${data:?}" "${data:?}/logs"
+  ls -ldn -- "${data:?}" &&
+    ls -ln -- "${data:?}" "${data:?}/logs"
   ```
 
 - [ ] **WebUI** in the container menu opens the page on your test port, and so does `http://<unraid-ip>:<your-test-port>` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.

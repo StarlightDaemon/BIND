@@ -272,7 +272,7 @@ docker rm -f "$prefix-admin" >/dev/null
 step "12. an unusable log file in a correctly owned logs folder stops the start with a clear message"
 # Each case builds its own scratch volume: the folders belong to 1001, one entry
 # under logs does not work. Nothing on the host is touched.
-for spec in bind:file security:file bind:dir security:dir; do
+for spec in bind:file security:file bind:dir security:dir bind:link; do
     log=${spec%:*}.log
     kind=${spec#*:}
     label="badlog-${spec%:*}-$kind"
@@ -281,6 +281,10 @@ for spec in bind:file security:file bind:dir security:dir; do
     docker run --rm --user 0:0 -v "$vol_bad:/app/data" --entrypoint sh "$image" -ec '
         mkdir -p /app/data/logs
         chown 1001:1001 /app/data/logs
+        if [ "$2" = link ]; then
+            ln -s /dev/null "/app/data/logs/$1"
+            exit 0
+        fi
         if [ "$2" = dir ]; then mkdir "/app/data/logs/$1"; else : >"/app/data/logs/$1"; fi
         chown 0:0 "/app/data/logs/$1"
         chmod 600 "/app/data/logs/$1"' sh "$log" "$kind"
@@ -296,10 +300,23 @@ for spec in bind:file security:file bind:dir security:dir; do
     if log_contains "$prefix-$label" "Traceback"; then
         die "$label: the app was started and crashed instead of being refused"
     fi
+    expected="0:0 600"
+    if [[ $kind == link ]]; then expected="0:0 777"; fi
     expect "$label: entry left as it was" \
         "$(docker run --rm --user 0:0 -v "$vol_bad:/app/data" --entrypoint stat "$image" -c '%u:%g %a' "/app/data/logs/$log")" \
-        "0:0 600"
+        "$expected"
     docker rm -f "$prefix-$label" >/dev/null
 done
+
+# A directory may be writable without allowing access to any of its files.
+new_volume nosearch 1001:1001
+logdir="/app/data/custom logs"
+docker run --rm --user 1001:1001 -v "$vol:/app/data" --entrypoint sh "$image" -ec '
+    mkdir "$1" && touch "$1/security.log" && chmod 600 "$1"' sh "$logdir"
+rc=0
+out=$(docker run --rm --user 1001:1001 -v "$vol:/app/data" -e BIND_LOG_DIR="$logdir" \
+    -e SCRAPING_ENABLED=false "$image" true 2>&1) || rc=$?
+expect "inaccessible custom log folder refused" "$rc" "1"
+[[ $out == *"$logdir"* ]] || die "the message did not name the custom log folder"
 
 printf '\nAll smoke tests passed for %s\n' "$image"
