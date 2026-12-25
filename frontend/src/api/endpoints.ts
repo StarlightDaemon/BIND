@@ -73,6 +73,8 @@ export interface SettingsConfig {
 export interface SettingsData {
   config:        SettingsConfig;
   pinned?:       string[];
+  // Says that the proxy setting in effect cannot be used, never its value.
+  proxy_problem?: string | null;
   trackers_text: string;
 }
 
@@ -258,7 +260,7 @@ export const metrics = {
 export const settings = {
   get:      () => apiFetch<SettingsData>('/api/settings'),
   save:     (config: Partial<SettingsConfig>, reauth?: Reauth) =>
-    apiFetch<ApiResult & { masked_proxies?: Partial<SettingsConfig> }>('/api/settings', {
+    apiFetch<ApiResult & { masked_proxies?: Partial<SettingsConfig>; proxy_problem?: string | null }>('/api/settings', {
       method: 'POST',
       body:   JSON.stringify({ ...config, ...reauth }),
     }),

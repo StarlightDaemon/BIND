@@ -62,23 +62,26 @@ def scraping_on(value: str) -> bool:
 
 
 _PROXY_SCHEMES = ("http", "https", "socks4", "socks4a", "socks5", "socks5h")
-_PROXY_HOST = re.compile(r"""(?:\[[0-9A-Fa-f:.%]+\]|[^\s:/?#\[\]"'<>\\]+)(?::[0-9]{1,5})?/?""")
+_PROXY_HOST = re.compile(
+    r"""(?:\[[0-9A-Fa-f:.%]+\]|[^\s:/?#\[\]"'<>\\]+)(?::[0-9]{1,5})?(?:/\S*)?"""
+)
 
 
-def proxies_usable(value: str) -> bool:
-    """Whether every entry of a proxy setting can name a proxy, by its form alone.
+def _split_proxies(value: str) -> tuple[list[str], int]:
+    """The entries of a proxy setting that can name a proxy, and how many cannot.
 
-    Wider than what the Settings page saves: without a scheme, or with
-    ``socks5h``, a proxy works as well.
+    Judged by form alone, and wider than what the Settings page saves: without
+    a scheme, or with ``socks5h``, a proxy works as well.
     """
     entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+    usable = []
     for entry in entries:
         scheme, separator, rest = entry.rpartition("://")
         if separator and scheme.lower() not in _PROXY_SCHEMES:
-            return False
-        if not _PROXY_HOST.fullmatch(rest.rpartition("@")[2]):
-            return False
-    return bool(entries)
+            continue
+        if _PROXY_HOST.fullmatch(rest.rpartition("@")[2]):
+            usable.append(entry)
+    return usable, len(entries) - len(usable)
 
 
 # What each settings file was last reported for, so that the several readers in
@@ -104,19 +107,6 @@ def _report(path: str, problem: str | None) -> None:
             "address that it did not already know as allowed.",
             problem,
         )
-
-
-# The unusable proxy setting that was last reported, for the same reason.
-_reported_proxy: str | None = None
-
-
-def _report_proxy(problem: str | None) -> None:
-    """Log an unusable proxy setting once."""
-    global _reported_proxy
-    with _reported_lock:
-        new, _reported_proxy = problem != _reported_proxy, problem
-    if new and problem is not None:
-        logger.error("%s BIND collects nothing until it is corrected or removed.", problem)
 
 
 # Lock files held by the current thread. Taking the lock again in the same
@@ -627,7 +617,7 @@ class LiveConfig:
         """Return the effective value for a managed key (see class docstring).
 
         SCRAPING_ENABLED is always ``true`` or ``false``, whichever word was used,
-        and ``false`` while the file or the proxy setting cannot be used.
+        and ``false`` while the file cannot be read.
         """
         if key == "SCRAPING_ENABLED":
             return "true" if self._scraping_on() else "false"
@@ -639,27 +629,41 @@ class LiveConfig:
         """Why config.env cannot be read now, or None when it can (or is missing)."""
         return self._look().problem
 
-    def proxy_problem(self) -> str | None:
-        """Which proxy setting in effect names no usable proxy, or None.
-
-        Nothing is collected then: the owner set a proxy, so BIND does not go on
-        without it. The message never quotes the value.
-        """
-        for key in ("BIND_PROXIES", "BIND_PROXY"):  # the list takes precedence
+    def proxy_setting(self) -> tuple[str, str]:
+        """The proxy setting in effect, as (key, value). The list takes precedence."""
+        for key in ("BIND_PROXIES", "BIND_PROXY"):
             value = self.get(key)
-            if value:
-                if proxies_usable(value):
-                    return None
-                place = "set on the container" if key in self.env_snapshot else "in config.env"
-                return f"{key} ({place}) is not a valid proxy URL (http/https/socks4/socks5)."
-        return None
+            if value.strip():
+                return key, value
+        return "BIND_PROXY", ""
+
+    def usable_proxies(self) -> list[str]:
+        """The proxies to use. An entry that cannot name a proxy is left out."""
+        return _split_proxies(self.proxy_setting()[1])[0]
+
+    def proxy_problem(self) -> str | None:
+        """What is wrong with the proxy setting in effect, or None.
+
+        It never stops collection: the source is contacted directly first
+        anyway. The message goes to the log and the Settings page and never
+        quotes the value, which can hold a password.
+        """
+        key, value = self.proxy_setting()
+        usable, unusable = _split_proxies(value)
+        if not value or (usable and not unusable):
+            return None
+        place = "set on the container" if key in self.env_snapshot else "in config.env"
+        what, effect = "is not a valid proxy URL", "BIND collects without the proxy."
+        if usable:
+            what = "has an entry that is not a valid proxy URL"
+            effect = "BIND collects with the other entries only."
+        return (
+            f"{key} ({place}) {what} (http/https/socks4/socks5, without quotes). {effect} "
+            "A proxy does not hide your address anyway: BIND contacts the source directly first."
+        )
 
     def _scraping_on(self) -> bool:
         if self._look().problem is not None:
-            return False
-        proxy_problem = self.proxy_problem()
-        _report_proxy(proxy_problem)
-        if proxy_problem is not None:
             return False
         pinned = self.env_snapshot.get("SCRAPING_ENABLED")
         if pinned is None:

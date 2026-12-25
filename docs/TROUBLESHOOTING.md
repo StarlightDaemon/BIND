@@ -62,7 +62,7 @@ docker exec bind ls -lh /app/data/bind.db
 ```
 Before the administrator account exists BIND collects nothing (see [Setup asks for a code](#setup-asks-for-a-code)). Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
 
-If the log says that `BIND_PROXY` or `BIND_PROXIES` "is not a valid proxy URL", BIND collects nothing until you correct or remove it, on the Settings page, in `config.env` in the data folder, or in the container's variables, whichever the message names.
+If the log says that `BIND_PROXY` or `BIND_PROXIES` "is not a valid proxy URL" or has an entry that is not one, BIND collects without that proxy. This does not stop collection, and a proxy does not hide your address in any case. Correct or remove the setting on the Settings page, in `config.env` in the data folder, or in the container's variables, whichever the message names.
 
 ### Setup names settings that are not valid
 The account was created. `config.env` in the data folder holds an old value that BIND does not accept, for example a scrape interval below 15 minutes. It was left as it is. Correct the named settings on the Settings page, or in the file; the container log names them too.

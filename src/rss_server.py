@@ -1051,7 +1051,7 @@ def api_setup() -> Any:
             "warnings": invalid,
             "message": "Some settings in config.env are not valid: "
             + " ".join(invalid)
-            + " Correct them on the Settings page or in the file before you start collecting.",
+            + " Correct them on the Settings page or in the file.",
         }
     )
 
@@ -1180,6 +1180,7 @@ def api_settings_get() -> Any:
             "config": config,
             "pinned": pinned,
             "trackers_text": "\n".join(trackers),
+            "proxy_problem": live_config.proxy_problem(),
         }
     )
 
@@ -1349,6 +1350,7 @@ def api_settings_post() -> Any:
             "masked_proxies": {
                 key: mask_proxies(new_config[key]) for key in PROXY_KEYS if key in changed
             },
+            "proxy_problem": live_config.proxy_problem(),
             "message": (
                 "Configuration saved. Changes apply within seconds; "
                 "a scrape that is already running finishes with the old settings." + note
@@ -1360,14 +1362,6 @@ def api_settings_post() -> Any:
 @app.route("/api/scraping/enable", methods=["POST"])
 @requires_session_auth
 def api_scraping_enable() -> Any:
-    proxy_problem = live_config.proxy_problem()
-    if proxy_problem is not None and live_config.problem() is None:
-        return jsonify(
-            {
-                "ok": False,
-                "message": f"{proxy_problem} BIND collects nothing until it is corrected or removed.",
-            }
-        ), 409
     # A value set on the container wins over the settings file, so writing
     # the file could not switch scraping on. Say so instead of claiming it.
     if (

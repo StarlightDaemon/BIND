@@ -232,9 +232,7 @@ class EgressManager:
         into os.environ (ARCH-2/SEC-2).
         """
         cfg = config or LiveConfig()
-        raw = cfg.get("BIND_PROXIES") or cfg.get("BIND_PROXY") or ""
-        proxies = [p.strip() for p in raw.split(",") if p.strip()]
-        return cls(proxy_list=proxies, source=source or cfg.get("ABB_URL"))
+        return cls(proxy_list=cfg.usable_proxies(), source=source or cfg.get("ABB_URL"))
 
     def fetch(self, url: str) -> str:
         """

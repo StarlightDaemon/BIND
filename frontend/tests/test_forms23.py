@@ -110,6 +110,29 @@ class SettingsLoadTests(Forms23Case):
         note = "uses this proxy only if that fails. It does not hide your address."
         expect(self.page.get_by_text(note)).to_be_visible()
 
+    def test_unusable_proxy_is_named_until_it_is_corrected(self) -> None:
+        problem = "BIND_PROXY (in config.env) is not a valid proxy URL."
+        body = settings_body(BIND_PROXY="ftp://p.example.test") | {"proxy_problem": problem}
+        saved = {
+            "ok": True,
+            "message": "Saved.",
+            "proxy_problem": None,
+            "masked_proxies": {"BIND_PROXY": "http://p.example.test"},
+        }
+        self.serve(
+            {
+                ("GET", "/api/settings"): lambda r: r.fulfill(json=body),
+                ("POST", "/api/settings"): lambda r: r.fulfill(json=saved),
+            }
+        )
+        page = self.page
+        self.goto("/settings")
+        expect(page.get_by_text(problem)).to_be_visible()
+        page.get_by_role("tab", name="Network").click()
+        page.get_by_label("Proxy (optional)").fill("http://p.example.test")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text(problem)).to_have_count(0)
+
     def test_failed_load_blocks_every_save_until_retry_succeeds(self) -> None:
         loads = iter([503, 200])
 

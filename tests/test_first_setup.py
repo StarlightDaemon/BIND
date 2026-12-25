@@ -6,6 +6,10 @@ import threading
 import pytest
 from src import bind, rss_server, security
 from src.config_manager import ConfigManager, LiveConfig
+from src.core.egress_manager import EgressManager
+from src.core.scraper import BindScraper
+from src.core.tracker_manager import TrackerManager
+from tests.source_site import source_site
 
 PASSWORD = "a-long-first-passphrase"
 
@@ -16,7 +20,6 @@ def install(tmp_path, client, monkeypatch):
     monkeypatch.setattr(security, "CREDENTIALS_FILE", str(tmp_path / "credentials.json"))
     monkeypatch.setattr(security, "get_security_log_path", lambda: str(tmp_path / "security.log"))
     monkeypatch.setattr(rss_server, "is_setup_complete", security.is_setup_complete)
-    monkeypatch.setattr("src.config_manager._reported_proxy", None)
     path = str(tmp_path / "config.env")
     monkeypatch.setattr(rss_server, "config_manager", ConfigManager(path))
     monkeypatch.setattr(rss_server, "live_config", LiveConfig(path, env={}))
@@ -153,18 +156,16 @@ UNUSABLE_PROXIES = [
     '"http://proxy.invalid:3128"',
     "'http://proxy.invalid:3128'",
     "ftp://proxy.invalid:3128",
-    "http:/proxy.invalid:3128",
     "http://",
     "http://user:secret@",
     "http://proxy.invalid:port",
     "proxy invalid",
     ",",
-    "http://good.invalid:1,htp://bad.invalid:2",
 ]
 
 
-class TestUnusableProxyMeansNoCollection:
-    """BIND never collects without a proxy that its owner set but wrote wrongly."""
+class TestUnusableProxy:
+    """BIND collects without a proxy that is written wrongly, and says so."""
 
     @pytest.fixture
     def signed_in(self, install, client, monkeypatch):
@@ -179,27 +180,49 @@ class TestUnusableProxyMeansNoCollection:
     @pytest.mark.parametrize("value", UNUSABLE_PROXIES)
     @pytest.mark.parametrize("key", ["BIND_PROXY", "BIND_PROXIES"])
     @pytest.mark.parametrize("pinned", [True, False])
-    def test_the_collector_stays_off(self, install, monkeypatch, caplog, key, value, pinned):
+    def test_books_are_collected_directly(
+        self, install, monkeypatch, caplog, fresh_store, key, value, pinned
+    ):
+        monkeypatch.setattr("src.core.scraper.time.sleep", lambda s: None)
         monkeypatch.setattr(bind, "is_setup_complete", lambda: True)
-        path = install / "config.env"
-        env = {"SCRAPING_ENABLED": "true"}
-        if pinned:
-            env[key] = value
-        else:
-            path.write_text(f"{key}={value}\n")
-        config = LiveConfig(str(path), env=env)
-        assert bind.collection_allowed(config) is False
-        assert key in caplog.text
-        assert "secret" not in caplog.text
-        lines = len(caplog.records)
-        assert bind.collection_allowed(config) is False
-        assert len(caplog.records) == lines
+        with source_site() as site:
+            site.feed([1, 2])
+            site.books([1, 2])
+            env = {"SCRAPING_ENABLED": "true", "ABB_URL": site.url}
+            if pinned:
+                env[key] = value
+            else:
+                (install / "config.env").write_text(f"{key}={value}\n")
+            config = LiveConfig(str(install / "config.env"), env=env)
+            assert bind.collection_allowed(config) is True
+            trackers = TrackerManager(str(install))
+            scraper = BindScraper(config=config)
+            assert len(scraper.egress._proxy_pool) == 0
+            outcome = bind.run_job(str(install), scraper, fresh_store, trackers)
+        assert (outcome.result, outcome.saved, outcome.failed) == ("success", 2, 0)
+        problem = config.proxy_problem()
+        assert problem.startswith(
+            f"{key} ({'set on the container' if pinned else 'in config.env'}) is not a valid"
+        )
+        assert "collects without the proxy" in problem
+        assert "does not hide your address" in problem
+        assert "proxy.invalid" not in problem and "secret" not in problem + caplog.text
+
+    def test_the_usable_entries_of_a_list_are_used(self, install):
+        value = 'http://a.invalid:1, "http://b.invalid:2", ftp://u:secret@c.invalid:3, d.invalid:4'
+        config = LiveConfig(str(install / "config.env"), env={"BIND_PROXIES": value})
+        pool = EgressManager.from_env(source="http://source.invalid", config=config)._proxy_pool
+        assert list(pool._pool) == ["http://a.invalid:1", "d.invalid:4"]
+        problem = config.proxy_problem()
+        assert "BIND_PROXIES" in problem and "other entries only" in problem
+        assert ".invalid" not in problem and "secret" not in problem
 
     @pytest.mark.parametrize(
         "value",
         [
             "",
             "http://p.invalid:1",
+            "http://p.invalid:1/path",
             "HTTPS://p.invalid",
             "socks5h://user:pa@ss/w#rd@p.invalid:1080",
             "socks4a://10.0.0.1:1",
@@ -208,37 +231,70 @@ class TestUnusableProxyMeansNoCollection:
             "http://a.invalid:1, socks5://b.invalid:2",
         ],
     )
-    def test_a_usable_proxy_does_not_stop_it(self, install, monkeypatch, value):
-        monkeypatch.setattr(bind, "is_setup_complete", lambda: True)
+    def test_a_usable_proxy_is_kept_as_written(self, install, value):
         for key in ("BIND_PROXY", "BIND_PROXIES"):
             config = LiveConfig(str(install / "config.env"), env={key: value})
-            assert bind.collection_allowed(config) is True
+            assert config.proxy_problem() is None
+            assert config.usable_proxies() == [p.strip() for p in value.split(",") if p]
 
-    def test_only_the_proxy_in_use_counts(self, install, monkeypatch):
-        monkeypatch.setattr(bind, "is_setup_complete", lambda: True)
+    def test_only_the_proxy_in_use_counts(self, install):
         env = {"BIND_PROXY": '"x"', "BIND_PROXIES": "http://p.invalid:1"}
-        assert bind.collection_allowed(LiveConfig(str(install / "config.env"), env=env)) is True
+        assert LiveConfig(str(install / "config.env"), env=env).proxy_problem() is None
 
-    def test_it_cannot_be_switched_on_until_the_proxy_is_corrected(self, install, signed_in):
+    def test_logged_at_start_and_on_a_change_only(self, install, monkeypatch, caplog):
+        monkeypatch.setattr(bind, "is_setup_complete", lambda: True)
+        monkeypatch.setattr(bind.schedule, "run_pending", lambda: None)
         path = install / "config.env"
-        path.write_text('BIND_PROXY="http://p.invalid:1"\nSCRAPING_ENABLED=false\n')
-        answer = self.post(signed_in, "/api/scraping/enable")
-        assert answer.status_code == 409
-        assert "BIND_PROXY" in answer.get_json()["message"]
-        assert "config.env" in answer.get_json()["message"]
-        assert "SCRAPING_ENABLED=false" in path.read_text()
-        assert signed_in.get("/api/stats").get_json()["target_probe"] is None
 
-        path.write_text("BIND_PROXY=http://proxy.invalid:1\nSCRAPING_ENABLED=false\n")
+        def save(line):
+            path.write_text(f"{line}\nSCRAPING_ENABLED=false\n")
+
+        def lines():
+            return caplog.text.count("not a valid proxy URL")
+
+        save('BIND_PROXY="http://p.invalid:1"')
+        config = LiveConfig(str(path), env={})
+        ctx = bind.DaemonContext(
+            data_dir=str(install),
+            interval=60,
+            live_config=config,
+            run_job=lambda: None,
+            maybe_beat=lambda force=False: None,
+            rebuild_scraper=lambda: True,
+            scraper_sig=bind.scraper_signature(config),
+        )
+        bind.report_proxy_problem(ctx)
+        for _ in range(3):
+            bind.loop_tick(ctx)
+        assert lines() == 1
+        save("BIND_PROXY=ftp://p.invalid:12")
+        for _ in range(3):
+            bind.loop_tick(ctx)
+        assert lines() == 2
+        save("BIND_PROXY=ftp://p.invalid:12\nCIRCUIT_BREAKER_THRESHOLD=5")
+        bind.loop_tick(ctx)
+        save("BIND_PROXY=http://p.invalid:123")
+        bind.loop_tick(ctx)
+        assert lines() == 2
+
+    def test_it_blocks_neither_collection_nor_a_saved_setting(self, install, signed_in):
+        path = install / "config.env"
+        path.write_text('BIND_PROXY="http://u:secret@p.invalid:1"\nSCRAPING_ENABLED=false\n')
         assert self.post(signed_in, "/api/scraping/enable").status_code == 200
-        assert "SCRAPING_ENABLED=true" in path.read_text()
+        assert signed_in.get("/api/stats").get_json()["scraping_enabled"] is True
+        saved = self.post(signed_in, "/api/settings", SCRAPE_INTERVAL="30")
+        assert saved.status_code == 200
+        shown = signed_in.get("/api/settings").get_json()["proxy_problem"]
+        assert shown == saved.get_json()["proxy_problem"]
+        assert "BIND_PROXY (in config.env)" in shown and "p.invalid" not in shown
 
-    def test_a_file_that_says_on_is_still_off(self, install, signed_in):
-        (install / "config.env").write_text('BIND_PROXY="http://p.invalid:1"\n')
-        assert self.post(signed_in, "/api/trigger-scrape").status_code == 409
-        assert self.post(signed_in, "/api/scraping/enable").status_code == 409
-        stats = signed_in.get("/api/stats").get_json()
-        assert stats["scraping_enabled"] is False and stats["target_probe"] is None
+        fixed = self.post(signed_in, "/api/settings", BIND_PROXY="http://p.invalid:1")
+        assert fixed.status_code == 200 and fixed.get_json()["proxy_problem"] is None
+
+    def test_nothing_is_collected_before_an_account_exists(self, install, monkeypatch):
+        monkeypatch.setattr(bind, "is_setup_complete", lambda: False)
+        env = {"BIND_PROXY": '"x"', "SCRAPING_ENABLED": "true"}
+        assert bind.collection_allowed(LiveConfig(str(install / "config.env"), env=env)) is False
 
     def test_other_old_settings_do_not_block_it(self, install, signed_in):
         (install / "config.env").write_text("SCRAPE_INTERVAL=10\nSCRAPING_ENABLED=false\n")

@@ -266,6 +266,8 @@ class DaemonContext:
     rebuild_scraper: Callable[[], bool] | None = None
     # Scraper settings the current scraper was built from (see SCRAPER_KEYS).
     scraper_sig: tuple[str, ...] | None = None
+    # The proxy setting that was last checked (see report_proxy_problem).
+    proxy_setting: tuple[str, str] | None = None
     # Last out-of-range SCRAPE_INTERVAL seen in config.env, reported once.
     rejected_interval: int | None = None
 
@@ -368,6 +370,16 @@ def scraper_signature(live_config: LiveConfig) -> tuple[str, ...]:
     return tuple(live_config.get(key) for key in SCRAPER_KEYS)
 
 
+def report_proxy_problem(ctx: DaemonContext) -> None:
+    """Log an unusable proxy setting at start and when the setting changes."""
+    setting = ctx.live_config.proxy_setting()
+    if setting != ctx.proxy_setting:
+        ctx.proxy_setting = setting
+        problem = ctx.live_config.proxy_problem()
+        if problem is not None:
+            logger.warning(problem)
+
+
 def sync_runtime_settings(ctx: DaemonContext) -> None:
     """Apply interval and scraper settings changed while the daemon runs.
 
@@ -405,6 +417,7 @@ def sync_runtime_settings(ctx: DaemonContext) -> None:
         if sig != ctx.scraper_sig and ctx.rebuild_scraper():
             ctx.scraper_sig = sig
             logger.info("Scraper settings changed — used from the next scrape.")
+            report_proxy_problem(ctx)
 
 
 def _consume_trigger(ctx: DaemonContext) -> bool:
@@ -656,6 +669,7 @@ def daemon(interval: int | None, db_path: str) -> None:
     # (ARCH-2 stale-sentinel re-enable; ARCH-3 restart double-scrape).
     cleanup_stale_signal_files(data_dir)
 
+    report_proxy_problem(ctx)
     run_now = sync_scraping_schedule(ctx)
     _maybe_beat(force=True)  # flip UI status promptly, before the first (blocking) job
     if run_now:
@@ -675,8 +689,6 @@ def daemon(interval: int | None, db_path: str) -> None:
             "Nothing is collected until an administrator account exists. "
             "Finish setup on the web page with the setup code from the container log."
         )
-    elif live_config.proxy_problem() is not None:
-        logger.info("Nothing is collected until the proxy setting is corrected or removed.")
     else:
         logger.info(
             "Scraping is disabled (SCRAPING_ENABLED=false). "

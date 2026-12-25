@@ -191,7 +191,7 @@ export default function SettingsPage() {
               ? res.masked_proxies?.[key] ?? ''
               : payload[key] ?? '';
           }
-          return { ...prev, config };
+          return { ...prev, config, proxy_problem: res.proxy_problem };
         });
         setCfg((prev) => {
           const next = { ...prev };
@@ -358,6 +358,12 @@ export default function SettingsPage() {
             Retry
           </button>
         </div>
+      )}
+
+      {data?.proxy_problem && (
+        <p role="status" style={{ ...LOAD_NOTICE, borderColor: 'var(--fujin-status-warning)' }}>
+          {data.proxy_problem}
+        </p>
       )}
 
       <div style={{ marginTop: 20 }}>
