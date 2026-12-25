@@ -35,6 +35,11 @@ UNREADABLE = (
     "The account file credentials.json cannot be read. "
     "See 'Cannot sign in and setup says it is already complete' in docs/TROUBLESHOOTING.md."
 )
+NOT_UPGRADED = (
+    "The account file credentials.json is fine, but the upgrade from an older version of BIND "
+    "could not be saved. Nothing was changed. Check that the data folder can be written to and "
+    "that the disk is not full."
+)
 NOT_SAVED = "The account file could not be saved. Nothing was changed."
 SIGN_IN_WINDOW = (
     f"You have {security.GLOBAL_LOCK_SUSPEND_MINUTES} minutes to sign in; "
@@ -51,7 +56,7 @@ def _account() -> dict[str, object]:
         raise AdminError(NO_ACCOUNT)
     creds = security.load_credentials()
     if not creds:
-        raise AdminError(UNREADABLE)
+        raise AdminError(NOT_UPGRADED if security.account_is_readable() else UNREADABLE)
     return creds
 
 

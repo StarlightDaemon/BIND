@@ -5,6 +5,7 @@ and first-time setup for the web UI.
 Credentials storage with failed login protection and audit logging.
 """
 
+import errno
 import fcntl
 import hashlib
 import hmac
@@ -17,7 +18,7 @@ import secrets
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from threading import BoundedSemaphore, Lock
@@ -83,6 +84,10 @@ _proxy_warning_logged = False
 # One-time error state for an account file that cannot be written.
 _NOT_WRITABLE_LOCK = Lock()
 _not_writable_logged = False
+# What could not be saved and why → monotonic time of the last line about it.
+# Every request may try again, so the same line comes at most once a minute.
+_unsaved_logged: dict[tuple[str, str], float] = {}
+_UNSAVED_LOG_SECONDS = 60.0
 
 BUSY_MESSAGE = "Busy, try again in a moment."
 CODE_NEEDED_MESSAGE = "Enter the code from your authenticator app, or a backup code."
@@ -373,6 +378,19 @@ def load_credentials() -> dict[str, Any]:
         return {}
 
 
+def account_is_readable() -> bool:
+    """
+    True when the account file itself is fine.
+
+    ``load_credentials`` also returns nothing for a readable file of an older
+    version that could not be saved in the current form.
+    """
+    try:
+        return bool(_read_credentials_file())
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 def _new_session_fields() -> dict[str, Any]:
     """Fields every version-4 record has, as a new account or migration starts them."""
     return {
@@ -409,8 +427,65 @@ def _migrate_credentials(creds: dict[str, Any]) -> dict[str, Any]:
     return creds
 
 
+def _report_unsaved(what: str, error: Exception) -> None:
+    """Log why the account file was not saved. The reason never quotes the file."""
+    if isinstance(error, OSError):
+        reason = error.strerror or type(error).__name__
+    else:
+        reason = "it cannot be read"
+    now = time.monotonic()
+    with _NOT_WRITABLE_LOCK:
+        last = _unsaved_logged.get((what, reason))
+        if last is not None and now - last < _UNSAVED_LOG_SECONDS:
+            return
+        _unsaved_logged[(what, reason)] = now
+    security_logger.error("%s %s could not be saved: %s.", what, CREDENTIALS_FILE, reason)
+
+
+@contextmanager
+def _account_lock() -> Iterator[None]:
+    """
+    Hold the lock for every change to the account file.
+
+    It is on a file beside it that is never replaced. Raises OSError when it
+    cannot be taken.
+    """
+    owner = _owner_for(CREDENTIALS_FILE)
+    with open(CREDENTIALS_FILE + ".lock", "a", encoding="utf-8") as lock:
+        _keep_owner(lock.fileno(), owner)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _publish_new(temp_path: str, target: str) -> None:
+    """
+    Give a complete file its name, never replacing a file that has it already.
+
+    The caller holds the account lock. Some disks have no hard links (exFAT,
+    many USB sticks). There the name is looked up and the file renamed: the
+    lock keeps every other BIND process out between the two, and a rename shows
+    the complete file or nothing, also after a crash. Creating the name first
+    and filling it afterwards could leave an empty account file behind, which
+    would count as a finished setup.
+
+    Raises FileExistsError when the name is taken, else OSError when it failed.
+    """
+    try:
+        os.link(temp_path, target)
+    except FileExistsError:
+        raise
+    except OSError:
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target) from None
+        os.replace(temp_path, target)
+
+
 def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -> bool:
-    """Publish a complete mode-0600 file, optionally only if no account exists."""
+    """
+    Publish a complete mode-0600 file, optionally only if no account exists.
+
+    The caller holds the account lock.
+    """
     temp_path = None
     try:
         owner = _owner_for(CREDENTIALS_FILE)
@@ -426,15 +501,23 @@ def _save_credentials_raw(creds: dict[str, Any], *, create_only: bool = False) -
             f.flush()
             os.fsync(f.fileno())
         if create_only:
-            os.link(temp_path, CREDENTIALS_FILE)
+            _publish_new(temp_path, CREDENTIALS_FILE)
         else:
             os.replace(temp_path, CREDENTIALS_FILE)
-            temp_path = None
         return True
-    except OSError:
+    except FileExistsError:
+        return False  # not a failure: the account that exists stays
+    except OSError as error:
+        _report_unsaved("The account file", error)
         return False
     finally:
-        if temp_path is not None:
+        _remove_temporary(temp_path)
+
+
+def _remove_temporary(temp_path: str | None) -> None:
+    """Remove a temporary file, unless it was renamed into place."""
+    if temp_path is not None:
+        with suppress(FileNotFoundError):
             os.unlink(temp_path)
 
 
@@ -443,8 +526,9 @@ def _write_pre_v4_copy(raw: bytes) -> None:
     Keep the bytes of a version-3-or-older file before it becomes version 4.
 
     Older BIND versions refuse a version-4 file; this copy is the way back
-    (see docs/MIGRATION.md). An existing copy is never overwritten. Raises
-    OSError when the copy cannot be written, so the migration is not saved.
+    (see docs/MIGRATION.md). An existing copy is never overwritten. The caller
+    holds the account lock. Raises OSError when the copy cannot be written, so
+    the migration is not saved.
     """
     target = CREDENTIALS_FILE + PRE_V4_SUFFIX
     if os.path.exists(target):
@@ -463,11 +547,11 @@ def _write_pre_v4_copy(raw: bytes) -> None:
             os.unlink(temp_path)
             raise
     try:
-        os.link(temp_path, target)
+        _publish_new(temp_path, target)
     except FileExistsError:
         pass
     finally:
-        os.unlink(temp_path)
+        _remove_temporary(temp_path)
 
 
 def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any] | None]) -> bool:
@@ -478,21 +562,21 @@ def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any] | None]) -
     lock again (``load_credentials`` may): it runs while the lock is held.
     A mutator that has nothing to change returns None without touching the
     record, and the file is left as it is. Ended sessions and devices are
-    dropped whenever the file is written.
+    dropped whenever the file is written. A change that is not saved is logged.
     """
     if not is_setup_complete():
         return False
+    what = "A change to the account file"
     try:
-        owner = _owner_for(CREDENTIALS_FILE)
-        with open(CREDENTIALS_FILE + ".lock", "a", encoding="utf-8") as lock:
-            _keep_owner(lock.fileno(), owner)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with _account_lock():
             with open(CREDENTIALS_FILE, "rb") as f:
                 raw = f.read()
             record = _parse_credential_record(raw)
+            migrating = record.get("version", 1) < CREDENTIALS_VERSION
+            if migrating:
+                what = "The upgrade of the older version of the account file"
             if record.get("version", 1) < 4:
                 _write_pre_v4_copy(raw)
-            migrating = record.get("version", 1) < CREDENTIALS_VERSION
             creds = _migrate_credentials(record)
             updated = mutator(creds)
             if updated is None:
@@ -501,7 +585,8 @@ def _locked_update(mutator: Callable[[dict[str, Any]], dict[str, Any] | None]) -
                 updated = creds  # unchanged by the mutator; the migration is saved
             _prune_records(updated)
             return _save_credentials_raw(updated)
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError, RecursionError) as error:
+        _report_unsaved(what, error)
         return False
 
 
@@ -737,11 +822,16 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
         **_new_session_fields(),
     }
 
-    if _save_credentials_raw(credentials, create_only=True):
+    try:
+        with _account_lock():
+            saved = _save_credentials_raw(credentials, create_only=True)
+    except OSError as error:
+        _report_unsaved("The new account file", error)
+        saved = False
+    if saved:
         log_security_event("ACCOUNT_CREATED", username, ip)
         return True, "Account created successfully."
-    else:
-        return False, "Failed to save credentials."
+    return False, "Failed to save the account. The container log says why."
 
 
 # =============================================================================
@@ -968,7 +1058,8 @@ def _check_password_in_slot(
 
     if not creds:
         # No (readable) account: nothing to count, and nothing can sign in.
-        return AuthResult(ok=False)
+        # One that could not be upgraded is not a wrong password either.
+        return AuthResult(ok=False, busy=account_is_readable())
     if purpose == "login":
         saved = record_failed_login(ip, device_id=device)
     else:

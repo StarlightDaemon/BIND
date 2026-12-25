@@ -34,6 +34,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - Skip a book page that the source has removed instead of treating it as an outage. A few removed pages in a row no longer stop the items below them from being collected, and they no longer mark a quiet run as failed.
 - A book page that BIND cannot read counts as one failed entry, and the entries after it are still collected.
 - Save settings on network folders that need the lock file opened for writing (NFS).
+- Create and upgrade the account on disks without hard links, such as exFAT. An account that cannot be saved is reported in the log with the reason, sign-in then answers that BIND is busy, and the admin command says that saving failed.
 - First-run setup saves the settings before it creates the account. If they cannot be saved, no account is created and the setup page shows the reason. Before, the page reported success while collection stayed on.
 - First-run setup asks for a one-time code that BIND prints in the container log at every start until an administrator account exists. The code appears nowhere else.
 - With sign-in on, BIND collects nothing and does not contact the source before an administrator account exists. An installation without an account keeps its archive and pauses until setup is done; one with an account starts as before. With sign-in off, no account is needed and the page no longer insists on setup.
