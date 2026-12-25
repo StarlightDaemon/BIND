@@ -10,7 +10,7 @@ The default branch is main. See Git history for its current revision.
 
 ## Test Suite
 
-On 2026-12-24, on the branch with the last fixes before 3.0.0, 1,526 tests passed on Python 3.13.5 (95% coverage) with only the loopback network, 26 browser tests passed on a production bundle, and Ruff, mypy, TypeScript and ten MOS package checks passed. The suite now refuses to contact other machines; before that, `test_api_stats.py` made one real reachability request per run. All thirteen smoke checks, the start check and the local Unraid check passed on an amd64 image made by laying the changed files over a cached one. A clean image build, arm64, real NFS and platform trials remain outstanding.
+On 2026-12-25, on the branch with the last fixes before 3.0.0, 1,711 tests passed on Python 3.13.5 (95% coverage) with only the loopback network, 27 browser tests passed on a production bundle, and Ruff, mypy, TypeScript and ten MOS package checks passed. The suite refuses to contact other machines and fails when a test tries; before that, `test_api_stats.py` made one real reachability request per run. All thirteen smoke checks and the start check passed with networking off on an amd64 image made by laying the changed files over a cached one; the local Unraid check, which needs a published port, last passed at aca5d6f. A clean image build, arm64, real NFS and platform trials remain outstanding.
 
 On 2026-12-24, 1,265 tests passed on Python 3.13.5 at 8fd9e7a (96.05% coverage, no frontend rebuild). Ruff, mypy, shell syntax and ShellCheck at warning level passed. All twelve smoke checks and the amd64 start check passed with networking disabled on a cached local image updated with the changed runtime files. A clean image build and platform trials remain outstanding.
 
