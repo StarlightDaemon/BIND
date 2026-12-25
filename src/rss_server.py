@@ -56,6 +56,7 @@ from src.security import (
     backup_codes_left,
     begin_totp_setup,
     change_password,
+    check_new_account,
     check_password,
     check_session,
     disable_totp,
@@ -937,34 +938,49 @@ def api_setup_status() -> Any:
     return jsonify({"setup_complete": is_setup_complete()})
 
 
+def _setup_already_complete() -> Any:
+    log_security_event("SETUP_REJECTED", "-", get_client_ip(request), "setup already complete")
+    return jsonify({"error": "Setup already complete"}), 400
+
+
 @app.route("/api/setup", methods=["POST"])
 def api_setup() -> Any:
     if is_setup_complete():
-        log_security_event("SETUP_REJECTED", "-", get_client_ip(request), "setup already complete")
-        return jsonify({"error": "Setup already complete"}), 400
+        return _setup_already_complete()
     data = _json_fields("username", "password", "confirm_password")
     username = data.get("username", "").strip()
     password = data.get("password", "")
     confirm_password = data.get("confirm_password", "")
     if password != confirm_password:
         return jsonify({"error": "Passwords do not match."}), 400
-    success, message = save_credentials(username, password, ip=get_client_ip(request))
-    if success:
-        # Write initial config with scraping disabled so the user opts in explicitly.
-        # Read, merge and replace under the settings lock (see api_settings_post).
-        try:
-            with config_manager.locked():
-                initial_config = config_manager.read_config()
-                initial_config["SCRAPING_ENABLED"] = "false"
-                write_ok, write_msg = config_manager.write_config(initial_config)
-        except ConfigLockError as e:
-            write_ok, write_msg = False, str(e)
-        if not write_ok:
-            return jsonify(
-                {"error": f"Setup succeeded but config could not be written: {write_msg}"}
-            ), 500
-        return jsonify({"ok": True})
-    return jsonify({"error": message}), 400
+    success, message = check_new_account(username, password)
+    if not success:
+        return jsonify({"error": message}), 400
+    # Collection starts once an account exists, unless it is switched off, and
+    # the owner chooses when it starts. So the settings are saved first, and
+    # without them no account is created. The settings lock also makes a second
+    # setup wait here and then find the account of the first.
+    try:
+        with config_manager.locked():
+            if is_setup_complete():
+                return _setup_already_complete()
+            initial_config = config_manager.read_config()
+            initial_config["SCRAPING_ENABLED"] = "false"
+            write_ok, write_msg = config_manager.write_config(initial_config)
+            if write_ok:
+                success, message = save_credentials(username, password, ip=get_client_ip(request))
+    except ConfigLockError as e:
+        write_ok, write_msg = False, str(e)
+    if not write_ok:
+        return jsonify(
+            {
+                "error": "The account was not created, because the settings "
+                f"could not be saved: {write_msg}"
+            }
+        ), 500
+    if not success:
+        return jsonify({"error": message}), 400
+    return jsonify({"ok": True})
 
 
 # =============================================================================

@@ -134,11 +134,13 @@ class ConfigManager:
             yield
             return
         try:
-            # Read-only is enough for flock, and works whoever created the file.
+            # An exclusive lock on a network folder (NFS) needs a file opened
+            # for writing. On a local disk reading is enough, which still
+            # works when the lock file belongs to another user.
             try:
+                fd = os.open(key, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+            except PermissionError:
                 fd = os.open(key, os.O_RDONLY | os.O_CLOEXEC)
-            except FileNotFoundError:
-                fd = os.open(key, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
         except OSError as e:
             raise ConfigLockError(
                 f"Could not open the settings lock file: {e}. Nothing was saved."

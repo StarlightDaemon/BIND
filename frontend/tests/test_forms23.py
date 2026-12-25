@@ -629,3 +629,21 @@ class AccountFlowTests(Forms23Case):
         expect(page.get_by_text("An account already exists")).to_be_visible()
         expect(page.get_by_text("python -m src.admin reset-password")).to_be_visible()
         self.assertEqual(len(self.posts("/api/setup")), 1)
+
+    def test_setup_that_could_not_save_shows_the_reason(self) -> None:
+        reason = "The account was not created, because the settings could not be saved: disk full"
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(json=me_body(authenticated=False)),
+                ("GET", "/api/setup/status"): lambda r: r.fulfill(json={"setup_complete": False}),
+                ("POST", "/api/setup"): lambda r: r.fulfill(status=500, json={"error": reason}),
+            }
+        )
+        page = self.page
+        self.goto("/setup")
+        page.get_by_label("Username").fill("owner_1")
+        page.get_by_label("Password", exact=True).fill(PASSWORD)
+        page.get_by_label("Confirm Password").fill(PASSWORD)
+        page.get_by_role("button", name="Create Account").click()
+        expect(page.get_by_text(reason)).to_be_visible()
+        expect(page).to_have_url(re.compile(r"/setup$"))

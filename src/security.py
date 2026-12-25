@@ -694,6 +694,13 @@ def validate_password(password: str, username: str | None = None) -> tuple[bool,
     return True, ""
 
 
+def check_new_account(username: str, password: str) -> tuple[bool, str]:
+    """Whether a first account may have this name and password: (ok, error message)."""
+    if not re.match(r"^[a-zA-Z0-9_]{3,32}$", username):
+        return False, "Username must be 3-32 characters, alphanumeric or underscore."
+    return validate_password(password, username)
+
+
 def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, str]:
     """
     Save new credentials to JSON file (first-time setup).
@@ -706,12 +713,7 @@ def save_credentials(username: str, password: str, ip: str = "") -> tuple[bool, 
     Returns:
         Tuple of (success: bool, message: str)
     """
-    # Validate username
-    if not re.match(r"^[a-zA-Z0-9_]{3,32}$", username):
-        return False, "Username must be 3-32 characters, alphanumeric or underscore."
-
-    # Validate password
-    is_valid, error = validate_password(password, username)
+    is_valid, error = check_new_account(username, password)
     if not is_valid:
         return False, error
 

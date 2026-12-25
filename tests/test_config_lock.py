@@ -164,7 +164,8 @@ def _post(flask_app, path, payload=None):
     return client.post(path, json=payload, headers={"X-CSRF-Token": "t"})
 
 
-SETUP = {"username": "admin", "password": "pass", "confirm_password": "pass"}
+PASSWORD = "a-long-first-passphrase"
+SETUP = {"username": "owner", "password": PASSWORD, "confirm_password": PASSWORD}
 
 # Each writer: starting file, request, the field it sets.
 WRITERS = {
@@ -282,3 +283,41 @@ def test_protection_change_requires_a_fresh_decision(app_with_config, manager, m
     result = _post(app_with_config, "/api/settings", {key: "false"})
     assert result.status_code == 409
     assert manager.read_config()[key] == "true"
+
+
+class TestNetworkFolder:
+    """Linux turns a lock on an NFS file into a byte-range lock, which needs a
+    file opened for writing. The stand-in refuses what NFS refuses."""
+
+    @pytest.fixture
+    def nfs(self, monkeypatch):
+        real_flock = fcntl.flock
+
+        def nfs_flock(fd, operation):
+            number = fd if isinstance(fd, int) else fd.fileno()
+            mode = fcntl.fcntl(number, fcntl.F_GETFL) & os.O_ACCMODE
+            if operation & fcntl.LOCK_EX and mode == os.O_RDONLY:
+                raise OSError(errno.EBADF, "Bad file descriptor")
+            if operation & fcntl.LOCK_SH and mode == os.O_WRONLY:
+                raise OSError(errno.EBADF, "Bad file descriptor")
+            return real_flock(fd, operation)
+
+        monkeypatch.setattr(fcntl, "flock", nfs_flock)
+
+    def test_settings_can_be_saved(self, tmp_path, nfs):
+        manager = ConfigManager(str(tmp_path / "config.env"))
+        assert manager.write_config({"SCRAPE_INTERVAL": "90"})[0]
+        # The second save opens the lock file that the first one made.
+        assert manager.write_config({"SCRAPE_INTERVAL": "120"})[0]
+        assert manager.read_config()["SCRAPE_INTERVAL"] == "120"
+
+    def test_a_lock_file_of_another_owner_still_works_on_a_local_disk(self, manager, monkeypatch):
+        real_open = os.open
+
+        def not_writable(path, flags, *args, **kwargs):
+            if str(path).endswith(".lock") and flags & os.O_ACCMODE != os.O_RDONLY:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_open(path, flags, *args, **kwargs)
+
+        monkeypatch.setattr("src.config_manager.os.open", not_writable)
+        assert manager.write_config({"SCRAPE_INTERVAL": "90"})[0]

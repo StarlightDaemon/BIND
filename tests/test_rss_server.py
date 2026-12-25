@@ -530,6 +530,13 @@ class TestCsrfProtection:
         assert response.status_code == 403
 
 
+NEW_ACCOUNT = {
+    "username": "owner",
+    "password": "a-long-first-passphrase",
+    "confirm_password": "a-long-first-passphrase",
+}
+
+
 class TestSetupRedirect:
     def test_redirects_to_setup_when_not_configured(self, client, monkeypatch):
         monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: False)
@@ -573,7 +580,7 @@ class TestSetupRoute:
             sess["csrf_token"] = "test-token"
         response = client.post(
             "/api/setup",
-            json={"username": "admin", "password": "secret", "confirm_password": "secret"},
+            json=NEW_ACCOUNT,
             headers={"X-CSRF-Token": "test-token"},
         )
         assert response.status_code == 200
@@ -725,17 +732,18 @@ class TestSetupRouteAdditional:
         monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: False)
         monkeypatch.setattr(
             "src.rss_server.save_credentials",
-            lambda u, p, ip="": (False, "Username too short"),
+            lambda u, p, ip="": (False, "Failed to save credentials."),
         )
+        monkeypatch.setattr("src.rss_server.config_manager.write_config", lambda cfg: (True, "ok"))
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
         resp = client.post(
             "/api/setup",
-            json={"username": "a", "password": "pass", "confirm_password": "pass"},
+            json=NEW_ACCOUNT,
             headers={"X-CSRF-Token": "test-token"},
         )
         assert resp.status_code == 400
-        assert "Username too short" in resp.get_json()["error"]
+        assert "Failed to save" in resp.get_json()["error"]
 
     def test_setup_write_config_failure_returns_500(self, client, monkeypatch):
         monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: False)
@@ -748,7 +756,7 @@ class TestSetupRouteAdditional:
             sess["csrf_token"] = "test-token"
         resp = client.post(
             "/api/setup",
-            json={"username": "admin", "password": "pass", "confirm_password": "pass"},
+            json=NEW_ACCOUNT,
             headers={"X-CSRF-Token": "test-token"},
         )
         assert resp.status_code == 500
