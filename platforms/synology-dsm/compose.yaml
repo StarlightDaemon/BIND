@@ -1,5 +1,5 @@
 # BIND for Synology Container Manager (Project).
-# PRELIMINARY: written from documentation, never run on a Synology.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on a Synology.
 # Kept simple for Docker 24 and an older Compose: no name:, no version:, no healthcheck.
 services:
   bind:

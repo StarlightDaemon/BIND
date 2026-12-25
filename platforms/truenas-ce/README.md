@@ -1,6 +1,6 @@
 # BIND on TrueNAS Community Edition
 
-Status: preliminary and untested, 2026-12-14. Written from documentation. Never run on TrueNAS.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Written from documentation. Never run on TrueNAS.
 
 This package is one Compose file for the generic image `starlightdaemon/bind` (amd64). There is no catalog app yet. Target systems are the Docker-based releases: 25.10 and later (the research saw 26 and 27.0 in the release notes).
 
@@ -10,7 +10,7 @@ BIND keeps everything in `/app/data`. Use a host path on a dataset. A host path 
 
 1. Create a dataset, for example `apps/bind`, under your pool. Create it first: the install form cannot create one for you.
 2. The container starts as root and gives the folder to `PUID:PGID` (568:568 in the file, the TrueNAS `apps` user). That change can be refused on ACL-managed datasets. A refused change is not fatal if the folder is already writable, so also give 568 write access yourself: **Datasets**, select the dataset, **Permissions**, **Edit**, then add an entry for user and group 568 with Modify or Full control, applied recursively. The exact button names are not verified.
-3. Do not put the data folder on an SMB share. SQLite and network file locking do not mix.
+3. **Local disk only:** use a dataset on a pool of this machine, not a network share (SMB or NFS). SQLite can damage its database there.
 
 ## Install via YAML
 
@@ -38,7 +38,7 @@ Run on a Linux machine with Docker, not on TrueNAS, using a locally built image.
 
 This does not prove it works on TrueNAS. Not checked: the Install via YAML screen, how TrueNAS treats the Compose file, ZFS or ACL datasets, the Update button, access from other computers, and the published image.
 
-The package stays **preliminary: never run on TrueNAS.**
+The package stays **untested on this platform.**
 
 ## Checklist for a test on a real TrueNAS system or virtual machine
 
@@ -50,7 +50,7 @@ The package stays **preliminary: never run on TrueNAS.**
 6. Restart the app and reboot the system: do the login and data survive?
 7. Does the Custom App form route work (the Web UI button)? Does the Update button work for a YAML app?
 8. Is 30050, or port 5050, accepted?
-9. Record the results here and drop "preliminary" only for what was confirmed.
+9. Record the results here and change "untested on this platform" to "tested on" with the version only for what was confirmed.
 
 ## Settings
 

@@ -1,6 +1,6 @@
 # BIND on Unraid
 
-Status: preliminary, not run on Unraid, as of 2026-12-15. The template is written from Unraid's documentation and source code. Its values were checked against a locally built image on 2026-12-15 (see "Checked locally"), but the template has not been loaded into Unraid. The owner has Unraid hardware and will test it first.
+Status: **untested on this platform** (ARM: **tested by emulation only**). The template is written from Unraid's documentation and source code. Its values were checked against a locally built image on 2026-12-15 (see "Checked locally"), but the template has not been loaded into Unraid. The owner has Unraid hardware and will test it first.
 
 This is a Docker template for the single generic image `starlightdaemon/bind`. It does not install anything else. The default `latest` tag is amd64 only until 3.0.0 ships. The `edge` tag and release candidates include both amd64 and arm64.
 
@@ -9,11 +9,11 @@ The icon (`icon.png`, drawn from `icon.svg`, 512 by 512) is a first draft and ca
 ## What the template sets
 
 - Port 5050 for the web page and the RSS feed.
-- One data folder, `/mnt/user/appdata/bind`, mounted at `/app/data`.
+- One data folder, `/mnt/user/appdata/bind`, mounted at `/app/data`. **Local disk only:** keep it on a pool or disk of this server, not on a network share mounted under `/mnt/remotes`.
 - `PUID=99`, `PGID=100` and `UMASK=022`, so the files belong to Unraid's `nobody:users`. These are in Advanced View. Keep PUID and PGID filled in: clearing PUID means BIND runs as 1001 and clearing PGID selects group 1001. The two defaults apply independently.
 - Optional, empty, Advanced fields: public base URL, secret key (masked), allowed IPs, trusted proxies. Empty fields are sent to the container as blank values. BIND treats a blank value as "not set".
 - No `TZ` field. Unraid passes the server time zone to every container itself.
-- Extra Parameters: `--stop-timeout=120`. BIND finishes a running scrape before it stops; without this, Docker ends the container after 10 seconds.
+- Extra Parameters: `--restart=unless-stopped --stop-timeout=120`. When one of its two processes fails, BIND stops the container and relies on Docker to start it again; Unraid sets no restart policy itself. Docker then also starts BIND with the server, whatever the Autostart switch says, unless you stopped it yourself. BIND finishes a running scrape before it stops; without the second value, Docker ends the container after 10 seconds.
 - No app settings such as the scrape interval or the target URL. A value set on the container locks that setting on the app's Settings page, so those are left to the Settings page.
 
 ## Private install (before the template is in Community Applications)
@@ -57,7 +57,7 @@ Result: all checks passed.
 - Starting with `PUID=1234`, `PGID=5678` re-owned the folder to that pair.
 - A data folder owned by root was handed back to `99:100` and started normally.
 
-What this proves: the template's values, run as Unraid would pass them, work with the image. What it does not prove: anything about Unraid itself. The template was not loaded into Unraid, the Docker tab, the WebUI link, the update indicator, the file system under `/mnt/user` and Unraid's real folder creation were not seen, and the published image and its tags were not used. The package stays preliminary until the checklist below is done on an Unraid server.
+What this proves: the template's values, run as Unraid would pass them, work with the image. What it does not prove: anything about Unraid itself. The template was not loaded into Unraid, the Docker tab, the WebUI link, the update indicator, the file system under `/mnt/user` and Unraid's real folder creation were not seen, and the published image and its tags were not used. The package stays untested on this platform until the checklist below is done on an Unraid server.
 
 ## Test on your Unraid server (checklist)
 

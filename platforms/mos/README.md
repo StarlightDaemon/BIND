@@ -1,6 +1,6 @@
 # BIND on MOS
 
-Preliminary amd64 templates. MOS Hub discovery and installation still need a MOS trial.
+**Untested on this platform** (ARM: **tested by emulation only**). The templates list amd64. MOS Hub discovery and installation still need a MOS trial.
 Read the [installation guide](INSTALL.md) before starting. Use Docker first.
 The nested source directory is for development. Hub expects files at a repository root.
 

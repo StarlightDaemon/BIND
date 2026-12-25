@@ -1,10 +1,10 @@
 # BIND for MOS
 
-Preliminary amd64 trial. MOS Hub installation is unverified: try it on a disposable MOS virtual machine or spare system before using it with real data. [BIND](https://github.com/StarlightDaemon/BIND) indexes audiobook metadata and serves a searchable web page and RSS feed from one container.
+Status: **untested on this platform** (ARM: **tested by emulation only**; the templates list amd64). MOS Hub installation is unverified: try it on a disposable MOS virtual machine or spare system before using it with real data. [BIND](https://github.com/StarlightDaemon/BIND) indexes audiobook metadata and serves a searchable web page and RSS feed from one container.
 
 ## Before starting
 
-Enable Docker in MOS. Create a dedicated, empty folder on your actual pool, for example `/mnt/main/appdata/bind`. The `/mnt/cache/appdata/bind` path in the template is only an example: your system may have no pool named `cache`, and Docker creates a missing host folder by itself, as root and possibly on the wrong disk. From a MOS terminal, check the folder before starting:
+Enable Docker in MOS. **Local disk only:** the folder must be on a disk of this machine, not on a network share (SMB or NFS). Create a dedicated, empty folder on your actual pool, for example `/mnt/main/appdata/bind`. The `/mnt/cache/appdata/bind` path in the template is only an example: your system may have no pool named `cache`, and Docker creates a missing host folder by itself, as root and possibly on the wrong disk. From a MOS terminal, check the folder before starting:
 
 ```sh
 realpath /mnt/main/appdata/bind

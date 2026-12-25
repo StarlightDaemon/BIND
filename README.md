@@ -65,29 +65,29 @@ Every platform runs the same image. A platform package is only a template or Com
 | Platform | Package and guide | Status |
 | --- | --- | --- |
 | Any Docker host | [`platforms/generic/`](platforms/generic/) | Checked locally |
-| Unraid | [`platforms/unraid/`](platforms/unraid/) (Docker template) | Preliminary: checked locally, hardware test pending |
-| TrueNAS Community Edition | [`platforms/truenas-ce/`](platforms/truenas-ce/) (custom app, Compose) | Preliminary: checked locally |
-| OpenMediaVault | [`platforms/openmediavault/`](platforms/openmediavault/) (Compose plugin) | Preliminary: checked locally |
-| Synology DSM | [`platforms/synology-dsm/`](platforms/synology-dsm/) (Container Manager project) | Preliminary: checked locally |
-| MOS | [`platforms/mos/`](platforms/mos/) (Docker and Compose templates) | Preliminary: checked locally |
-| CasaOS and ZimaOS | [`platforms/casaos/`](platforms/casaos/) (custom install) | Preliminary: checked locally |
-| QNAP Container Station | [`platforms/qnap/`](platforms/qnap/) (Compose application) | Preliminary: checked locally |
-| UGREEN UGOS Pro | [`platforms/ugreen/`](platforms/ugreen/) (Docker project) | Preliminary: checked locally |
+| Unraid | [`platforms/unraid/`](platforms/unraid/) (Docker template) | **Untested on this platform**; checked locally, hardware test pending |
+| TrueNAS Community Edition | [`platforms/truenas-ce/`](platforms/truenas-ce/) (custom app, Compose) | **Untested on this platform**; checked locally |
+| OpenMediaVault | [`platforms/openmediavault/`](platforms/openmediavault/) (Compose plugin) | **Untested on this platform**; checked locally |
+| Synology DSM | [`platforms/synology-dsm/`](platforms/synology-dsm/) (Container Manager project) | **Untested on this platform**; checked locally |
+| MOS | [`platforms/mos/`](platforms/mos/) (Docker and Compose templates) | **Untested on this platform**; checked locally |
+| CasaOS and ZimaOS | [`platforms/casaos/`](platforms/casaos/) (custom install) | **Untested on this platform**; checked locally |
+| QNAP Container Station | [`platforms/qnap/`](platforms/qnap/) (Compose application) | **Untested on this platform**; checked locally |
+| UGREEN UGOS Pro | [`platforms/ugreen/`](platforms/ugreen/) (Docker project) | **Untested on this platform**; checked locally |
 
 What the status words mean:
 
 - **Checked locally:** the package was started on a Linux test machine under that platform's usual user IDs and folder ownership, and BIND came up healthy and kept its data across a restart. The image itself passes [`docker/smoke-test.sh`](docker/smoke-test.sh).
-- **Preliminary:** nobody has confirmed the package on the real platform yet. Each guide has a checklist for that test; reports are welcome as GitHub issues.
+- **Untested on this platform:** nobody has confirmed the package on the real platform yet. After such a test it says "tested on" with the version. Each guide has a checklist for that test; reports are welcome as GitHub issues.
 - BIND is not listed in any platform's app store yet. You install it by hand with the package and its guide.
 
 Proxmox LXC, the shell installers, systemd and a manual Python setup are retired. A hypervisor such as Proxmox can still run BIND through Docker in a VM, but it is not a supported platform.
 
 ## Know before you install
 
-- **Storage:** everything BIND keeps (database, settings, credentials, logs) is in `/app/data`. It is the only mount needed. To use a host folder in place of the named volume, mount it at `/app/data`.
+- **Storage:** everything BIND keeps (database, settings, credentials, logs) is in `/app/data`. It is the only mount needed. **Local disk only:** keep it on a disk of the machine that runs Docker, not on a network share (SMB or NFS), where SQLite can damage its database. To use a host folder in place of the named volume, mount it at `/app/data`.
 - **User:** the container starts as root, gives `/app/data` to `PUID:PGID` (default `1001:1001`) and runs BIND as that user. Set `PUID` and `PGID` to the owner of your host folder. Or start with `--user UID:GID`; the folder must then already be writable by that user. See [Troubleshooting](docs/TROUBLESHOOTING.md).
 - **Container settings:** `PUID`, `PGID`, `UMASK` and `TZ` are read at start ([Container settings](docs/CONFIGURATION.md#container-settings)). App settings belong on the Settings page. If you set one as a container variable instead, the Settings page shows it as locked until you remove the variable.
-- **Processor type:** `latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is checked in an emulator only and has not yet run on real ARM hardware. The image is about 300 MB.
+- **Processor type:** `latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is **tested by emulation only** and has not yet run on real ARM hardware. The image is about 300 MB.
 - **Tags:** use `latest`. Until 3.0.0 is released it is the last build of the `main` branch from December 2026; after that, `latest` means the newest release. `edge` follows the `main` branch (unreleased work, also built for arm64), and `3.0.0`-style tags will stay on one release. The version tags up to `2.2.0` are the legacy image: it runs as one fixed user, ignores `PUID` and `PGID`, and this page does not describe it. An installation that has run `3.0.0-rc.3`, a later candidate or `edge` must not go back to a pre-3.0 `latest`: older builds cannot read its login file. [Check an image](docs/MIGRATION.md#check-an-image-before-switching) before switching tags.
 - **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. On `3.0.0-rc.3` and later, reset a forgotten password from the Docker host with `docker exec -it bind python -m src.admin reset-password` (see [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command)). Creating the administrator account needs the setup code from the container log. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
 

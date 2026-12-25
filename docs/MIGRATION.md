@@ -30,7 +30,7 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
    ```
    For an LXC container, run this inside the container, or stop the container.
 
-2. **Make a copy of the data** on the machine that will run Docker. Pick a folder, for example `/srv/bind-data`:
+2. **Make a copy of the data** on the machine that will run Docker. Pick a folder, for example `/srv/bind-data`. **Local disk only:** not on a network share (SMB or NFS), where SQLite can damage the database:
    ```bash
    mkdir -p /srv/bind-data
    cp -a /opt/bind/data/. /srv/bind-data/

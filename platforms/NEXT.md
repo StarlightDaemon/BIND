@@ -1,6 +1,6 @@
 # Next platforms
 
-Status: planning note, 2026-12-14, from the platform survey. First drafts of the three recommended packages exist since 2026-12-15 (`casaos/`, `qnap/`, `ugreen/`), all preliminary and checked locally only. The popularity evidence is weak (GitHub stars and market-share snippets that disagree). Effort: S is a Compose file plus a short guide, M is a store or template format that needs hosting and testing.
+Status: planning note, 2026-12-14, from the platform survey. First drafts of the three recommended packages exist since 2026-12-15 (`casaos/`, `qnap/`, `ugreen/`), all untested on their platform and checked locally only. The popularity evidence is weak (GitHub stars and market-share snippets that disagree). Effort: S is a Compose file plus a short guide, M is a store or template format that needs hosting and testing.
 
 ## Recommended order
 

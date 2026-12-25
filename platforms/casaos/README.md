@@ -1,6 +1,6 @@
 # BIND on CasaOS and ZimaOS
 
-Status: preliminary and untested, 2026-12-15. Written from documentation. Never run on CasaOS or ZimaOS. The Compose file has since been started locally with a locally built image (see "Checked locally"); it has not run on CasaOS or ZimaOS.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Written from documentation. Never run on CasaOS or ZimaOS. The Compose file has since been started locally with a locally built image (see "Checked locally"); it has not run on CasaOS or ZimaOS.
 
 This package is one Compose file with an `x-casaos` block for the generic image `starlightdaemon/bind`. You can paste it into the "customized app" screen. The same file is the starting point for a store entry later.
 
@@ -28,6 +28,8 @@ Then open `http://<device-ip>:5050`. On the first visit BIND asks for a [setup c
 
 ## Data folder and permissions
 
+**Local disk only:** the data folder must be on a disk of this NAS, not on a network share (SMB or NFS) mounted from another machine. SQLite can damage its database there.
+
 BIND keeps everything in `/app/data`, which is `/DATA/AppData/bind/data` on the device. Back that folder up. The container starts as root, gives `/app/data` to `PUID:PGID` and then drops to that user, so a folder that Docker creates as root is fine.
 
 The file passes `$PUID`, `$PGID` and `$TZ`, the same way the official Jellyfin app does. If your version does not fill them in, the value is blank, which BIND treats as not set, and it runs as 1001:1001.
@@ -40,7 +42,7 @@ On 2026-12-15 `docker-compose.yml` was run on a Linux machine with Docker, using
 - With all three left blank: also healthy, and BIND ran as its defaults, 1001:1001 and UTC, with the same data kept across `down` and `up`.
 - Nothing needed fixing. The Compose file passes `docker compose config -q`.
 
-What this proves: the container starts and keeps its data with the user IDs CasaOS and ZimaOS usually give, and blank values are harmless. What it does not prove: that custom import accepts the file, reads `x-casaos`, fills in `$PUID`, `$PGID` and `$TZ`, or shows the icon. The package stays preliminary.
+What this proves: the container starts and keeps its data with the user IDs CasaOS and ZimaOS usually give, and blank values are harmless. What it does not prove: that custom import accepts the file, reads `x-casaos`, fills in `$PUID`, `$PGID` and `$TZ`, or shows the icon. The package stays untested on this platform.
 
 ## Checklist for a test on ZimaOS or CasaOS (or a virtual machine)
 

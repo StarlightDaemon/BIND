@@ -379,3 +379,48 @@ def test_guides_advise_one_trusted_proxy_address():
                 assert "/" not in entry or entry.endswith(("/32", "/128")), f"{rel(path)}: {entry}"
     advice = section(read(DOCS / "CONFIGURATION.md"), "Trusted Proxies (`BIND_TRUSTED_PROXIES`)")
     assert "one address" in advice and "not a whole range" in advice
+
+
+UNTESTED = "untested on this platform"
+EMULATED = "tested by emulation only"
+PLATFORM_GUIDES = [p for p in INSTALL_GUIDES if p.parent not in (ROOT, PLATFORMS / "generic")]
+
+
+def test_every_platform_restarts_bind_after_a_failure():
+    """BIND stops when one of its two processes fails and relies on Docker to start it again."""
+    unraid = ET.parse(PLATFORMS / "unraid" / "bind.xml").getroot()
+    assert "--restart=unless-stopped" in unraid.findtext("ExtraParams").split()
+    assert "--restart=unless-stopped" in read(PLATFORMS / "unraid" / "README.md")
+    mos = json.loads(read(MOS_DOCKER))
+    assert "--restart=unless-stopped" in mos["extra_parameters"].split()
+    for path in COMPOSE_FILES:
+        assert re.search(r"^\s+restart: unless-stopped$", read(path), re.MULTILINE), rel(path)
+
+
+@pytest.mark.parametrize(
+    "path", [*INSTALL_GUIDES, DOCS / "CONFIGURATION.md", DOCS / "MIGRATION.md"], ids=rel
+)
+def test_guides_ask_for_a_local_disk(path):
+    text = " ".join(read(path).split())
+    assert re.search(r"local disk only", text, re.IGNORECASE), rel(path)
+    assert re.search(r"network (?:folder|share)", text, re.IGNORECASE), rel(path)
+
+
+@pytest.mark.parametrize("path", PLATFORM_GUIDES, ids=rel)
+def test_platform_guides_open_with_their_label(path):
+    opening = "\n".join(read(path).splitlines()[:6]).lower()
+    # Changes to "tested on <version>" only after a trial on the real platform.
+    assert UNTESTED in opening, rel(path)
+    assert EMULATED in read(path).lower(), rel(path)
+
+
+@pytest.mark.parametrize("path", [ROOT / "README.md", PLATFORMS / "README.md"], ids=rel)
+def test_status_tables_use_the_same_labels(path):
+    text = read(path)
+    for name in ("Unraid", "TrueNAS", "OpenMediaVault", "Synology", "MOS", "CasaOS", "QNAP"):
+        (row,) = re.findall(rf"^\| {name}[^\n]*", text, re.MULTILINE)
+        assert UNTESTED in row.lower(), row
+    (row,) = re.findall(r"^\| UGREEN[^\n]*", text, re.MULTILINE)
+    assert UNTESTED in row.lower()
+    assert EMULATED in text.lower()
+    assert "preliminary" not in text.lower()

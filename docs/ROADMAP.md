@@ -70,16 +70,16 @@ One platform at a time, each in its own `platforms/<name>/` folder with its pack
 
 | Platform | Package form | Status | Notes and research to do |
 | --- | --- | --- | --- |
-| Unraid | Community Applications XML template | Preliminary; can be tested on real hardware | `platforms/unraid/` has the template (Unraid's usual IDs 99/100 through `PUID`/`PGID`, appdata path default) and a first-draft icon. |
-| TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Preliminary | `platforms/truenas-ce/`. A catalog entry needs a fixed version tag first. |
-| OpenMediaVault | Compose file for the Compose plugin | Preliminary | `platforms/openmediavault/`. |
-| Synology DSM | Container Manager project (Compose) | Preliminary | `platforms/synology-dsm/`. ARM models need the arm64 image. |
-| MOS | MOS Hub template | Preliminary | `platforms/mos/`. The template format is not confirmed on MOS, which is young and still changing. |
-| CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro | Compose file (with an `x-casaos` block for CasaOS/ZimaOS) | Preliminary | `platforms/casaos/`, `platforms/qnap/`, `platforms/ugreen/`. Other candidates (umbrelOS, TerraMaster, ASUSTOR) are in `platforms/NEXT.md`. |
+| Unraid | Community Applications XML template | Untested on this platform; the trial on real hardware is next | `platforms/unraid/` has the template (Unraid's usual IDs 99/100 through `PUID`/`PGID`, appdata path default) and a first-draft icon. |
+| TrueNAS Community Edition | Custom app (Compose-style YAML) first, app catalog entry later | Untested on this platform | `platforms/truenas-ce/`. A catalog entry needs a fixed version tag first. |
+| OpenMediaVault | Compose file for the Compose plugin | Untested on this platform | `platforms/openmediavault/`. |
+| Synology DSM | Container Manager project (Compose) | Untested on this platform | `platforms/synology-dsm/`. ARM models need the arm64 image. |
+| MOS | MOS Hub template | Untested on this platform | `platforms/mos/`. The template format is not confirmed on MOS, which is young and still changing. |
+| CasaOS/ZimaOS, QNAP Container Station, UGREEN UGOS Pro | Compose file (with an `x-casaos` block for CasaOS/ZimaOS) | Untested on this platform | `platforms/casaos/`, `platforms/qnap/`, `platforms/ugreen/`. Other candidates (umbrelOS, TerraMaster, ASUSTOR) are in `platforms/NEXT.md`. |
 
 A package here is separate from a listing in a platform's app store. What each store needs first (a fixed version tag, arm64, a repository of its own, a test on real hardware) is summarised in `platforms/NEXT.md`; every submission is the owner's step.
 
-**Preliminary** means built from the platform's documentation and not yet run on that platform. Since 2026-12-15 every package has also been started locally under its platform's usual user IDs and folder ownership ("checked locally" in `platforms/README.md`), which is not the same thing. A preliminary package says so at the top of its guide and stays that way until someone confirms it on real hardware.
+**Untested on this platform** means built from the platform's documentation and not yet run on that platform. Since 2026-12-15 every package has also been started locally under its platform's usual user IDs and folder ownership ("checked locally" in `platforms/README.md`), which is not the same thing. Such a package says so at the top of its guide and stays that way until someone confirms it on real hardware.
 
 ### Phase 5: hand-off to a download client [P5] (later, not designed)
 
@@ -96,7 +96,7 @@ v1.0 through v2.2.0 are the native-install era. Whether to withdraw them from th
 ## Open questions
 
 1. Withdraw or keep the old releases (see above).
-2. Which preliminary platform packages to validate after Unraid.
+2. Which untested platform packages to validate after Unraid.
 3. Whether to mirror the image to GitHub Container Registry.
 4. Frontend tests (F6) are still deferred; a container smoke test does not replace them.
 

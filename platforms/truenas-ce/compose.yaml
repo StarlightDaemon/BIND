@@ -1,5 +1,5 @@
 # BIND for TrueNAS Community Edition, "Install via YAML".
-# PRELIMINARY: written from documentation, never run on TrueNAS.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on TrueNAS.
 # The app name comes from the Name field in the TrueNAS form. No top-level name:.
 services:
   bind:

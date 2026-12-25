@@ -109,6 +109,8 @@ ok "healthy"
 curl -fsS "http://127.0.0.1:$hostport/health" >/dev/null && ok "/health answers on the published port" || bad "/health"
 stop_timeout=$(docker inspect --format '{{.Config.StopTimeout}}' "$name")
 [[ $stop_timeout == 120 ]] && ok "stop time from Extra Parameters is 120 seconds" || bad "stop time: $stop_timeout"
+restart=$(docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' "$name")
+[[ $restart == unless-stopped ]] && ok "Docker restarts the container after a failure" || bad "restart policy: $restart"
 # tini (process 1) stays root by design; the check's own sh and cat are skipped.
 users=$(docker exec "$name" sh -c 'for p in /proc/[0-9]*; do awk "/^Name:/{n=\$2} /^Uid:/{print n, \$2}" $p/status; done' \
     | awk '$1!="tini" && $1!="sh" && $1!="cat" {print $2}' | sort -u | tr '\n' ' ')

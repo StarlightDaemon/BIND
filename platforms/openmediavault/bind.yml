@@ -1,6 +1,6 @@
 ---
 # Date: 2026-12-14
-# PRELIMINARY: written from documentation, never run on OpenMediaVault.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on OpenMediaVault.
 # https://github.com/StarlightDaemon/BIND
 # https://hub.docker.com/r/starlightdaemon/bind
 # Needs: Services > Compose > Settings > Data shared folder set (CHANGE_TO_COMPOSE_DATA_PATH).

@@ -1,5 +1,5 @@
 # BIND for UGREEN UGOS Pro (Docker app > Project > Create).
-# PRELIMINARY: written from documentation, never run on a UGREEN NAS.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on a UGREEN NAS.
 # No healthcheck override, no app settings.
 services:
   bind:

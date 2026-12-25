@@ -1,6 +1,6 @@
 # BIND on UGREEN UGOS Pro
 
-Status: preliminary, 2026-12-15; checked locally the same day (see "Checked locally"). Written from documentation, guides and forum posts. Never run on a UGREEN NAS.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Checked locally on 2026-12-15 (see "Checked locally"). Written from documentation, guides and forum posts. Never run on a UGREEN NAS.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Project in the UGOS Pro Docker app.
 
@@ -23,6 +23,8 @@ UGREEN's own article says relative paths such as `./data` are created inside the
 UGOS Pro's own web interface uses 9999 (HTTP) and 9443 (HTTPS). Port 80 and 443 are taken by UGOS's web server, and 53 by its DNS service. Port 5050 is not named anywhere I found, so the file keeps it. UGREEN publishes no official port list; check with `ss -tlnp` over SSH if the project will not start. If 5050 is taken, the container is created but does not start ("address already in use" or "port is already allocated"); change only the left number, for example `"5051:5050"`.
 
 ## Folder permissions and user IDs
+
+**Local disk only:** the data folder must be on a disk of this NAS, not on a network share (SMB or NFS) mounted from another machine. SQLite can damage its database there.
 
 BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. The file leaves `PUID` and `PGID` alone because I found no UGREEN convention for them. Some users report that UGOS folders carry ACLs that block a container user, even when the screen shows the folder as accessible. If BIND stops with a message that the data folder is not writable (the container keeps restarting and the message is in its log), try one of these over SSH:
 

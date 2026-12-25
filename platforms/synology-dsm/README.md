@@ -1,6 +1,6 @@
 # BIND on Synology DSM
 
-Status: preliminary, 2026-12-14; checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and third-party guides. Never run on a Synology.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and third-party guides. Never run on a Synology.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Container Manager Project.
 
@@ -34,6 +34,8 @@ DSM uses 5000 (HTTP) and 5001 (HTTPS) for its own web interface. BIND uses 5050 
 The file uses an absolute path on purpose. Reports say relative paths such as `./data` do not work in the Project screen.
 
 ## Folder permissions (ACLs)
+
+**Local disk only:** the data folder must be on a disk of this NAS, not on a network share (SMB or NFS) mounted from another machine. SQLite can damage its database there.
 
 DSM shared folders carry Synology ACLs. Users report that a container then sees odd modes and cannot write, or that `chown` inside the container fails with "Operation not permitted".
 

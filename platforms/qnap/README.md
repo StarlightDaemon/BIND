@@ -1,6 +1,6 @@
 # BIND on QNAP Container Station
 
-Status: preliminary, 2026-12-15; checked locally the same day (see "Checked locally"). Written from documentation and community posts. Never run on a QNAP.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and community posts. Never run on a QNAP.
 
 This package is one Compose file for the generic image `starlightdaemon/bind`, for a Container Station 3 application on QTS or QuTS hero.
 
@@ -21,6 +21,8 @@ The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing
 QNAP uses 8080 and 443 (NAS web), 80 (web server), 5000 and 5001 (WebDAV), 5002 to 5005 and 5100 (AMIZcloud), 5027 to 5029 (Qsirch), and 2376, 6443 and 61000 to 62000 for Container Station. 5050 is not in QNAP's published list, so the file keeps it. Other apps you installed may still use it. If another service already uses it, the application is created but the container does not start (it stays in the "Created" state with "address already in use" or "port is already allocated" in its log or error message); change only the left number, for example `"5051:5050"`.
 
 ## Folder permissions and user IDs
+
+**Local disk only:** the data folder must be on a disk of this NAS, not on a network share (SMB or NFS) mounted from another machine. SQLite can damage its database there.
 
 BIND runs as 1001:1001 by default. The container starts as root, gives `/app/data` to that user and then drops to it. This file leaves `PUID` and `PGID` alone because QNAP has no clear convention: community posts disagree (the `admin` account is reported as 0:0, linuxserver's QNAP guide uses a separate user such as 500:100). If the change of owner is refused and BIND stops with a message that the data folder is not writable, find a user's numbers with `id <username>` over SSH (the container keeps restarting and the message is in its log), then either set `PUID` and `PGID` in the file, or set the owner once with `chown -R 1001:1001 /share/Container/bind/data`.
 

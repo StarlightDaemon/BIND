@@ -86,7 +86,7 @@ It also tells BIND which address the web page is opened at. Every save or sign-i
 The port is not a setting. The container always listens on 5050. Change the host side of the port mapping, for example `-p 8080:5050`.
 
 ### Database path (`BIND_DB_PATH`)
-The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage at `/app/data`. The folder must be local and writable by the container user (see [Container settings](#container-settings)), on a filesystem that supports SQLite locking.
+The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage at `/app/data`. **Local disk only:** the folder must be on a disk of the machine that runs Docker, not on a network share (SMB or NFS), where SQLite can damage the database. It must be writable by the container user (see [Container settings](#container-settings)).
 
 ### Circuit Breaker Settings
 Fine-tune Cloudflare resilience:

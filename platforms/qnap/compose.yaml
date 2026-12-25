@@ -1,5 +1,5 @@
 # BIND for QNAP Container Station 3 (Applications > Create).
-# PRELIMINARY: written from documentation, never run on a QNAP.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on a QNAP.
 # Kept simple for an older Compose: no name:, no version:, no healthcheck, no .env file.
 services:
   bind:

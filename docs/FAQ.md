@@ -19,9 +19,9 @@ BIND archives publicly available metadata (magnet links), which is legal. Howeve
 ## Installation
 
 ### What are the system requirements?
-- A machine that runs Docker (or a NAS operating system with Docker support) on an amd64 (Intel/AMD) processor. ARM (arm64) builds exist as `edge` and as 3.0.0 release candidates, checked in an emulator only; `latest` gets arm64 with the 3.0.0 release.
-- Roughly 300 MB of disk for the image, plus the data volume. About 150 MB of RAM in use.
-- Supported platforms are NAS operating systems (Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS, CasaOS/ZimaOS, QNAP and UGREEN). Their install packages are in [`platforms/`](../platforms/README.md); all are preliminary, which means checked on a test machine but not yet confirmed on the real platform. Anything else that runs Docker should work but is unsupported. See the [roadmap](ROADMAP.md).
+- A machine that runs Docker (or a NAS operating system with Docker support) on an amd64 (Intel/AMD) processor. ARM (arm64) builds exist as `edge` and as 3.0.0 release candidates, tested by emulation only; `latest` gets arm64 with the 3.0.0 release.
+- Roughly 300 MB of disk for the image, plus the data volume. The data must be on a local disk only, not on a network share. About 150 MB of RAM in use.
+- Supported platforms are NAS operating systems (Unraid, TrueNAS Community Edition, OpenMediaVault, Synology DSM, MOS, CasaOS/ZimaOS, QNAP and UGREEN). Their install packages are in [`platforms/`](../platforms/README.md); all are untested on their platform, which means checked on a test machine but not yet confirmed on the real one. Anything else that runs Docker should work but is unsupported. See the [roadmap](ROADMAP.md).
 
 ### Can I run this on Windows/Mac?
 Yes, through Docker Desktop, which runs Linux containers. This is unsupported but should work.

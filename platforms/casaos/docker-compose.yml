@@ -1,5 +1,5 @@
 # BIND for CasaOS and ZimaOS (custom install / import, or a store later).
-# PRELIMINARY: written from documentation, never run on CasaOS or ZimaOS.
+# UNTESTED ON THIS PLATFORM: written from documentation, never run on CasaOS or ZimaOS.
 name: bind
 services:
   bind:

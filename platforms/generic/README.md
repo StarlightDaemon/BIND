@@ -1,6 +1,6 @@
 # BIND on any Docker host
 
-Status: preliminary and untested as a package, 2026-12-14. The image itself is smoke-tested on the development branch. This Compose file has not been run on every kind of host.
+Status: untested as a package on real servers, 2026-12-14. ARM: **tested by emulation only**. The image itself is smoke-tested on the development branch. This Compose file has not been run on every kind of host.
 
 This is the plain way to run BIND: pull the one image and start it. Use a Linux Docker host with Docker Compose and a matching image architecture. For hosts that are not NAS systems (a Linux server, a VM, a mini PC) it is unsupported but expected to work. The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing, [choose an arm64 image](../README.md#choosing-an-image) before starting the project.
 
@@ -17,6 +17,8 @@ Open `http://<host-ip>:5050`. On the first visit BIND asks for a [setup code](..
 ## Data folder
 
 BIND keeps everything (database, settings, credentials, logs) in `/app/data`. The file uses a named volume, which Compose names `<project>_bind_data` (with the folder above, `bind_bind_data`). The repository's own `docker-compose.yml`, which builds from source, uses `<project>_data` instead. To move an installation between the two files, follow [Switching Compose files](../../docs/MIGRATION.md#switching-between-the-source-build-and-the-published-image-compose-file); a plain switch starts empty. To use a host folder instead, switch the two lines marked in the file.
+
+**Local disk only:** the volume or folder must be on a disk of the machine that runs Docker, not on a network share (SMB or NFS). SQLite can damage its database there.
 
 With a host folder:
 

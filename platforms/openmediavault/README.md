@@ -1,6 +1,6 @@
 # BIND on OpenMediaVault
 
-Status: preliminary, 2026-12-14; checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and the plugin's source. Never run on OpenMediaVault.
+Status: **untested on this platform** (ARM: **tested by emulation only**). Checked locally on 2026-12-15 (see "Checked locally"). Written from documentation and the plugin's source. Never run on OpenMediaVault.
 
 This package provides a Compose file and example environment settings for the **openmediavault-compose** plugin (omv-extras), for the generic image `starlightdaemon/bind`. Until 3.0.0 ships, `latest` is amd64 only. The `edge` image and 3.0.0 release candidates also support arm64 under emulation. Physical ARM testing is pending.
 
@@ -23,6 +23,8 @@ This package provides a Compose file and example environment settings for the **
 
 4. Optionally set `TZ` once in **Edit global environment file**. It defaults to `Etc/UTC`.
 5. Click **Check**, then **Up**. Open `http://<nas-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Services > Compose > Files**, the log action, or run `docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
+
+**Local disk only:** the data folder must be on a disk of this NAS, not on a network share (SMB or NFS) mounted from another machine. SQLite can damage its database there.
 
 The data is stored in `<Data shared folder>/bind/data`. The path is absolute on purpose. The plugin's backup skips relative `./` mounts. The `# BACKUP` comment on the volume line includes it in backups (the default size limit is 1 GB per volume).
 
