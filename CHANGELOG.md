@@ -30,6 +30,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - Hide ambiguous proxy addresses in cooldown warnings. An unescaped slash, question mark or hash in a password could expose part of it.
 - Stop flat-file imports on read errors and report skipped nonblank lines without logging their contents.
 - Keep the daemon running if SQLite cannot record scrape history. Filter characters that could make older titles break the RSS feed.
+- Read a source feed that has small XML flaws, such as a bare `&` or a blank line at the start. One flaw no longer hides every item. A feed that was cut off on the way is still reported as a failure.
 
 ### Upgrade notes
 

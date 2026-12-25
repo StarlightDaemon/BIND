@@ -5,9 +5,11 @@ import random
 import re
 import time
 import xml.etree.ElementTree as ET
+from html.entities import html5
 from typing import Any
 
 from bs4 import BeautifulSoup
+from lxml import etree as lxml_etree  # type: ignore[import-untyped]
 
 from src.config_manager import LiveConfig
 from src.core.egress_manager import EgressManager, FetchExhausted, get_source_response, source_url
@@ -17,6 +19,57 @@ logger = logging.getLogger("Scraper")
 
 # Root elements of an RSS 2.0 (``rss``) or RSS 1.0 (``rdf:RDF``) document.
 _FEED_ROOTS = ("rss", "RDF")
+
+_CDATA = re.compile(r"(<!\[CDATA\[.*?\]\]>)", re.DOTALL)
+_FEED_END = re.compile(r"</(?:[\w.-]+:)?(?:rss|RDF)\s*>")
+_ITEM_TAG = re.compile(r"</?(?:[\w.-]+:)?item\b")
+_AMPERSAND = re.compile(r"&(?:(#\d+|#[xX][0-9a-fA-F]+)|(\w+));|&")
+_XML_ENTITIES = ("amp", "lt", "gt", "quot", "apos")
+
+
+def _feed_is_complete(text: str) -> bool:
+    """True when the feed's own closing tag follows its last item."""
+    markup = _CDATA.sub("", text)
+    ends = [match.end() for match in _FEED_END.finditer(markup)]
+    return bool(ends) and not _ITEM_TAG.search(markup, ends[-1])
+
+
+def _repair_ampersand(match: re.Match[str]) -> str:
+    """Keep a valid reference, resolve an HTML one, escape a bare ampersand."""
+    reference, name = match.group(1), match.group(2)
+    if reference or name in _XML_ENTITIES:
+        return match.group(0)
+    if name and f"{name};" in html5:
+        return html5[f"{name};"]
+    return "&amp;" + match.group(0)[1:]
+
+
+def parse_feed(text: str) -> Any | None:
+    """The feed's root element, or None when it is not a complete XML document.
+
+    Real feeds carry small flaws (a bare ``&``, a control character, a line
+    before the declaration), and one of them must not hide every item. When
+    strict reading fails, a feed that has its closing tag is read again by a
+    parser that skips what it cannot use. A feed without its closing tag was
+    cut off on the way, which must not pass for a quiet day.
+    """
+    text = text.lstrip("\ufeff \t\r\n")
+    try:
+        return ET.fromstring(text)
+    except ET.ParseError as error:
+        if not _feed_is_complete(text):
+            return None
+        logger.warning("The source feed is not valid XML (%s); reading what is usable.", error)
+    parts = _CDATA.split(text)
+    # Every second part is a CDATA section, where an ampersand is only text.
+    parts[::2] = [_AMPERSAND.sub(_repair_ampersand, part) for part in parts[::2]]
+    parser = lxml_etree.XMLParser(
+        recover=True, resolve_entities=False, no_network=True, load_dtd=False, encoding="utf-8"
+    )
+    try:
+        return lxml_etree.fromstring("".join(parts).encode("utf-8", "replace"), parser)
+    except lxml_etree.XMLSyntaxError:
+        return None
 
 
 class FeedUnavailable(Exception):
@@ -211,11 +264,8 @@ class BindScraper:
         if xml is None:
             return self._feed_error(FeedUnavailable.UNAVAILABLE, rss_url, raise_on_error)
 
-        # A recovery parser can turn a truncated response into a quiet run.
-        # Require a complete RSS document before reporting an empty feed.
-        try:
-            root = ET.fromstring(xml)
-        except ET.ParseError:
+        root = parse_feed(xml)
+        if root is None:
             return self._feed_error(FeedUnavailable.MALFORMED, rss_url, raise_on_error)
         kind = root.tag.rsplit("}", 1)[-1]
         if kind not in _FEED_ROOTS or (kind == "rss" and root.find("{*}channel") is None):
