@@ -23,42 +23,102 @@ os.environ.setdefault("SCRAPING_ENABLED", "true")
 
 
 def _on_this_machine(host) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
     return str(host).strip("[]") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
-@pytest.fixture(autouse=True)
-def only_this_machine(monkeypatch):
-    """Fail any request that would leave this machine, above all one to the source site.
+# Every contact with another machine that the guard below refused. The code
+# under test may catch the refusal like any network error, so raising is not
+# enough: a test that leaves an entry here fails, and so does the whole run.
+_blocked: list[str] = []
+
+
+def _refuse(contact: str) -> None:
+    _blocked.append(contact)
+    raise AssertionError(f"A test tried to {contact}")
+
+
+def _guard_the_network() -> None:
+    """Refuse any request that would leave this machine, above all one to the source site.
 
     curl_cffi opens its own connections in C, so its requests are checked by
     address before they start; everything else goes through Python's resolver
-    and sockets.
+    and sockets. The guard stays for the whole run, so a thread that outlives
+    its test is still held back.
     """
     from curl_cffi import requests as curl_requests
 
-    real_request = curl_requests.Session.request
-    real_getaddrinfo = socket.getaddrinfo
-    real_connect = socket.socket.connect
+    def check_requests(session_class):
+        real_request = session_class.request
 
-    def request(self, method, url, *args, **kwargs):
-        for address in (url, kwargs.get("proxy")):
-            if address and not _on_this_machine(urlsplit(address).hostname):
-                raise AssertionError(f"A test tried to contact {address}")
-        return real_request(self, method, url, *args, **kwargs)
+        def request(self, method, url, *args, **kwargs):
+            proxies = [kwargs.get("proxy"), *(kwargs.get("proxies") or {}).values()]
+            for address in (url, *proxies):
+                if address and not _on_this_machine(urlsplit(address).hostname):
+                    _refuse(f"contact {address}")
+            return real_request(self, method, url, *args, **kwargs)
 
-    def getaddrinfo(host, *args, **kwargs):
-        if host is not None and not _on_this_machine(host):
-            raise AssertionError(f"A test tried to look up {host}")
-        return real_getaddrinfo(host, *args, **kwargs)
+        session_class.request = request
 
-    def connect(self, address):
-        if self.family in (socket.AF_INET, socket.AF_INET6) and not _on_this_machine(address[0]):
-            raise AssertionError(f"A test tried to connect to {address[0]}")
-        return real_connect(self, address)
+    check_requests(curl_requests.Session)
+    check_requests(curl_requests.AsyncSession)
 
-    monkeypatch.setattr(curl_requests.Session, "request", request)
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    monkeypatch.setattr(socket.socket, "connect", connect)
+    def check_lookup(name):
+        real = getattr(socket, name)
+
+        def lookup(host, *args, **kwargs):
+            if host is not None and not _on_this_machine(host):
+                _refuse(f"look up {host}")
+            return real(host, *args, **kwargs)
+
+        setattr(socket, name, lookup)
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex"):
+        check_lookup(name)
+
+    def check_address(name):
+        real = getattr(socket.socket, name)
+
+        def reach(self, *args):
+            # sendto() takes the address last, after the data and any flags.
+            address = args[-1]
+            if self.family in (socket.AF_INET, socket.AF_INET6) and not _on_this_machine(
+                address[0]
+            ):
+                _refuse(f"connect to {address[0]}")
+            return real(self, *args)
+
+        setattr(socket.socket, name, reach)
+
+    for name in ("connect", "connect_ex", "sendto"):
+        check_address(name)
+
+
+_guard_the_network()
+
+
+@pytest.fixture
+def blocked_contacts():
+    """What the guard refused so far. A test of the guard itself clears the list."""
+    return _blocked
+
+
+@pytest.fixture(autouse=True)
+def only_this_machine():
+    """Fail a test that tried to contact another machine, even if the code hid the error."""
+    yield
+    if _blocked:
+        contacts = "; ".join(_blocked)
+        _blocked.clear()
+        pytest.fail(f"The code under test tried to {contacts}")
+
+
+def pytest_sessionfinish(session):
+    """A contact outside any test, or from a thread that ran on, fails the run as well."""
+    if _blocked:
+        print(f"\nBlocked outside a test: {'; '.join(_blocked)}", file=sys.stderr)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)
