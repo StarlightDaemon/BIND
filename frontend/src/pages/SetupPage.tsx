@@ -101,9 +101,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
   const [error,    setError]   = useState('');
   const [loading,  setLoading] = useState(false);
 
-  const finish = (notice: string) => {
+  const finish = (notice: string, tone: 'success' | 'warning' = 'success') => {
     setFields(EMPTY);
-    showNotice(notice);
+    showNotice(notice, tone);
     onSetupComplete?.();
     navigate('/login');
   };
@@ -122,8 +122,9 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
     }
     setLoading(true);
     try {
-      await setup.create(fields.code, fields.username, fields.password, fields.confirm);
-      finish('Account created. Sign in with your new account.');
+      const { message } = await setup.create(fields.code, fields.username, fields.password, fields.confirm);
+      const created = 'Account created. Sign in with your new account.';
+      finish(message ? `${created} ${message}` : created, message ? 'warning' : 'success');
     } catch (err) {
       // The account may exist although this page did not hear so: the
       // reply was lost, or an earlier try went through. Ask before saying

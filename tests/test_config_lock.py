@@ -208,11 +208,11 @@ def test_overlapping_saves_keep_both_changes(app_with_config, manager, monkeypat
     second_waiting = flag_when_waiting(monkeypatch, manager, "second")
     real_write = manager.write_config
 
-    def gated_write(settings):
+    def gated_write(settings, changed=None):
         if threading.current_thread().name == "first":
             first_writing.set()
             second_waiting.wait(WAIT_S)
-        return real_write(settings)
+        return real_write(settings, changed)
 
     monkeypatch.setattr(manager, "write_config", gated_write)
     results = {}

@@ -675,6 +675,8 @@ def daemon(interval: int | None, db_path: str) -> None:
             "Nothing is collected until an administrator account exists. "
             "Finish setup on the web page with the setup code from the container log."
         )
+    elif live_config.proxy_problem() is not None:
+        logger.info("Nothing is collected until the proxy setting is corrected or removed.")
     else:
         logger.info(
             "Scraping is disabled (SCRAPING_ENABLED=false). "

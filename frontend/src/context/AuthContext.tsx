@@ -46,10 +46,11 @@ interface AuthContextValue extends AuthState {
   // The server has already ended this browser's session (password changed,
   // signed out everywhere); show the sign-in page with this sentence.
   signedOut:   (notice: string) => void;
-  // A good-news sentence for the sign-in page (the account was created).
+  // A sentence for the sign-in page (the account was created), as good news
+  // unless the tone says otherwise.
   // Kept here, not in the navigation state, because the redirect to the
   // sign-in page that follows setup does not carry navigation state.
-  showNotice:  (notice: string) => void;
+  showNotice:  (notice: string, tone?: AuthState['noticeTone']) => void;
   clearNotice: () => void;
 }
 
@@ -195,7 +196,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: '' })), []);
   const showNotice  = useCallback(
-    (notice: string) => setState((s) => ({ ...s, notice, noticeTone: 'success' })), [],
+    (notice: string, tone: AuthState['noticeTone'] = 'success') =>
+      setState((s) => ({ ...s, notice, noticeTone: tone })), [],
   );
   const refreshNow  = useCallback(() => refresh(), [refresh]);
 

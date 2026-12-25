@@ -181,7 +181,9 @@ class TestSettingsRoute:
         assert response.is_json
 
     def test_settings_post_save_success(self, client, monkeypatch):
-        monkeypatch.setattr("src.rss_server.config_manager.write_config", lambda cfg: (True, ""))
+        monkeypatch.setattr(
+            "src.rss_server.config_manager.write_config", lambda cfg, changed=None: (True, "")
+        )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
         response = client.post(
@@ -196,7 +198,8 @@ class TestSettingsRoute:
 
     def test_settings_post_write_fails(self, client, monkeypatch):
         monkeypatch.setattr(
-            "src.rss_server.config_manager.write_config", lambda cfg: (False, "write err")
+            "src.rss_server.config_manager.write_config",
+            lambda cfg, changed=None: (False, "write err"),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -577,7 +580,7 @@ class TestSetupRoute:
         written = {}
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: written.update(cfg) or (True, "ok"),
+            lambda cfg, changed=None: written.update(cfg) or (True, "ok"),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -737,7 +740,9 @@ class TestSetupRouteAdditional:
             "src.rss_server.save_credentials",
             lambda u, p, ip="": (False, "Failed to save credentials."),
         )
-        monkeypatch.setattr("src.rss_server.config_manager.write_config", lambda cfg: (True, "ok"))
+        monkeypatch.setattr(
+            "src.rss_server.config_manager.write_config", lambda cfg, changed=None: (True, "ok")
+        )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
         resp = client.post(
@@ -753,7 +758,7 @@ class TestSetupRouteAdditional:
         monkeypatch.setattr("src.rss_server.save_credentials", lambda u, p, ip="": (True, "ok"))
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: (False, "disk full"),
+            lambda cfg, changed=None: (False, "disk full"),
         )
         with client.session_transaction() as sess:
             sess["csrf_token"] = "test-token"
@@ -779,7 +784,7 @@ class TestScrapingEnableRoute:
         written = []
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: written.append(cfg) or (True, "ok"),
+            lambda cfg, changed=None: written.append(cfg) or (True, "ok"),
         )
         resp = self._post(client)
         assert resp.status_code == 409
@@ -803,7 +808,7 @@ class TestScrapingEnableRoute:
         )
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: (False, "write error"),
+            lambda cfg, changed=None: (False, "write error"),
         )
         resp = self._post(client)
         assert resp.status_code == 400
@@ -816,7 +821,7 @@ class TestScrapingEnableRoute:
         )
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: (True, "ok"),
+            lambda cfg, changed=None: (True, "ok"),
         )
         monkeypatch.setattr("src.rss_server.get_data_dir", lambda: str(tmp_path))
 
@@ -841,7 +846,7 @@ class TestScrapingEnableRoute:
         )
         monkeypatch.setattr(
             "src.rss_server.config_manager.write_config",
-            lambda cfg: (written.update(cfg), (True, "ok"))[1],
+            lambda cfg, changed=None: (written.update(cfg), (True, "ok"))[1],
         )
         monkeypatch.setattr("src.rss_server.get_data_dir", lambda: str(tmp_path))
         resp = self._post(client)
@@ -1037,7 +1042,7 @@ class TestCookieSecureConfig:
         def fake_read_config():
             return {"BIND_COOKIE_SECURE": "true"}
 
-        def fake_write_config(cfg):
+        def fake_write_config(cfg, changed=None):
             captured.update(cfg)
             return True, "ok"
 

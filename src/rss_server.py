@@ -1022,7 +1022,12 @@ def api_setup() -> Any:
                 return _setup_already_complete()
             initial_config = config_manager.read_config()
             initial_config["SCRAPING_ENABLED"] = "false"
-            write_ok, write_msg = config_manager.write_config(initial_config)
+            # An old setting that is not valid stays as it is and blocks
+            # nothing here; the new owner is told which one it is.
+            invalid = list(config_manager.invalid_settings().values())
+            write_ok, write_msg = config_manager.write_config(
+                initial_config, changed=("SCRAPING_ENABLED",)
+            )
             if write_ok:
                 success, message = save_credentials(username, password, ip=get_client_ip(request))
     except (ConfigLockError, ConfigUnreadable) as e:
@@ -1036,7 +1041,19 @@ def api_setup() -> Any:
         ), 500
     if not success:
         return jsonify({"error": message}), 400
-    return jsonify({"ok": True})
+    if not invalid:
+        return jsonify({"ok": True})
+    for problem in invalid:
+        logger.warning("A setting in %s is not valid: %s", config_manager.config_path, problem)
+    return jsonify(
+        {
+            "ok": True,
+            "warnings": invalid,
+            "message": "Some settings in config.env are not valid: "
+            + " ".join(invalid)
+            + " Correct them on the Settings page or in the file before you start collecting.",
+        }
+    )
 
 
 # =============================================================================
@@ -1308,7 +1325,7 @@ def api_settings_post() -> Any:
             new_config, problem = _merge_settings(config_manager.read_config(), data, changed)
             if problem is not None:
                 return jsonify({"ok": False, "message": problem + " Nothing was saved."}), 400
-            write_success, write_message = config_manager.write_config(new_config)
+            write_success, write_message = config_manager.write_config(new_config, changed)
     except ConfigLockError as e:
         return _settings_busy(e)
     if not write_success:
@@ -1343,6 +1360,14 @@ def api_settings_post() -> Any:
 @app.route("/api/scraping/enable", methods=["POST"])
 @requires_session_auth
 def api_scraping_enable() -> Any:
+    proxy_problem = live_config.proxy_problem()
+    if proxy_problem is not None and live_config.problem() is None:
+        return jsonify(
+            {
+                "ok": False,
+                "message": f"{proxy_problem} BIND collects nothing until it is corrected or removed.",
+            }
+        ), 409
     # A value set on the container wins over the settings file, so writing
     # the file could not switch scraping on. Say so instead of claiming it.
     if (
@@ -1364,7 +1389,9 @@ def api_scraping_enable() -> Any:
             if current["SCRAPING_ENABLED"] == "true":
                 return jsonify({"ok": True, "message": "Scraping is already enabled."})
             current["SCRAPING_ENABLED"] = "true"
-            write_success, write_message = config_manager.write_config(current)
+            write_success, write_message = config_manager.write_config(
+                current, changed=("SCRAPING_ENABLED",)
+            )
     except ConfigLockError as e:
         return _settings_busy(e)
     if not write_success:

@@ -676,6 +676,38 @@ class AccountFlowTests(Forms23Case):
         expect(page.get_by_text(reason)).to_be_visible()
         expect(page.get_by_label("Username")).to_have_value("owner_1")
 
+    def test_setup_names_old_settings_that_are_not_valid(self) -> None:
+        message = (
+            "Some settings in config.env are not valid: SCRAPE_INTERVAL must be between 15 "
+            "and 1440."
+        )
+        created: list[bool] = []
+
+        def create(route: Route) -> None:
+            created.append(True)
+            route.fulfill(json={"ok": True, "warnings": ["x"], "message": message})
+
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(json=me_body(authenticated=False)),
+                ("GET", "/api/setup/status"): lambda r: r.fulfill(
+                    json={"setup_complete": bool(created)}
+                ),
+                ("POST", "/api/setup"): create,
+            }
+        )
+        page = self.page
+        self.goto("/setup")
+        page.get_by_label("Setup code").fill("abcd-efgh-jkmn")
+        page.get_by_label("Username").fill("owner_1")
+        page.get_by_label("Password", exact=True).fill(PASSWORD)
+        page.get_by_label("Confirm Password").fill(PASSWORD)
+        page.get_by_role("button", name="Create Account").click()
+        expect(
+            page.get_by_text(f"Account created. Sign in with your new account. {message}")
+        ).to_be_visible()
+        expect(page).to_have_url(re.compile(r"/login$"))
+
     def test_setup_that_could_not_save_shows_the_reason(self) -> None:
         reason = "The account was not created, because the settings could not be saved: disk full"
         self.serve(

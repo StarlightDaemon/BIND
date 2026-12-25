@@ -62,6 +62,11 @@ docker exec bind ls -lh /app/data/bind.db
 ```
 Before the administrator account exists BIND collects nothing (see [Setup asks for a code](#setup-asks-for-a-code)). Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
 
+If the log says that `BIND_PROXY` or `BIND_PROXIES` "is not a valid proxy URL", BIND collects nothing until you correct or remove it, on the Settings page, in `config.env` in the data folder, or in the container's variables, whichever the message names.
+
+### Setup names settings that are not valid
+The account was created. `config.env` in the data folder holds an old value that BIND does not accept, for example a scrape interval below 15 minutes. It was left as it is. Correct the named settings on the Settings page, or in the file; the container log names them too.
+
 ### "The settings file ... cannot be read"
 `config.env` in the data folder is damaged, or BIND may not read it. The rest of the message in the container log says why and names the line. Until it is repaired BIND collects nothing, saves no settings and does not let more addresses in than before; after a restart that can mean "Access denied" for everyone. Fix the permissions or the line, or restore the file from a backup; no restart is needed. See [If the settings file cannot be read](CONFIGURATION.md#if-the-settings-file-cannot-be-read).
 

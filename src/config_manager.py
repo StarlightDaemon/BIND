@@ -16,12 +16,12 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
-from src.proxy_mask import mask_proxies
+from src.proxy_mask import PROXY_KEYS, mask_proxies
 
 logger = logging.getLogger("ConfigManager")
 
@@ -61,6 +61,26 @@ def scraping_on(value: str) -> bool:
     return scraping_word(value) is True
 
 
+_PROXY_SCHEMES = ("http", "https", "socks4", "socks4a", "socks5", "socks5h")
+_PROXY_HOST = re.compile(r"""(?:\[[0-9A-Fa-f:.%]+\]|[^\s:/?#\[\]"'<>\\]+)(?::[0-9]{1,5})?/?""")
+
+
+def proxies_usable(value: str) -> bool:
+    """Whether every entry of a proxy setting can name a proxy, by its form alone.
+
+    Wider than what the Settings page saves: without a scheme, or with
+    ``socks5h``, a proxy works as well.
+    """
+    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+    for entry in entries:
+        scheme, separator, rest = entry.rpartition("://")
+        if separator and scheme.lower() not in _PROXY_SCHEMES:
+            return False
+        if not _PROXY_HOST.fullmatch(rest.rpartition("@")[2]):
+            return False
+    return bool(entries)
+
+
 # What each settings file was last reported for, so that the several readers in
 # one process write one line per problem, not one each.
 _reported: dict[str, str] = {}
@@ -84,6 +104,19 @@ def _report(path: str, problem: str | None) -> None:
             "address that it did not already know as allowed.",
             problem,
         )
+
+
+# The unusable proxy setting that was last reported, for the same reason.
+_reported_proxy: str | None = None
+
+
+def _report_proxy(problem: str | None) -> None:
+    """Log an unusable proxy setting once."""
+    global _reported_proxy
+    with _reported_lock:
+        new, _reported_proxy = problem != _reported_proxy, problem
+    if new and problem is not None:
+        logger.error("%s BIND collects nothing until it is corrected or removed.", problem)
 
 
 # Lock files held by the current thread. Taking the lock again in the same
@@ -134,6 +167,8 @@ class ConfigManager:
         "BIND_AUTH_ENABLED": "boolean",
         "SCRAPING_ENABLED": "on_off",
         "BIND_COOKIE_SECURE": "boolean",
+        "BIND_ALLOWED_IPS": "cidr_list",
+        "BIND_TRUSTED_PROXIES": "cidr_list",
     }
 
     def __init__(self, config_path: str | None = None):
@@ -304,7 +339,44 @@ class ConfigManager:
         found = self.load()
         return {key: found[key] for key in self.ADMIN_KEYS if key in found}
 
-    def write_config(self, settings: dict[str, str]) -> tuple[bool, str]:
+    def invalid_settings(self) -> dict[str, str]:
+        """The settings in config.env that the Settings page would refuse, and why.
+
+        SCRAPING_ENABLED is left out: an unknown word means off. No message
+        quotes a proxy, which can hold a password.
+
+        Raises:
+            ConfigUnreadable: see :meth:`load`.
+        """
+        problems: dict[str, str] = {}
+        for key, value in self.load().items():
+            if key == "SCRAPING_ENABLED":
+                continue
+            problem = self._problem_with(key, value)
+            if problem is not None:
+                if key in PROXY_KEYS:
+                    problem = (
+                        f"{key} must be a valid, unquoted proxy URL (http/https/socks4/socks5)."
+                    )
+                problems[key] = problem
+        return problems
+
+    def _problem_with(self, key: str, value: Any) -> str | None:
+        """Why ``value`` cannot be saved for ``key``, or None when it can."""
+        # The file is parsed one KEY=value assignment per line: no quoting, no continuations.
+        if (
+            not isinstance(value, str)
+            or not all(ch.isprintable() for ch in value)
+            or value.rstrip().endswith("\\")
+            or value.lstrip().startswith(("'", '"'))
+        ):
+            return f"{key} must be a single, unquoted configuration value."
+        is_valid, error = self._validate(key, value)
+        return None if is_valid else error
+
+    def write_config(
+        self, settings: dict[str, str], changed: Collection[str] | None = None
+    ) -> tuple[bool, str]:
         """
         Write configuration to config.env file.
 
@@ -314,24 +386,20 @@ class ConfigManager:
 
         Args:
             settings: Dict of configuration values to save.
+            changed: The keys that the caller changes, when the others in
+                ``settings`` come from the file. Only these are checked, so an
+                old invalid value does not block an unrelated change; it stays
+                in the file as it is. Without it every value is checked.
 
         Returns:
             Tuple of (success: bool, message: str)
         """
-        # Validate all settings first
+        # Validate first: nothing is saved when one value is wrong.
         for key, value in settings.items():
-            # The file is parsed one KEY=value assignment per line: no quoting, no continuations.
-            if (
-                not isinstance(value, str)
-                or not all(ch.isprintable() for ch in value)
-                or value.rstrip().endswith("\\")
-                or value.lstrip().startswith(("'", '"'))
-            ):
-                return False, f"{key} must be a single, unquoted configuration value."
-            if key in self.VALIDATORS:
-                is_valid, error = self._validate(key, value)
-                if not is_valid:
-                    return False, error
+            if changed is None or key in changed:
+                problem = self._problem_with(key, value)
+                if problem is not None:
+                    return False, problem
 
         try:
             with self.locked():
@@ -558,7 +626,8 @@ class LiveConfig:
     def get(self, key: str) -> str:
         """Return the effective value for a managed key (see class docstring).
 
-        SCRAPING_ENABLED is always ``true`` or ``false``, whichever word was used.
+        SCRAPING_ENABLED is always ``true`` or ``false``, whichever word was used,
+        and ``false`` while the file or the proxy setting cannot be used.
         """
         if key == "SCRAPING_ENABLED":
             return "true" if self._scraping_on() else "false"
@@ -570,8 +639,27 @@ class LiveConfig:
         """Why config.env cannot be read now, or None when it can (or is missing)."""
         return self._look().problem
 
+    def proxy_problem(self) -> str | None:
+        """Which proxy setting in effect names no usable proxy, or None.
+
+        Nothing is collected then: the owner set a proxy, so BIND does not go on
+        without it. The message never quotes the value.
+        """
+        for key in ("BIND_PROXIES", "BIND_PROXY"):  # the list takes precedence
+            value = self.get(key)
+            if value:
+                if proxies_usable(value):
+                    return None
+                place = "set on the container" if key in self.env_snapshot else "in config.env"
+                return f"{key} ({place}) is not a valid proxy URL (http/https/socks4/socks5)."
+        return None
+
     def _scraping_on(self) -> bool:
         if self._look().problem is not None:
+            return False
+        proxy_problem = self.proxy_problem()
+        _report_proxy(proxy_problem)
+        if proxy_problem is not None:
             return False
         pinned = self.env_snapshot.get("SCRAPING_ENABLED")
         if pinned is None:
