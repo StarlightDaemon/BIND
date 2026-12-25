@@ -465,9 +465,10 @@ class TestCheckDaemonStatus:
     def test_status_unknown_on_exception(self, monkeypatch):
         from src.rss_server import check_daemon_status
 
-        monkeypatch.setattr(
-            "src.rss_server.config_manager.read_config", lambda: {"SCRAPE_INTERVAL": "not-an-int"}
-        )
+        def broken():
+            raise RuntimeError("no database")
+
+        monkeypatch.setattr("src.rss_server.store.last_heartbeat", broken)
         status, msg, mtime = check_daemon_status()
         assert status == "unknown"
         assert "Error checking daemon status" in msg

@@ -100,8 +100,12 @@ class CircuitBreaker:
     is_open: bool
 
     def __init__(
-        self, failure_threshold: int | None = None, cooldown_seconds: int | None = None
+        self,
+        failure_threshold: int | None = None,
+        cooldown_seconds: int | None = None,
+        config: LiveConfig | None = None,
     ) -> None:
+        config = config or LiveConfig()
         self.failures = 0
         # Precedence: Explicit Arg > LiveConfig (process-start env > config.env
         # > default). Read at instance creation — config.env is no longer
@@ -109,12 +113,12 @@ class CircuitBreaker:
         self.threshold = (
             failure_threshold
             if failure_threshold is not None
-            else LiveConfig().get_int("CIRCUIT_BREAKER_THRESHOLD")
+            else config.get_int("CIRCUIT_BREAKER_THRESHOLD")
         )
         self.cooldown = (
             cooldown_seconds
             if cooldown_seconds is not None
-            else LiveConfig().get_int("CIRCUIT_BREAKER_COOLDOWN")
+            else config.get_int("CIRCUIT_BREAKER_COOLDOWN")
         )
 
         self.last_failure: float | None = None
@@ -150,14 +154,18 @@ class BindScraper:
     # Network Configuration
     REQUEST_TIMEOUT = 30  # seconds - prevents indefinite hangs
 
-    def __init__(self, egress_manager: EgressManager | None = None) -> None:
-        self.circuit_breaker = CircuitBreaker()
-        config = LiveConfig()
+    def __init__(
+        self, egress_manager: EgressManager | None = None, config: LiveConfig | None = None
+    ) -> None:
+        # The daemon passes its own view of the settings, so that both always
+        # agree, also while the settings file cannot be read.
+        config = config or LiveConfig()
+        self.circuit_breaker = CircuitBreaker(config=config)
         self.schema_monitor = SchemaHealthMonitor()
         # Read at instance creation via LiveConfig (env > config.env > default);
         # a changed ABB_URL applies to scrapers created after the change.
         self.base_url = config.get("ABB_URL")
-        self.egress = egress_manager or EgressManager.from_env(source=self.base_url)
+        self.egress = egress_manager or EgressManager.from_env(source=self.base_url, config=config)
 
     def _get_page(self, url: str) -> str | None:
         """

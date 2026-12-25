@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import Any
 
 from src.proxy_mask import mask_proxies
@@ -27,6 +28,62 @@ logger = logging.getLogger("ConfigManager")
 
 class ConfigLockError(RuntimeError):
     """The settings lock could not be taken, so nothing was saved."""
+
+
+class ConfigUnreadable(RuntimeError):
+    """config.env exists, but what it says is unknown. The message never quotes it."""
+
+
+# Anything a settings file cannot contain; a tab is harmless.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+_ON_WORDS = frozenset(("true", "yes", "on", "1"))
+_OFF_WORDS = frozenset(("false", "no", "off", "0"))
+
+
+def scraping_word(value: str) -> bool | None:
+    """True or False for the usual on and off words, None for anything else."""
+    word = value.strip().strip("'\"").strip().lower()
+    if word in _ON_WORDS:
+        return True
+    return False if word in _OFF_WORDS else None
+
+
+def scraping_on(value: str) -> bool:
+    """What a SCRAPING_ENABLED value means: blank is the default, an unknown word is off.
+
+    Only this switch takes more words than ``true`` and ``false``. Reading
+    them for sign-in or the IP filter as well would switch protection off in
+    installations where such a word has had no effect so far.
+    """
+    if not value.strip():
+        value = ConfigManager.DEFAULTS["SCRAPING_ENABLED"]
+    return scraping_word(value) is True
+
+
+# What each settings file was last reported for, so that the several readers in
+# one process write one line per problem, not one each.
+_reported: dict[str, str] = {}
+_reported_lock = threading.Lock()
+
+
+def _report(path: str, problem: str | None) -> None:
+    """Log a new problem with the settings file at ``path``, or its end, once."""
+    with _reported_lock:
+        if _reported.get(path) == problem:
+            return
+        if problem is None:
+            del _reported[path]
+        else:
+            _reported[path] = problem
+    if problem is None:
+        logger.warning("The settings file %s can be read again.", path)
+    else:
+        logger.error(
+            "%s. Until then BIND collects nothing, saves no settings and lets in no "
+            "address that it did not already know as allowed.",
+            problem,
+        )
 
 
 # Lock files held by the current thread. Taking the lock again in the same
@@ -75,7 +132,7 @@ class ConfigManager:
         "BIND_JOB_TIMEOUT": (60, 86400),
         "BIND_IP_FILTER": "boolean",
         "BIND_AUTH_ENABLED": "boolean",
-        "SCRAPING_ENABLED": "boolean",
+        "SCRAPING_ENABLED": "on_off",
         "BIND_COOKIE_SECURE": "boolean",
     }
 
@@ -177,46 +234,75 @@ class ConfigManager:
         """Pause between attempts to take a busy settings lock."""
         time.sleep(self.LOCK_POLL_SECONDS)
 
+    def load(self) -> dict[str, str]:
+        """
+        Every ``KEY=value`` line of config.env as written, known key or not.
+
+        A missing file is empty: that is a new installation. The file is
+        replaced in one step on every save, so reading it needs no lock.
+
+        Raises:
+            ConfigUnreadable: the file exists but cannot be read, or it holds
+                something no editor and no save of BIND leaves there. What it
+                said is then unknown, which is not the same as the defaults.
+        """
+        try:
+            with open(self.config_path, "rb") as f:
+                raw = f.read()
+        except FileNotFoundError:
+            if os.path.islink(self.config_path):
+                raise self._unreadable("it is a link to a file that does not exist") from None
+            return {}
+        except OSError as e:
+            raise self._unreadable(e.strerror or str(e)) from e
+        if not raw:
+            raise self._unreadable("it is empty")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as e:
+            bad = raw.count(b"\n", 0, e.start) + 1
+            raise self._unreadable(f"line {bad} is not valid UTF-8 text") from None
+        found: dict[str, str] = {}
+        for number, line in enumerate(text.split("\n"), start=1):
+            if _CONTROL_CHARACTER.search(line.rstrip("\r")):
+                raise self._unreadable(f"line {number} contains control characters")
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                found[key.strip()] = value.strip()
+        return found
+
+    def _unreadable(self, reason: str) -> ConfigUnreadable:
+        return ConfigUnreadable(
+            f"The settings file {self.config_path} cannot be read: {reason}. "
+            "Repair it or restore it from a backup"
+        )
+
     def read_config(self) -> dict[str, str]:
         """
         Read configuration from config.env file.
 
         Returns:
             Dict of configuration values with defaults for missing keys.
+            SCRAPING_ENABLED is always ``true`` or ``false``, whichever word
+            the file uses.
+
+        Raises:
+            ConfigUnreadable: see :meth:`load`.
         """
-        return self._read_file(self.DEFAULTS.copy(), self.DEFAULTS)
+        return self.managed_values(self.load())
+
+    @classmethod
+    def managed_values(cls, found: dict[str, str]) -> dict[str, str]:
+        """The managed keys of a loaded file, with defaults for missing ones."""
+        config = {key: found.get(key, default) for key, default in cls.DEFAULTS.items()}
+        config["SCRAPING_ENABLED"] = "true" if scraping_on(config["SCRAPING_ENABLED"]) else "false"
+        return config
 
     def read_admin_config(self) -> dict[str, str]:
         """Return the admin-managed keys (ADMIN_KEYS) present in config.env."""
-        return self._read_file({}, self.ADMIN_KEYS)
-
-    def _read_file(self, config: dict[str, str], keys: Any) -> dict[str, str]:
-        """Parse KEY=VALUE lines of config.env into ``config`` for ``keys``."""
-        if not os.path.exists(self.config_path):
-            return config
-
-        try:
-            with open(self.config_path, encoding="utf-8") as f:
-                fcntl.flock(f.fileno(), fcntl.LOCK_SH)
-                try:
-                    for line in f:
-                        line = line.strip()
-                        # Skip comments and empty lines
-                        if not line or line.startswith("#"):
-                            continue
-                        # Parse KEY=VALUE
-                        if "=" in line:
-                            key, value = line.split("=", 1)
-                            key = key.strip()
-                            value = value.strip()
-                            if key in keys:
-                                config[key] = value
-                finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        except OSError as e:
-            print(f"Warning: Could not read config file: {e}")
-
-        return config
+        found = self.load()
+        return {key: found[key] for key in self.ADMIN_KEYS if key in found}
 
     def write_config(self, settings: dict[str, str]) -> tuple[bool, str]:
         """
@@ -259,21 +345,11 @@ class ConfigManager:
         The caller holds the settings lock.
         """
         # Collect any admin-managed keys that exist in the file but are not in DEFAULTS
-        preserved: dict[str, str] = {}
-        if os.path.exists(self.config_path):
-            try:
-                with open(self.config_path, encoding="utf-8") as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line or line.startswith("#"):
-                            continue
-                        if "=" in line:
-                            k, v = line.split("=", 1)
-                            k = k.strip()
-                            if k not in self.DEFAULTS:
-                                preserved[k] = v.strip()
-            except OSError as e:
-                return False, f"Failed to read existing config: {e}"
+        try:
+            found = self.load()
+        except ConfigUnreadable as e:
+            return False, str(e)
+        preserved = {key: value for key, value in found.items() if key not in self.DEFAULTS}
 
         # Build config file content
         lines = [
@@ -285,6 +361,9 @@ class ConfigManager:
 
         for key in self.DEFAULTS:
             value = settings.get(key, self.DEFAULTS[key])
+            if key == "SCRAPING_ENABLED":
+                # Written the one way that older versions understand as well.
+                value = "true" if scraping_on(value) else "false"
             lines.append(f"{key}={value}")
 
         if preserved:
@@ -366,6 +445,11 @@ class ConfigManager:
                 return False, f"{key} must be 'true' or 'false'."
             return True, ""
 
+        if validator == "on_off":
+            if value.strip() and scraping_word(value) is None:
+                return False, f"{key} must be on or off (true/false, yes/no and 1/0 work too)."
+            return True, ""
+
         if validator == "proxy_list":
             if not value:
                 return True, ""
@@ -402,6 +486,19 @@ class ConfigManager:
 # Sentinel distinguishing "never parsed" from "file missing" in LiveConfig.
 _UNREAD = object()
 
+# Who gets in while the saved address list is unknown: the container itself.
+_ONLY_THIS_MACHINE = "127.0.0.0/8,::1/128"
+
+
+@dataclass(frozen=True)
+class _Known:
+    """What one look at config.env found out."""
+
+    values: dict[str, str]
+    admin: dict[str, str]
+    # Why the file cannot be read now; the values are then the last known ones.
+    problem: str | None = None
+
 
 class LiveConfig:
     """Live, cached view of ``config.env`` with process-environment precedence.
@@ -415,9 +512,16 @@ class LiveConfig:
        set on the container (``docker run -e`` or Compose ``environment:``)
        is pinned for the life of the process and cannot be overridden from the
        Settings UI.
-    2. **config.env** — re-parsed only when the file's ``(mtime_ns, size)``
-       signature changes; the file is stat'd on every call (one syscall).
+    2. **config.env** — re-parsed only when the file's signature (times, size
+       and inode) changes; the file is stat'd on every call (one syscall).
     3. **``ConfigManager.DEFAULTS``**.
+
+    **A file that cannot be read** (see ``ConfigManager.load``) is not the same
+    as a missing one. The last values read stay in effect, or the defaults when
+    there are none, except that SCRAPING_ENABLED is off whatever the
+    environment says, and that without a last known list BIND_ALLOWED_IPS
+    admits only this machine. The file is tried again on every call, so a
+    repair takes effect at once.
 
     There is deliberately *no* fallback to ``os.environ`` at call time:
     ``src/bind.py`` and ``src/rss_server.py`` no longer seed config.env into
@@ -444,18 +548,46 @@ class LiveConfig:
         }
         self._lock = threading.Lock()
         self._cache_sig: Any = _UNREAD
-        self._cache: dict[str, str] = dict(ConfigManager.DEFAULTS)
-        self._admin_cache: dict[str, str] = {}
+        self._known = _Known(dict(ConfigManager.DEFAULTS), {"BIND_ALLOWED_IPS": _ONLY_THIS_MACHINE})
+        self._unknown_words: set[str] = set()
 
     @property
     def config_path(self) -> str:
         return self._manager.config_path
 
     def get(self, key: str) -> str:
-        """Return the effective value for a managed key (see class docstring)."""
+        """Return the effective value for a managed key (see class docstring).
+
+        SCRAPING_ENABLED is always ``true`` or ``false``, whichever word was used.
+        """
+        if key == "SCRAPING_ENABLED":
+            return "true" if self._scraping_on() else "false"
         if key in self.env_snapshot:
             return self.env_snapshot[key]
-        return self._file_config().get(key, ConfigManager.DEFAULTS.get(key, ""))
+        return self._look().values.get(key, ConfigManager.DEFAULTS.get(key, ""))
+
+    def problem(self) -> str | None:
+        """Why config.env cannot be read now, or None when it can (or is missing)."""
+        return self._look().problem
+
+    def _scraping_on(self) -> bool:
+        if self._look().problem is not None:
+            return False
+        pinned = self.env_snapshot.get("SCRAPING_ENABLED")
+        if pinned is None:
+            return self._look().values["SCRAPING_ENABLED"] == "true"
+        self._report_unknown_word(pinned, "the container variable")
+        return scraping_on(pinned)
+
+    def _report_unknown_word(self, value: str, where: str) -> None:
+        if value.strip() and scraping_word(value) is None and value not in self._unknown_words:
+            self._unknown_words.add(value)
+            logger.warning(
+                "%s SCRAPING_ENABLED is %.40r, which is neither on nor off, so collection "
+                "stays off. Use true or false.",
+                where[0].upper() + where[1:],
+                value,
+            )
 
     def pinned_keys(self) -> list[str]:
         """Sorted managed keys pinned by a non-blank process-start variable.
@@ -470,7 +602,8 @@ class LiveConfig:
         """True unless the effective value is the string ``"false"``.
 
         Matches the historical ``os.getenv(key, "true").lower() != "false"``
-        semantics of SCRAPING_ENABLED / BIND_AUTH_ENABLED / BIND_IP_FILTER.
+        semantics of BIND_AUTH_ENABLED and BIND_IP_FILTER. SCRAPING_ENABLED
+        knows more words (see :func:`scraping_on`).
         """
         return self.get(key).strip().lower() != "false"
 
@@ -501,19 +634,26 @@ class LiveConfig:
         env_value = os.environ.get(key, "")
         if env_value.strip():
             return env_value
-        self._file_config()
-        return self._admin_cache.get(key, "").strip()
+        return self._look().admin.get(key, "").strip()
 
-    def _file_config(self) -> dict[str, str]:
-        """Parsed config.env merged over DEFAULTS, re-read on file change."""
+    def _look(self) -> _Known:
+        """What config.env says, read again when it changed or was unreadable."""
         try:
             st = os.stat(self._manager.config_path)
-            sig: Any = (st.st_mtime_ns, st.st_size)
-        except OSError:
-            sig = None
+            sig: Any = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+        except OSError as e:
+            sig = e.errno
         with self._lock:
-            if sig != self._cache_sig:
-                self._cache = self._manager.read_config()
-                self._admin_cache = self._manager.read_admin_config()
-                self._cache_sig = sig
-            return self._cache
+            if sig == self._cache_sig and self._known.problem is None:
+                return self._known
+            self._cache_sig = sig
+            try:
+                found = self._manager.load()
+            except ConfigUnreadable as e:
+                self._known = replace(self._known, problem=str(e))
+            else:
+                self._report_unknown_word(found.get("SCRAPING_ENABLED", ""), "in config.env,")
+                admin = {key: found.get(key, "") for key in ConfigManager.ADMIN_KEYS}
+                self._known = _Known(ConfigManager.managed_values(found), admin)
+            _report(os.path.abspath(self._manager.config_path), self._known.problem)
+            return self._known

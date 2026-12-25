@@ -36,7 +36,7 @@ from flask import (
     session,
 )
 
-from src.config_manager import ConfigLockError, ConfigManager, LiveConfig
+from src.config_manager import ConfigLockError, ConfigManager, ConfigUnreadable, LiveConfig
 from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper
 from src.core.storage import MagnetStore, strip_xml_control_chars
@@ -203,6 +203,9 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # Startup-only read: Flask copies cookie config at request time, but flipping
 # cookie security live would invalidate sessions mid-flight — restart to apply.
 app.config["SESSION_COOKIE_SECURE"] = live_config.get("BIND_COOKIE_SECURE").lower() == "true"
+# While the settings file cannot be read, whether the cookie must be secure is
+# not known either. Then it is read once more after the repair (see below).
+_cookie_setting = {"known": live_config.problem() is None}
 # The cookie lives as long as the longest session; the server-side record
 # decides whether it still signs anyone in (idle and absolute limits).
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=SESSION_ABSOLUTE_DAYS)
@@ -219,6 +222,20 @@ _CONTENT_SECURITY_POLICY = (
 
 # The page needs none of these browser features.
 _PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+@app.before_request
+def _finish_cookie_setting() -> None:
+    if not _cookie_setting["known"] and live_config.problem() is None:
+        secure = live_config.get("BIND_COOKIE_SECURE").lower() == "true"
+        app.config["SESSION_COOKIE_SECURE"] = secure
+        _cookie_setting["known"] = True
+
+
+@app.errorhandler(ConfigUnreadable)
+def _settings_unreadable(error: ConfigUnreadable) -> Any:
+    result = " Nothing was saved." if request.method == "POST" else ""
+    return jsonify({"ok": False, "message": f"{error}.{result}"}), 503
 
 
 @app.after_request
@@ -573,8 +590,7 @@ config_manager = ConfigManager()
 
 def check_daemon_status() -> tuple[str, str, float]:
     try:
-        config = config_manager.read_config()
-        interval = int(config.get("SCRAPE_INTERVAL", 60))
+        interval = live_config.get_int("SCRAPE_INTERVAL")
 
         # Primary signal: the daemon's heartbeat row in the shared SQLite DB —
         # the only channel both processes share in every deployment mode (ARCH-1).
@@ -1009,7 +1025,7 @@ def api_setup() -> Any:
             write_ok, write_msg = config_manager.write_config(initial_config)
             if write_ok:
                 success, message = save_credentials(username, password, ip=get_client_ip(request))
-    except ConfigLockError as e:
+    except (ConfigLockError, ConfigUnreadable) as e:
         write_ok, write_msg = False, str(e)
     if not write_ok:
         return jsonify(
@@ -1331,7 +1347,8 @@ def api_scraping_enable() -> Any:
     # the file could not switch scraping on. Say so instead of claiming it.
     if (
         "SCRAPING_ENABLED" in live_config.pinned_keys()
-        and live_config.get("SCRAPING_ENABLED").lower() == "false"
+        and not live_config.get_bool("SCRAPING_ENABLED")
+        and live_config.problem() is None
     ):
         return jsonify(
             {
@@ -1344,7 +1361,7 @@ def api_scraping_enable() -> Any:
     try:
         with config_manager.locked():
             current = config_manager.read_config()
-            if current.get("SCRAPING_ENABLED", "true").lower() != "false":
+            if current["SCRAPING_ENABLED"] == "true":
                 return jsonify({"ok": True, "message": "Scraping is already enabled."})
             current["SCRAPING_ENABLED"] = "true"
             write_success, write_message = config_manager.write_config(current)

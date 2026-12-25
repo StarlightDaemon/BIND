@@ -123,7 +123,7 @@ docker run --rm -v bind_data:/data -v "$PWD":/src:ro alpine sh -ec '
 ```
 If any command fails, keep the old container and correct the error before continuing. The new container sets the files' owner on start. Delete the two copies in your current folder afterwards: `credentials.json` holds your password hash.
 
-If the old container is already gone, nothing else is lost: start the new container, read the [setup code](TROUBLESHOOTING.md#setup-asks-for-a-code) in its log (`docker logs bind`) and create the account again. The archive is kept. BIND collects nothing until the account exists; afterwards set your settings again, above all a proxy, and choose **Begin Archiving** on the dashboard.
+If the old container is already gone, nothing else is lost: start the new container, read the [setup code](TROUBLESHOOTING.md#setup-asks-for-a-code) in its log (`docker logs bind`) and create the account again. The archive is kept. BIND collects nothing until the account exists; afterwards set your settings again and choose **Begin Archiving** on the dashboard.
 
 ## From a release candidate that never had an account
 

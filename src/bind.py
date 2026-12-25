@@ -425,6 +425,9 @@ def loop_tick(ctx: DaemonContext) -> None:
     # reflects an enable/disable before any (blocking) job below runs.
     ctx.maybe_beat()
     if run_now:
+        # Collection may be on again because a damaged settings file was just
+        # repaired. Use the repaired settings, the proxy above all.
+        sync_runtime_settings(ctx)
         # The enable run also serves a manual request queued before it. One made
         # while it runs leaves a new trigger file and is handled below.
         if _consume_trigger(ctx):
@@ -507,7 +510,10 @@ def daemon(interval: int | None, db_path: str) -> None:
         sys.exit(1)
 
     # Held in a dict so a settings change can swap in a fresh scraper.
-    scraper_ref = {"scraper": BindScraper()}
+    # The settings it is built from are noted first: a change in between makes
+    # the first tick build another one.
+    built_from = scraper_signature(live_config)
+    scraper_ref = {"scraper": BindScraper(config=live_config)}
     tracker_manager = TrackerManager(data_dir)
 
     shutdown_requested = {"flag": False}
@@ -625,7 +631,7 @@ def daemon(interval: int | None, db_path: str) -> None:
         if prev is not None and not prev.done():
             return False  # the running job owns the current scraper; retry next tick
         try:
-            scraper_ref["scraper"] = BindScraper()
+            scraper_ref["scraper"] = BindScraper(config=live_config)
         except Exception as e:
             logger.error("Could not apply new scraper settings (%s); keeping the old ones.", e)
         return True
@@ -638,7 +644,7 @@ def daemon(interval: int | None, db_path: str) -> None:
         maybe_beat=_maybe_beat,
         interval_live=interval_live,
         rebuild_scraper=_rebuild_scraper,
-        scraper_sig=scraper_signature(live_config),
+        scraper_sig=built_from,
         rejected_interval=rejected_interval,
     )
 
@@ -649,6 +655,7 @@ def daemon(interval: int | None, db_path: str) -> None:
     run_now = sync_scraping_schedule(ctx)
     _maybe_beat(force=True)  # flip UI status promptly, before the first (blocking) job
     if run_now:
+        sync_runtime_settings(ctx)  # as in loop_tick()
         probe_result = scraper_ref["scraper"].probe_target()
         if probe_result in ("unreachable", "wrong_content"):
             logger.warning(
@@ -657,6 +664,8 @@ def daemon(interval: int | None, db_path: str) -> None:
                 scraper_ref["scraper"].base_url,
             )
         run_job_with_timeout()
+    elif live_config.problem() is not None:
+        logger.info("Nothing is collected until the settings file can be read again.")
     elif waiting_for_account(live_config):
         logger.info(
             "Nothing is collected until an administrator account exists. "

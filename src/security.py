@@ -2524,8 +2524,14 @@ def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> Non
                 log_security_event(
                     "IP_BLOCKED", "-", client_ip, f"path={logged_path(request.path)}"
                 )
+            message = f"Access denied. Your IP ({client_ip}) is not in the allowlist."
+            if live_config.problem() is not None:
+                message += (
+                    " BIND cannot read its settings file, so it admits only addresses that it "
+                    "already knew as allowed. The container log says what is wrong."
+                )
             return Response(
-                f"Access denied. Your IP ({client_ip}) is not in the allowlist.",
+                message,
                 status=403,
                 mimetype="text/plain",
             )

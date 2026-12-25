@@ -108,7 +108,7 @@ class SettingsLoadTests(Forms23Case):
 
         def settings_get(route: Route) -> None:
             if next(loads) == 503:
-                route.fulfill(status=503, json={"ok": False, "message": "Unavailable"})
+                route.fulfill(status=503, json={"ok": False, "message": "Line 2 is damaged."})
             else:
                 route.fulfill(json=settings_body())
 
@@ -124,6 +124,8 @@ class SettingsLoadTests(Forms23Case):
 
         alert = page.get_by_role("alert").filter(has_text="Settings could not be loaded")
         expect(alert).to_be_visible()
+        # The server's reason, not a guess about the connection.
+        expect(alert).to_contain_text("Line 2 is damaged.")
 
         save = page.get_by_role("button", name="Save", exact=True)
         self.assertTrue(self.is_disabled(save))

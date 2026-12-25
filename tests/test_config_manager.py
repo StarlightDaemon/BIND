@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
-from src.config_manager import ConfigManager
+import pytest
+from src.config_manager import ConfigManager, ConfigUnreadable
 
 
 class TestConfigManagerInit:
@@ -300,7 +301,7 @@ class TestReadConfigEdgeCases:
         config = cm.read_config()
         assert config["SCRAPE_INTERVAL"] == "30"
 
-    def test_oserror_returns_defaults(self, tmp_path, monkeypatch):
+    def test_oserror_is_not_taken_for_the_defaults(self, tmp_path, monkeypatch):
         config_file = tmp_path / "config.env"
         config_file.write_text("SCRAPE_INTERVAL=30\n")
         cm = ConfigManager(config_path=str(config_file))
@@ -313,9 +314,8 @@ class TestReadConfigEdgeCases:
             return real_open(path, *args, **kwargs)
 
         monkeypatch.setattr("builtins.open", bad_open)
-        config = cm.read_config()
-        assert config.keys() == ConfigManager.DEFAULTS.keys()
-        assert config["SCRAPE_INTERVAL"] == ConfigManager.DEFAULTS["SCRAPE_INTERVAL"]
+        with pytest.raises(ConfigUnreadable, match="permission denied"):
+            cm.read_config()
 
 
 class TestWriteConfigEdgeCases:

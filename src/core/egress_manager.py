@@ -221,7 +221,9 @@ class EgressManager:
             logger.info(f"EgressManager: {len(proxy_list)} proxy(ies) configured")
 
     @classmethod
-    def from_env(cls, *, source: str | None = None) -> EgressManager:
+    def from_env(
+        cls, *, source: str | None = None, config: LiveConfig | None = None
+    ) -> EgressManager:
         """
         Factory: reads BIND_PROXIES (comma-separated list) with fallback to
         BIND_PROXY (single value), via LiveConfig (process-start env >
@@ -229,7 +231,7 @@ class EgressManager:
         compatibility. Read at call time — config.env is no longer seeded
         into os.environ (ARCH-2/SEC-2).
         """
-        cfg = LiveConfig()
+        cfg = config or LiveConfig()
         raw = cfg.get("BIND_PROXIES") or cfg.get("BIND_PROXY") or ""
         proxies = [p.strip() for p in raw.split(",") if p.strip()]
         return cls(proxy_list=proxies, source=source or cfg.get("ABB_URL"))

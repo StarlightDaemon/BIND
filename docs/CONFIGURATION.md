@@ -45,9 +45,20 @@ These are container environment variables, not `config.env` keys. They are read 
 | `UMASK` | not set | Octal file creation mask, for example `022`. |
 | `TZ` | not set | Time zone, for example `America/Chicago`. |
 | `BIND_LOG_DIR` | `/app/data/logs` | Folder for `bind.log` and `security.log`. |
-| `SCRAPING_ENABLED` | `true` | `false` starts BIND without collecting (the web page and feed still work). While it is off BIND does not contact the target site at all: no scheduled scrape, no manual one, no reachability check. It is also a normal setting: if it is set here, the dashboard's enable button cannot change it. |
+| `SCRAPING_ENABLED` | `true` | `false` starts BIND without collecting (the web page and feed still work). `true`, `yes`, `on` and `1` mean on, `false`, `no`, `off` and `0` mean off, in capital or small letters; any other word means off, and the log says so. Only this setting takes all these words: the sign-in and IP filter switches know `true` and `false`. While it is off BIND does not contact the target site at all: no scheduled scrape, no manual one, no reachability check. It is also a normal setting: if it is set here, the dashboard's enable button cannot change it. |
 
 A blank variable (`NAME=`) counts as not set. For `PUID` and `PGID` that means 1001, whatever number a platform template showed before the field was cleared. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
+
+### If the settings file cannot be read
+
+When `config.env` exists but cannot be read (wrong permissions, a disk or network folder error) or is damaged (empty, not UTF-8 text, control characters), BIND does not guess:
+
+- It collects nothing, even if `SCRAPING_ENABLED=true` is set on the container.
+- It keeps the last settings it read. After a restart there are none, so sign-in and the IP filter are on, and only the container itself may connect, unless `BIND_ALLOWED_IPS` is set on the container.
+- It refuses to save settings, so the file is not overwritten.
+- The container log says what is wrong and in which line.
+
+Repair the file or restore it from a backup; BIND notices within seconds, without a restart. If you have no backup, delete the file to start again with the default settings (all private networks may connect). A missing file is not an error.
 
 ### Running with sign-in turned off
 

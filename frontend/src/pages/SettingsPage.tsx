@@ -128,6 +128,7 @@ export default function SettingsPage() {
   const toast = useToast();
   const [data,           setData]           = useState<SettingsData | null>(null);
   const [loadState,      setLoadState]      = useState<LoadState>('loading');
+  const [loadProblem,    setLoadProblem]    = useState('');
   const [cfg,            setCfg]            = useState<Partial<SettingsConfig>>({});
   const [trackersText,   setTrackersText]   = useState('');
   // The tracker list as the server last confirmed it.
@@ -160,8 +161,10 @@ export default function SettingsPage() {
       setSavedTrackers(d.trackers_text);
       if (!trackersEdited.current) setTrackersText(d.trackers_text);
       setLoadState('loaded');
-    } catch {
+    } catch (err) {
       if (seq !== loadSeq.current) return;
+      // BIND's own reason, for example a damaged settings file.
+      setLoadProblem(err instanceof ApiError ? err.message : 'Check the connection and try again.');
       setLoadState('failed');
     }
   }, []);
@@ -349,7 +352,7 @@ export default function SettingsPage() {
         <div role="alert" style={{ ...LOAD_NOTICE, borderColor: 'var(--fujin-status-danger)' }}>
           <span style={{ flex: 1, minWidth: 200 }}>
             Settings could not be loaded, so they cannot be saved yet. Nothing was changed.
-            Check the connection and try again.
+            {' '}{loadProblem}
           </span>
           <button type="button" style={SMALL_BUTTON} onClick={() => { void load(); }}>
             Retry

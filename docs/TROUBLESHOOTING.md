@@ -62,6 +62,11 @@ docker exec bind ls -lh /app/data/bind.db
 ```
 Before the administrator account exists BIND collects nothing (see [Setup asks for a code](#setup-asks-for-a-code)). Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
 
+### "The settings file ... cannot be read"
+`config.env` in the data folder is damaged, or BIND may not read it. The rest of the message in the container log says why and names the line. Until it is repaired BIND collects nothing, saves no settings and does not let more addresses in than before; after a restart that can mean "Access denied" for everyone. Fix the permissions or the line, or restore the file from a backup; no restart is needed. See [If the settings file cannot be read](CONFIGURATION.md#if-the-settings-file-cannot-be-read).
+
+A damaged `trackers.json` stops nothing: BIND uses its default trackers and says so in the log. Save your tracker list again on the Settings page.
+
 ### Settings changes do not seem to apply
 A variable set on the container (`docker run -e`, Compose `environment:`) beats the Settings page. Remove it from the container definition and recreate the container. See [Configuration](CONFIGURATION.md).
 

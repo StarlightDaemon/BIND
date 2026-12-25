@@ -36,9 +36,15 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - First-run setup saves the settings before it creates the account. If they cannot be saved, no account is created and the setup page shows the reason. Before, the page reported success while collection stayed on.
 - First-run setup asks for a one-time code that BIND prints in the container log at every start until an administrator account exists. The code appears nowhere else.
 - With sign-in on, BIND collects nothing and does not contact the source before an administrator account exists. An installation without an account keeps its archive and pauses until setup is done; one with an account starts as before. With sign-in off, no account is needed and the page no longer insists on setup.
+- The container's own health check can always read `/health`, so a container with a narrow `BIND_ALLOWED_IPS` list is no longer reported as unhealthy.
+- A settings file that is damaged or cannot be read no longer counts as an empty one. Collection stays off, the address restriction is never widened, saves are refused, the log and the Settings page say why, and BIND continues by itself once the file is repaired.
+- A damaged `trackers.json` no longer breaks the feed. BIND uses the default trackers and says so in the log.
+- `SCRAPING_ENABLED` accepts `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0` in any case, on the container, in `config.env` and when saving. **Before upgrading**, check a value such as `0`, `no` or `off`: earlier versions took it for on. Any other word now means off.
 
 ### Upgrade notes
 
+- **An installation without an administrator account stops collecting until setup is done** (with sign-in on). Its archive, settings and feed stay as they are. Create the account with the setup code from the container log, then choose **Begin Archiving**. Installations with an account, or with sign-in off, are not affected.
+- **An empty or damaged `config.env` now stops collection** where it used to mean the defaults. If you made an empty file on purpose, delete it. See "If the settings file cannot be read" in `docs/CONFIGURATION.md`.
 - **The native installers are gone.** BIND installs from the Docker image only. To move an existing native install (Proxmox LXC, installer scripts, manual setup) into a container, follow `docs/MIGRATION.md`. v2.2.0 is the last release that carries the installers.
 - **Coming from version 2.2.0 or older, in Docker or native:** those versions kept the login and the saved settings outside the data folder. Copy them across before you remove the old container or install, or you will be asked to set up the account again. Your magnets are not affected. See `docs/MIGRATION.md`.
 - Building from source needs Python 3.11.5 or later. The image build uses Node 24 for the UI.

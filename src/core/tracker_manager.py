@@ -1,4 +1,3 @@
-import fcntl
 import json
 import logging
 import os
@@ -27,6 +26,8 @@ class TrackerManager:
             data_dir: Root data directory. trackers.json will be stored here.
         """
         self.path = Path(data_dir) / "trackers.json"
+        # The last load problem written to the log, so it is written once.
+        self._reported: str | None = None
         logger.info(f"Resolved trackers.json path: {self.path}")
 
         # Ensure trackers.json exists with defaults if missing
@@ -35,24 +36,31 @@ class TrackerManager:
             self.save(self.DEFAULT_TRACKERS)
 
     def load(self) -> TrackerList:
-        """Load trackers from disk."""
-        if not self.path.exists():
-            return self.DEFAULT_TRACKERS
+        """Load trackers from disk, the defaults when the file is missing or damaged.
 
+        The file is replaced in one step on every save, so no lock is needed.
+        """
         try:
             with open(self.path, encoding="utf-8") as f:
-                # Shared lock for concurrent reading
-                fcntl.flock(f.fileno(), fcntl.LOCK_SH)
-                try:
-                    data = json.load(f)
-                    if isinstance(data, list):
-                        return self.normalize(data)
-                finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        except (OSError, json.JSONDecodeError) as e:
-            logger.error(f"Failed to load trackers from {self.path}: {e}")
-
-        return self.DEFAULT_TRACKERS
+                data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError("it does not hold a list")
+            trackers = self.normalize(data)
+            if data and not trackers:
+                raise ValueError("it holds no usable tracker")
+        except FileNotFoundError:
+            return self.DEFAULT_TRACKERS
+        # ValueError covers broken JSON and text that is not UTF-8.
+        except (OSError, ValueError, RecursionError) as e:
+            problem = f"{type(e).__name__}: {e}"
+            if problem != self._reported:
+                self._reported = problem
+                logger.error(
+                    f"Failed to load trackers from {self.path}, using the defaults: {problem}"
+                )
+            return self.DEFAULT_TRACKERS
+        self._reported = None
+        return trackers
 
     def save(self, trackers: TrackerList) -> None:
         """
@@ -100,7 +108,7 @@ class TrackerManager:
         """
         Normalize trackers:
         1. Trim whitespace
-        2. Filter by valid protocols (udp, http, https)
+        2. Filter by printable characters and valid protocols (udp, http, https)
         3. Deduplicate case-insensitively (preserving first occurrence)
         """
         seen: set[str] = set()
@@ -113,6 +121,10 @@ class TrackerManager:
                 continue
             clean = tr.strip()
             if not clean:
+                continue
+            if not clean.isprintable():
+                # Would make the magnet link, and with it the feed, unusable.
+                logger.warning("Rejecting a tracker with unprintable characters")
                 continue
 
             # Protocol validation
