@@ -126,7 +126,7 @@ If an older Docker container of yours mounted `/opt/bind/data`, check both `/app
 - **SQLite Storage** - MagnetStore with FTS5 full-text search
 
 ### 🛡️ How it stays up
-- **Cloudflare Defense** - Three-layer waterfall: curl_cffi TLS fingerprint → the same through a proxy (if one is set) → cloudscraper
+- **Cloudflare Defense** - Three-layer waterfall: direct request with a browser TLS fingerprint (curl_cffi) → if that fails, the same through a proxy (if one is set) → cloudscraper
 - **Retry Engine** - Exponential back-off with circuit breaker; handles 429s and transient failures
 - **Domain Resilience Probe** - Classifies target health: reachable / blocked / wrong content / unreachable
 - **Self-Healing** - Deduplication and schema health monitoring; zero manual intervention
@@ -256,7 +256,7 @@ Most settings are saved by the Settings page to `config.env` in the data folder 
 
 **Common settings:**
 - `ABB_URL` - Target domain (default: `http://audiobookbay.lu`)
-- `BIND_PROXY` - HTTP/SOCKS5 proxy for scraping
+- `BIND_PROXY` - HTTP/SOCKS5 proxy. BIND contacts the source directly first and uses this proxy only if that fails. It does not hide your address.
 - `BASE_URL` - RSS feed base URL override
 - `CIRCUIT_BREAKER_THRESHOLD` - Failures before circuit opens (default: 3)
 - `CIRCUIT_BREAKER_COOLDOWN` - Cooldown period in seconds (default: 300)
@@ -276,7 +276,7 @@ Most settings are saved by the Settings page to `config.env` in the data folder 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BIND_PROXY` | `None` | Optional HTTP/SOCKS5 proxy (e.g., `socks5://user:pass@host:1080`) |
+| `BIND_PROXY` | `None` | Optional HTTP/SOCKS5 proxy (e.g., `socks5://user:pass@host:1080`), used only when the direct request fails. It does not hide your address |
 | `ABB_URL` | `http://audiobookbay.lu` | Target domain (change if site moves) |
 | `BASE_URL` | Auto-detected | Override RSS feed base URL |
 | `BIND_DB_PATH` | `/app/data/bind.db` in the image | Path to the SQLite database. Preset by the image; leave it alone |

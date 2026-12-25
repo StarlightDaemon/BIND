@@ -112,6 +112,7 @@ egress_manager.py ────────────────────�
 Each layer is retried up to `MAX_RETRIES=3` times via `RetryEngine` before escalating.
 Raises `FetchExhausted` if all layers fail.
 
+A proxy is therefore a fallback, not a way to hide the address: layer 1 and `probe_target()` are always direct.
 Configure proxies via `BIND_PROXIES` (comma-separated) or `BIND_PROXY` (single).
 
 **`src/core/retry.py`** — `RetryEngine` with exponential backoff + full jitter.

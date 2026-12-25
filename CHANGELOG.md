@@ -40,6 +40,8 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - A settings file that is damaged or cannot be read no longer counts as an empty one. Collection stays off, the address restriction is never widened, saves are refused, the log and the Settings page say why, and BIND continues by itself once the file is repaired.
 - A damaged `trackers.json` no longer breaks the feed. BIND uses the default trackers and says so in the log.
 - `SCRAPING_ENABLED` accepts `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0` in any case, on the container, in `config.env` and when saving. **Before upgrading**, check a value such as `0`, `no` or `off`: earlier versions took it for on. Any other word now means off.
+- Say plainly on the Settings page and in the guides that BIND contacts the source directly first and that a proxy does not hide your address.
+- The configuration guide advises listing one trusted-proxy address instead of a range.
 
 ### Upgrade notes
 

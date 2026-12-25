@@ -103,6 +103,13 @@ class Forms23Case(BrowserCase):
 
 
 class SettingsLoadTests(Forms23Case):
+    def test_network_tab_says_what_the_proxy_does_not_do(self) -> None:
+        self.serve({("GET", "/api/settings"): lambda r: r.fulfill(json=settings_body())})
+        self.goto("/settings")
+        self.page.get_by_role("tab", name="Network").click()
+        note = "uses this proxy only if that fails. It does not hide your address."
+        expect(self.page.get_by_text(note)).to_be_visible()
+
     def test_failed_load_blocks_every_save_until_retry_succeeds(self) -> None:
         loads = iter([503, 200])
 

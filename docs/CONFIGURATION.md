@@ -73,6 +73,8 @@ docker run -d --name bind --stop-timeout 120 -e ABB_URL=http://audiobookbay.new-
 ```
 
 ### Proxy Settings
+BIND contacts the source directly first and uses this proxy only if that fails. It does not hide your address. The reachability check at start and on the dashboard never uses the proxy. If the source must not see your address, route the whole container through a VPN; a proxy set here is not enough.
+
 Set `BIND_PROXY` for one proxy URL, or `BIND_PROXIES` to a comma-separated list for rotation. The list takes precedence. Proxy credentials saved on the Settings page are stored in `config.env` in the data folder; keep that folder private. The Settings page shows a saved proxy password as `********` and never sends it to the browser. Saving the page with `********` left in place keeps the saved password, but only for the same scheme, user, host and port; for any other address, type the password again. `BIND_PROXY_COOLDOWN` (seconds a failed proxy stays out of rotation, default 1800) is read only from the container environment.
 
 ### RSS Server Base URL (`BASE_URL`)
@@ -135,8 +137,12 @@ be treated as every visitor).
 **When to set it:**
 - **Containerized / Docker-network proxy** (proxy in a separate container, or
   Docker's userland proxy): the TCP peer is the proxy's RFC-1918 address, not
-  loopback. Add that source range, e.g. `BIND_TRUSTED_PROXIES=172.18.0.0/16`.
-- **Cloudflare Tunnel:** put the `cloudflared` connector's source range in this
+  loopback. Add the one address BIND sees for the proxy, e.g.
+  `BIND_TRUSTED_PROXIES=172.18.0.1`, and not a whole range: every machine inside a
+  trusted range can claim to be any visitor, which defeats the IP allowlist and the
+  sign-in limits. BIND's log names the address when it notices a proxy that isn't
+  listed. Give a proxy container a fixed address if it changes on every restart.
+- **Cloudflare Tunnel:** put the `cloudflared` connector's address in this
   key if it is not loopback. For Cloudflare deployments, the
   `CF-Connecting-IP` header is a more reliable single-hop source of the client
   IP than parsing XFF, and is a candidate for future first-class support.

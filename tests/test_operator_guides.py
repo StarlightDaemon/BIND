@@ -354,3 +354,28 @@ def test_no_guide_promises_setup_without_the_code():
             if re.search(r"first person", paragraph):
                 # Still true of older images, and only of those.
                 assert "3.0.0-rc.3" in paragraph, f"{rel(path)}: {paragraph}"
+
+
+PROXY_TRUTH = (
+    "BIND contacts the source directly first and uses this proxy only if that fails. "
+    "It does not hide your address."
+)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [PAGES / "SettingsPage.tsx", ROOT / "README.md", DOCS / "CONFIGURATION.md"],
+    ids=rel,
+)
+def test_the_proxy_is_not_presented_as_privacy(path):
+    assert PROXY_TRUTH in " ".join(read(path).split()), rel(path)
+
+
+def test_guides_advise_one_trusted_proxy_address():
+    """A range would let every other machine in it claim any address."""
+    for path in [*GUIDES, ROOT / "config.env.example"]:
+        for value in re.findall(r"BIND_TRUSTED_PROXIES=(\S+)", read(path)):
+            for entry in value.strip("`.,").split(","):
+                assert "/" not in entry or entry.endswith(("/32", "/128")), f"{rel(path)}: {entry}"
+    advice = section(read(DOCS / "CONFIGURATION.md"), "Trusted Proxies (`BIND_TRUSTED_PROXIES`)")
+    assert "one address" in advice and "not a whole range" in advice

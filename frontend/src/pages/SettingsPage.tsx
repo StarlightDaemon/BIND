@@ -395,10 +395,10 @@ export default function SettingsPage() {
           <Tabs.Panel value="network" pt="md" keepMounted>
             <fieldset disabled={!loaded} style={FIELDSET}>
               <FormShell onSubmit={(e) => handleConfig(e, ['BIND_PROXY', 'BIND_PROXIES', 'CIRCUIT_BREAKER_THRESHOLD', 'CIRCUIT_BREAKER_COOLDOWN'])} submitLabel="Save" loading={savingCfg}>
-                <Field id="set-proxy" pinnedNote={pinnedNote('BIND_PROXY')} label="Proxy (optional)" helper="HTTP/SOCKS5 proxy for scraping">
+                <Field id="set-proxy" pinnedNote={pinnedNote('BIND_PROXY')} label="Proxy (optional)" helper="HTTP or SOCKS5. BIND contacts the source directly first and uses this proxy only if that fails. It does not hide your address.">
                   {(p) => <input {...p} type="text" style={INPUT} disabled={isPinned('BIND_PROXY')} value={c('BIND_PROXY')} onChange={set('BIND_PROXY')} placeholder="socks5://user:pass@proxy:1080" />}
                 </Field>
-                <Field id="set-proxies" pinnedNote={pinnedNote('BIND_PROXIES')} label="Proxy List (optional)" helper="Comma-separated proxy URLs. Overrides single proxy above.">
+                <Field id="set-proxies" pinnedNote={pinnedNote('BIND_PROXIES')} label="Proxy List (optional)" helper="Comma-separated proxy URLs, used in turn in the same way. Overrides the single proxy above.">
                   {(p) => <input {...p} type="text" style={INPUT} disabled={isPinned('BIND_PROXIES')} value={c('BIND_PROXIES')} onChange={set('BIND_PROXIES')} placeholder="socks5://..., http://..." />}
                 </Field>
                 <Field id="set-cb-threshold" pinnedNote={pinnedNote('CIRCUIT_BREAKER_THRESHOLD')} label="Circuit Breaker — Failure Threshold" helper="Failures before cooldown (1–10)">
