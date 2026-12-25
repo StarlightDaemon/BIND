@@ -12,7 +12,13 @@ from bs4 import BeautifulSoup
 from lxml import etree as lxml_etree  # type: ignore[import-untyped]
 
 from src.config_manager import LiveConfig
-from src.core.egress_manager import EgressManager, FetchExhausted, get_source_response, source_url
+from src.core.egress_manager import (
+    EgressManager,
+    FetchExhausted,
+    PageGone,
+    get_source_response,
+    source_url,
+)
 from src.core.schema_monitor import SchemaHealthMonitor
 
 logger = logging.getLogger("Scraper")
@@ -157,7 +163,8 @@ class BindScraper:
         """
         Fetch a page via the egress manager (three-layer waterfall with retry).
         Circuit breaker gates the entire attempt; only opens after all egress
-        paths and all retries are exhausted.
+        paths and all retries are exhausted. A page the source says does not
+        exist raises PageGone and leaves the breaker as it was.
         """
         if not self.circuit_breaker.can_attempt():
             logger.error("⛔ Circuit breaker OPEN. Skipping request.")
@@ -171,6 +178,8 @@ class BindScraper:
             result = self.egress.fetch(url)
             self.circuit_breaker.record_success()
             return result
+        except PageGone:
+            raise
         except FetchExhausted:
             logger.error(f"All egress paths exhausted for {url}")
             self.circuit_breaker.record_failure()
@@ -181,6 +190,8 @@ class BindScraper:
         Fetches a detail page and extracts the Info Hash using a ranked
         4-strategy waterfall. Each strategy outcome is recorded by the
         SchemaHealthMonitor for drift detection.
+
+        Raises PageGone when the source says that the page does not exist.
         """
         try:
             detail_page_url = source_url(self.base_url, detail_page_url)
@@ -260,7 +271,13 @@ class BindScraper:
         Items missing a title or link are skipped either way.
         """
         rss_url = f"{self.base_url}/rss"
-        xml = self._get_page(rss_url)
+        try:
+            xml = self._get_page(rss_url)
+        except PageGone:
+            # Without its feed the site is out of reach, whatever it answered.
+            logger.error(f"The source has no feed at {rss_url}")
+            self.circuit_breaker.record_failure()
+            xml = None
         if xml is None:
             return self._feed_error(FeedUnavailable.UNAVAILABLE, rss_url, raise_on_error)
 

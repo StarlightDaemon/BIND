@@ -72,7 +72,7 @@ The image sets it to `/app/data/bind.db`. Leave it, and mount persistent storage
 
 ### Circuit Breaker Settings
 Fine-tune Cloudflare resilience:
-- `CIRCUIT_BREAKER_THRESHOLD` (default 3): failures before scraping pauses.
+- `CIRCUIT_BREAKER_THRESHOLD` (default 3): failures in a row before scraping pauses. A book page that the site has removed (404 or 410) does not count.
 - `CIRCUIT_BREAKER_COOLDOWN` (default 300): seconds to wait.
 
 ### Job Timeout (`BIND_JOB_TIMEOUT`)

@@ -4,6 +4,7 @@ import logging
 import os
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any, cast
 from urllib.parse import urljoin, urlparse, urlunparse
 
@@ -124,6 +125,27 @@ class FetchExhausted(Exception):
         self.url = url
 
 
+class PageGone(FetchExhausted):
+    """The source answered that the page does not exist (404 or 410)."""
+
+
+class SourceBlocked(ValueError):
+    """The source answered with a Cloudflare challenge instead of the page."""
+
+
+def _page_is_gone(errors: list[BaseException]) -> bool:
+    """True when a route was told the page does not exist and none was refused.
+
+    A 403, a 429, a server error or a challenge page on any route means the
+    404 may be the source's way of turning BIND away, not the page's absence.
+    """
+    statuses = [http_status(error) for error in errors]
+    refused = any(isinstance(error, SourceBlocked) for error in errors) or any(
+        status in (403, 429) or status >= 500 for status in statuses
+    )
+    return not refused and any(status in (404, 410) for status in statuses)
+
+
 class ProxyPool:
     """Round-robin proxy rotation with timed cooldown eviction."""
 
@@ -221,7 +243,8 @@ class EgressManager:
 
         Each path is retried up to MAX_RETRIES times with exponential backoff
         via RetryEngine before escalating to the next path.
-        Raises FetchExhausted if every path on every retry fails.
+        Raises FetchExhausted if every path on every retry fails, as its
+        subclass PageGone when the source says that the page does not exist.
 
         A proxy leaves rotation only when its last failed attempt implicates
         it (see ``is_proxy_fault``): a transport failure does, while an HTTP
@@ -231,6 +254,17 @@ class EgressManager:
         proxy = self._proxy_pool.get_next()
         # Last error of the proxy layer, kept across its retries.
         proxy_error: list[BaseException | None] = [None]
+        errors: list[BaseException] = []
+
+        def noted(attempt: Callable[[], str]) -> Callable[[], str]:
+            def run() -> str:
+                try:
+                    return attempt()
+                except Exception as exc:
+                    errors.append(exc)
+                    raise
+
+            return run
 
         def fetch_via_proxy() -> str:
             try:
@@ -248,7 +282,7 @@ class EgressManager:
 
         for layer_name, attempt_fn in layers:
             try:
-                result = self._retry_engine.execute(attempt_fn, config, layer_name)
+                result = self._retry_engine.execute(noted(attempt_fn), config, layer_name)
             except RetryDeferred as exc:
                 raise FetchExhausted(url) from exc
             if result is not None:
@@ -269,7 +303,7 @@ class EgressManager:
                         redact_proxy(proxy),
                     )
 
-        raise FetchExhausted(url)
+        raise PageGone(url) if _page_is_gone(errors) else FetchExhausted(url)
 
     def _fetch_curl_cffi(self, url: str, proxy: str | None) -> str:
         response = get_source_response(
@@ -277,7 +311,7 @@ class EgressManager:
         )
         cast(Any, response).raise_for_status()
         if "Just a moment..." in response.text or "Attention Required" in response.text:
-            raise ValueError("Cloudflare block detected")
+            raise SourceBlocked("Cloudflare block detected")
         return str(response.text)
 
     def _fetch_cloudscraper(self, url: str, proxy: str | None = None) -> str:
@@ -287,5 +321,5 @@ class EgressManager:
         response = get_source_response(self._cloudscraper, url, **kwargs)
         response.raise_for_status()
         if "Just a moment..." in response.text or "Attention Required" in response.text:
-            raise ValueError("Cloudflare block detected")
+            raise SourceBlocked("Cloudflare block detected")
         return cast(str, response.text)

@@ -31,6 +31,7 @@ Release candidates: `3.0.0-rc.1`, `3.0.0-rc.2`, `3.0.0-rc.3` (December 2026).
 - Stop flat-file imports on read errors and report skipped nonblank lines without logging their contents.
 - Keep the daemon running if SQLite cannot record scrape history. Filter characters that could make older titles break the RSS feed.
 - Read a source feed that has small XML flaws, such as a bare `&` or a blank line at the start. One flaw no longer hides every item. A feed that was cut off on the way is still reported as a failure.
+- Skip a book page that the source has removed instead of treating it as an outage. A few removed pages in a row no longer stop the items below them from being collected, and they no longer mark a quiet run as failed.
 
 ### Upgrade notes
 

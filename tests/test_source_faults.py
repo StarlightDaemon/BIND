@@ -1,9 +1,11 @@
 """Faults of the source site, read through the real fetching code (tests/source_site.py)."""
 
 import pytest
-from src.core.egress_manager import EgressManager
+from src.bind import run_job
+from src.core.egress_manager import EgressManager, FetchExhausted, PageGone
 from src.core.scraper import BindScraper, FeedUnavailable
-from tests.source_site import source_site
+from src.core.tracker_manager import TrackerManager
+from tests.source_site import book_hash, source_site
 
 
 @pytest.fixture
@@ -116,3 +118,96 @@ class TestFlawedFeed:
         books = scraper.get_recent_books(raise_on_error=True)
         assert "secret" not in str(books)
         assert site.count("/secret") == 0
+
+
+class TestDeadPages:
+    """A page that is gone fails alone; an unreachable or blocking site still pauses BIND."""
+
+    def run(self, scraper, store, tmp_path):
+        return run_job(str(tmp_path), scraper, store, TrackerManager(str(tmp_path)))
+
+    @pytest.mark.parametrize("status", [404, 410])
+    def test_dead_pages_at_the_top_do_not_hide_the_rest(
+        self, site, scraper, fresh_store, tmp_path, status
+    ):
+        site.feed(list(range(1, 13)))
+        site.books(list(range(4, 13)))
+        for n in (1, 2, 3):
+            site.pages[f"/book-{n}/"] = (status, "gone")
+        outcome = self.run(scraper, fresh_store, tmp_path)
+        assert (outcome.saved, outcome.failed) == (9, 3)
+        assert outcome.partial
+        assert scraper.circuit_breaker.is_open is False
+        assert scraper.circuit_breaker.failures == 0
+
+    @pytest.mark.parametrize("answer", [(403, "no"), (503, "down"), None])
+    def test_blocked_or_unreachable_pages_still_open_the_breaker(
+        self, site, scraper, fresh_store, tmp_path, answer
+    ):
+        site.feed(list(range(1, 13)))
+        site.books(list(range(4, 13)))
+        for n in (1, 2, 3):
+            site.pages[f"/book-{n}/"] = answer
+        outcome = self.run(scraper, fresh_store, tmp_path)
+        assert outcome.saved == 0
+        assert scraper.circuit_breaker.is_open is True
+        assert site.count("/book-4/") == 0
+
+    def test_a_dead_page_does_not_reset_the_count(self, site, scraper, fresh_store, tmp_path):
+        site.feed([1, 2, 3, 4, 5])
+        site.books([5])
+        for n in (1, 3, 4):
+            site.pages[f"/book-{n}/"] = (503, "down")
+        self.run(scraper, fresh_store, tmp_path)
+        assert scraper.circuit_breaker.is_open is True
+        assert site.count("/book-5/") == 0
+
+    def test_a_missing_feed_still_counts_against_the_site(self, site, scraper):
+        with pytest.raises(FeedUnavailable) as caught:
+            scraper.get_recent_books(raise_on_error=True)
+        assert caught.value.reason == FeedUnavailable.UNAVAILABLE
+        assert scraper.circuit_breaker.failures == 1
+
+    def test_dead_pages_do_not_fail_a_quiet_run(self, site, scraper, fresh_store, tmp_path):
+        site.feed([1, 2, 3])
+        site.books([3])
+        fresh_store.add_magnet(book_hash(3), "Book 3", "2026-12-01")
+        outcome = self.run(scraper, fresh_store, tmp_path)
+        assert (outcome.result, outcome.duplicates, outcome.failed) == ("empty", 1, 2)
+
+    def test_a_dead_page_does_not_excuse_another_failure(
+        self, site, scraper, fresh_store, tmp_path
+    ):
+        site.feed([1, 2, 3])
+        site.books([3])
+        site.pages["/book-2/"] = (200, "<html>no hash here</html>")
+        fresh_store.add_magnet(book_hash(3), "Book 3", "2026-12-01")
+        outcome = self.run(scraper, fresh_store, tmp_path)
+        assert (outcome.result, outcome.failed) == ("failure", 2)
+
+    def test_every_page_gone_is_a_failure(self, site, scraper, fresh_store, tmp_path):
+        site.feed([1, 2, 3, 4])
+        outcome = self.run(scraper, fresh_store, tmp_path)
+        assert (outcome.result, outcome.failed, outcome.reason) == (
+            "failure",
+            4,
+            "every page is gone",
+        )
+
+    @pytest.mark.parametrize(
+        ("second", "gone"),
+        [((404, "x"), True), (None, True), ((403, "x"), False), ((429, "x"), False)]
+        + [((503, "x"), False), ((200, "Just a moment..."), False)],
+    )
+    def test_gone_needs_agreement_between_routes(self, site, scraper, monkeypatch, second, gone):
+        """The first route says 404; ``second`` is what the last route gets."""
+        site.pages["/second"] = second
+        cloud = scraper.egress._fetch_cloudscraper
+        monkeypatch.setattr(
+            scraper.egress,
+            "_fetch_cloudscraper",
+            lambda url, proxy=None: cloud(f"{site.url}/second", proxy),
+        )
+        with pytest.raises(FetchExhausted) as caught:
+            scraper.egress.fetch(f"{site.url}/missing")
+        assert isinstance(caught.value, PageGone) is gone

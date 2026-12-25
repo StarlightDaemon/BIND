@@ -17,6 +17,7 @@ import schedule
 from click.core import ParameterSource
 
 from src.config_manager import ConfigManager, LiveConfig
+from src.core.egress_manager import PageGone
 from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper, FeedUnavailable
 from src.core.storage import SCRAPE_RESULTS, MagnetStore
@@ -62,8 +63,9 @@ class JobOutcome:
 
     - ``success``: at least one item was saved. With ``failed > 0`` this is a
       partial save (``partial`` is True); the history keeps both counts.
-    - ``empty``: the feed was read and nothing was new (no items, or only
-      items already stored). A quiet day, not a fault.
+    - ``empty``: the feed was read and nothing was new (no items, only items
+      already stored, or besides those only pages the source has removed,
+      which ``failed`` counts). A quiet day, not a fault.
     - ``failure``: nothing was saved and something went wrong: the feed could
       not be read or was not a feed, disk space was too low to start, or
       every new item failed. ``reason`` says which.
@@ -118,9 +120,17 @@ def run_job(
     successful_saves = 0
     failed_saves = 0
     skipped_dupes = 0
+    gone_pages = 0
 
     for book in books:
-        info_hash = scraper.extract_info_hash(book["link"])
+        try:
+            info_hash = scraper.extract_info_hash(book["link"])
+        except PageGone:
+            logger.warning(f"The source has removed the page of: {book['title']}")
+            gone_pages += 1
+            failed_saves += 1
+            _report(_failed_counter, failed_saves)
+            continue
 
         if not info_hash:
             logger.warning(f"Could not extract hash for: {book['title']}")
@@ -157,8 +167,12 @@ def run_job(
     elif successful_saves > 0:
         outcome = JobOutcome("success", successful_saves, skipped_dupes)
         logger.info(f"Job finished: {counts}")
+    elif skipped_dupes > 0 and failed_saves == gone_pages > 0:
+        outcome = JobOutcome("empty", 0, skipped_dupes, failed_saves, "pages gone")
+        logger.info(f"Job finished: No new magnets found. {counts}")
     elif failed_saves > 0:
-        outcome = JobOutcome("failure", 0, skipped_dupes, failed_saves, "no new item saved")
+        reason = "every page is gone" if gone_pages == len(books) else "no new item saved"
+        outcome = JobOutcome("failure", 0, skipped_dupes, failed_saves, reason)
         logger.error(f"Job failed: no new item could be saved. {counts}")
     else:
         outcome = JobOutcome("empty", 0, skipped_dupes)
