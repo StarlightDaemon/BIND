@@ -534,11 +534,13 @@ NEW_ACCOUNT = {
     "username": "owner",
     "password": "a-long-first-passphrase",
     "confirm_password": "a-long-first-passphrase",
+    "setup_code": "TEST-CODE-1234",
 }
 
 
 class TestSetupRedirect:
-    def test_redirects_to_setup_when_not_configured(self, client, monkeypatch):
+    def test_redirects_to_setup_when_not_configured(self, client, monkeypatch, set_live_flag):
+        set_live_flag("BIND_AUTH_ENABLED", "true")
         monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: False)
         response = client.get("/")
         assert response.status_code == 302
@@ -562,7 +564,7 @@ class TestSetupRoute:
             sess["csrf_token"] = "test-token"
         response = client.post(
             "/api/setup",
-            json={"username": "admin", "password": "abc", "confirm_password": "xyz"},
+            json={**NEW_ACCOUNT, "confirm_password": "xyz"},
             headers={"X-CSRF-Token": "test-token"},
         )
         assert response.status_code == 400

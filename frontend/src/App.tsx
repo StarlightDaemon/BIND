@@ -25,7 +25,9 @@ function AppRoutes() {
     return null;
   }
 
-  if (!setupComplete && location.pathname !== '/setup') {
+  // With sign-in turned off, BIND works without an account; the page stays
+  // reachable for anyone who wants to create one.
+  if (!setupComplete && authEnabled && location.pathname !== '/setup') {
     return <Navigate to="/setup" replace />;
   }
 

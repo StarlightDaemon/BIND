@@ -331,3 +331,26 @@ def test_settings_page_instructions_match_ui():
     assert "RSS Base URL Override" in synology
     assert "config.env" in synology and "BIND_TRUSTED_PROXIES" in synology
     assert "/16" not in synology
+
+
+INSTALL_GUIDES = [
+    ROOT / "README.md",
+    *sorted(p for p in PLATFORMS.glob("*/README.md") if p.parent.name != "mos"),
+    PLATFORMS / "mos" / "INSTALL.md",
+]
+
+
+@pytest.mark.parametrize("path", INSTALL_GUIDES, ids=rel)
+def test_install_guides_say_where_the_setup_code_is(path):
+    text = read(path)
+    assert re.search(r"setup code", text, re.IGNORECASE), "no setup code"
+    assert "docker logs" in text, "does not say how to read the container log"
+    assert "newest" in text, "does not say that a restart replaces the code"
+
+
+def test_no_guide_promises_setup_without_the_code():
+    for path in GUIDES:
+        for paragraph in read(path).split("\n"):
+            if re.search(r"first person", paragraph):
+                # Still true of older images, and only of those.
+                assert "3.0.0-rc.3" in paragraph, f"{rel(path)}: {paragraph}"

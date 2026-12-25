@@ -14,7 +14,7 @@ The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing
 2. In the file manager create `docker/bind/data`. Check the real path: it is usually `/volume1/docker/bind/data`, but the number can differ. Edit the file if it does. Do not tick "Only accessible for administrators" on the folder, because users report permission problems when it is ticked.
 3. Open **Docker**, **Project**, **Create**. Name `bind`. Keep the storage path the wizard suggests, or pick a folder inside the Docker shared folder.
 4. Paste `compose.yaml` and click **Deploy**. Docker pulls the image and starts it.
-5. Open `http://<nas-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+5. Open `http://<nas-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Docker > Container**, the container `bind`, then **Log** (menu name not verified), or run `sudo docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 UGREEN's own article says relative paths such as `./data` are created inside the Project folder. That is a simpler alternative to the absolute path: change the volume line to `./data:/app/data`. The file keeps the absolute path so the data sits in a folder you chose.
 

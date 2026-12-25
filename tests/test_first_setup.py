@@ -24,7 +24,13 @@ def install(tmp_path, client, monkeypatch):
 
 def post_setup(client, **changes):
     token = client.get("/api/csrf-token").get_json()["csrf_token"]
-    body = {"username": "owner", "password": PASSWORD, "confirm_password": PASSWORD, **changes}
+    body = {
+        "username": "owner",
+        "password": PASSWORD,
+        "confirm_password": PASSWORD,
+        "setup_code": "TEST-CODE-1234",
+        **changes,
+    }
     return client.post("/api/setup", json=body, headers={"X-CSRF-Token": token})
 
 

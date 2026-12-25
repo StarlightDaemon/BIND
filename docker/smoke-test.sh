@@ -116,6 +116,15 @@ log_contains() {
 log_contains "$prefix-default" "no administrator account yet" \
     || die "no first-run notice in the log"
 ok "the log says that no administrator account exists yet"
+# The newest setup code in a container's log, or nothing.
+setup_code() {
+    docker logs "$prefix-$1" 2>&1 | sed -n 's/^BIND: *Setup code: //p' | tail -1
+}
+code_before=$(setup_code default)
+[[ $code_before =~ ^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$ ]] || die "no setup code in the log"
+ok "the log shows a setup code"
+in_container default grep -rqF "$code_before" /app/data && die "the setup code was written to the data folder"
+ok "the setup code is not in the data folder"
 expect "processes run as" "$(process_uids default)" "1001"
 expect "database owner" "$(in_container default stat -c '%u:%g' /app/data/bind.db)" "1001:1001"
 in_container default test -f /app/data/logs/bind.log || die "no log file in /app/data/logs"
@@ -126,6 +135,9 @@ key_before=$(in_container default sha256sum /app/data/.secret_key)
 docker restart -t 20 "$prefix-default" >/dev/null
 wait_healthy default
 expect "session key unchanged" "$(in_container default sha256sum /app/data/.secret_key)" "$key_before"
+code_after=$(setup_code default)
+[[ -n $code_after && $code_after != "$code_before" ]] || die "the restart did not print a new setup code"
+ok "the restart printed a new setup code"
 docker stop -t 20 "$prefix-default" >/dev/null
 expect "exit code after stop" "$(docker inspect --format '{{.State.ExitCode}}' "$prefix-default")" "0"
 
@@ -221,10 +233,10 @@ fi
 [[ $out == *"No administrator account exists yet"* ]] || die "unexpected message: $out"
 ok "without an account it refuses and says why"
 # Create the account through the web API, from inside the container.
-api() { # api PASSWORD SETUP_OR_LOGIN: prints the HTTP status
-    docker exec -i "$prefix-admin" python - "$1" "$2" <<'PY'
+api() { # api PASSWORD SETUP_OR_LOGIN [SETUP_CODE]: prints the HTTP status
+    docker exec -i "$prefix-admin" python - "$1" "$2" "${3:-}" <<'PY'
 import http.cookiejar, json, sys, urllib.error, urllib.request
-password, action = sys.argv[1], sys.argv[2]
+password, action, code = sys.argv[1:]
 opener = urllib.request.build_opener(
     urllib.request.ProxyHandler({}),
     urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
@@ -234,6 +246,7 @@ token = json.load(opener.open(base + "/api/csrf-token", timeout=5))["csrf_token"
 body = {"username": "smokeadmin", "password": password}
 if action == "setup":
     body["confirm_password"] = password
+    body["setup_code"] = code
 request = urllib.request.Request(
     base + "/api/" + action,
     data=json.dumps(body).encode(),
@@ -245,7 +258,17 @@ except urllib.error.HTTPError as exc:
     print(exc.code)
 PY
 }
-expect "account created through the API" "$(api smoke-test-passphrase-41 setup)" "200"
+expect "setup without the code" "$(api smoke-test-passphrase-41 setup)" "403"
+expect "setup with a wrong code" "$(api smoke-test-passphrase-41 setup 0000-0000-0000)" "403"
+first_code=$(setup_code admin)
+docker restart -t 20 "$prefix-admin" >/dev/null
+wait_healthy admin
+expect "setup with the code from before the restart" "$(api smoke-test-passphrase-41 setup "$first_code")" "403"
+last_code=$(setup_code admin)
+expect "account created with the code from the log" "$(api smoke-test-passphrase-41 setup "$last_code")" "200"
+docker restart -t 20 "$prefix-admin" >/dev/null
+wait_healthy admin
+expect "newest setup code after a start with an account" "$(setup_code admin)" "$last_code"
 # The command, not the app, must create these files now.
 in_container admin rm -f /app/data/logs/security.log /app/data/credentials.json.lock
 out=$(in_container admin python -m src.admin unlock) || die "unlock failed: $out"

@@ -22,7 +22,8 @@ With Compose: edit the file, then `docker compose up -d`.
 Values saved on the Settings page take effect without restarting anything:
 
 - Authentication and IP-filter settings apply within seconds.
-- The Settings page has no scraping switch. Completing first-run setup saves `SCRAPING_ENABLED=false`, so a new installation collects nothing until you choose **Begin Archiving** on the dashboard (shown while scraping is off). That saves `SCRAPING_ENABLED=true` and the daemon starts within seconds. To stop collecting again, set the container variable `SCRAPING_ENABLED=false` and recreate the container, or change the line in `/app/data/config.env` while nobody is saving settings. Before setup is completed nothing has been saved, so the default (on) applies: see [Container settings](#container-settings) to keep a new container offline.
+- While sign-in is on and no administrator account exists, BIND collects nothing and does not contact the target site, whatever `SCRAPING_ENABLED` says. The log says so.
+- The Settings page has no scraping switch. Completing first-run setup saves `SCRAPING_ENABLED=false`, so a new installation collects nothing until you choose **Begin Archiving** on the dashboard (shown while scraping is off). That saves `SCRAPING_ENABLED=true` and the daemon starts within seconds. To stop collecting again, set the container variable `SCRAPING_ENABLED=false` and recreate the container, or change the line in `/app/data/config.env` while nobody is saving settings.
 - "Require sign-in" (`BIND_AUTH_ENABLED`) and "IP filter" (`BIND_IP_FILTER`) are switches on the Access & Security tab that save at once. Turning either off opens a dialog that asks for your password first (and a code, with two-step sign-in on); Cancel leaves it on. A wrong password counts toward the sign-in lockout, and nothing is saved. Turning them back on needs no password. Both changes are written to the security log.
 - The target URL, scrape interval, proxy and circuit-breaker settings are picked up by the daemon within seconds and used from its next scrape.
 
@@ -47,6 +48,10 @@ These are container environment variables, not `config.env` keys. They are read 
 | `SCRAPING_ENABLED` | `true` | `false` starts BIND without collecting (the web page and feed still work). While it is off BIND does not contact the target site at all: no scheduled scrape, no manual one, no reachability check. It is also a normal setting: if it is set here, the dashboard's enable button cannot change it. |
 
 A blank variable (`NAME=`) counts as not set. For `PUID` and `PGID` that means 1001, whatever number a platform template showed before the field was cleared. If you start the container with `--user UID:GID` (or Compose `user:`), `PUID` and `PGID` are ignored and the data folder must already be writable by that user.
+
+### Running with sign-in turned off
+
+With `BIND_AUTH_ENABLED=false`, everyone who can reach the web page controls BIND. No account and no setup code are needed: the page opens directly, and collection follows `SCRAPING_ENABLED` (on by default). The log still prints a setup code at each start, because creating an account always needs it. If you turn sign-in on without an account, collection pauses and the page asks for the code; your archive and settings stay as they are.
 
 ## Available Settings
 

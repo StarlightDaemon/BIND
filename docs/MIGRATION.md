@@ -66,7 +66,7 @@ Files such as `.trigger` and `.enable-scraping` are short-lived markers. Leave t
    curl http://localhost:5050/health
    docker logs --tail 50 bind
    ```
-   `/health` should return `"status": "ok"` with your old `magnet_count`. Then open `http://YOUR-HOST:5050/` and log in with your old username and password. You should see the setup wizard only if `credentials.json` did not come across.
+   `/health` should return `"status": "ok"` with your old `magnet_count`. Then open `http://YOUR-HOST:5050/` and log in with your old username and password. You should see the setup wizard (which asks for a [setup code](TROUBLESHOOTING.md#setup-asks-for-a-code)) only if `credentials.json` did not come across. Until that is solved BIND collects nothing, and your archive stays as it is.
 
 7. **Update clients.** If the address or port changed, update the RSS feed URL (`/feed.xml`) in your torrent client.
 
@@ -123,7 +123,11 @@ docker run --rm -v bind_data:/data -v "$PWD":/src:ro alpine sh -ec '
 ```
 If any command fails, keep the old container and correct the error before continuing. The new container sets the files' owner on start. Delete the two copies in your current folder afterwards: `credentials.json` holds your password hash.
 
-If the old container is already gone, nothing else is lost: start the new container, open the web page **straight away** and create the account again (the first person to open the page creates it), then set your settings again.
+If the old container is already gone, nothing else is lost: start the new container, read the [setup code](TROUBLESHOOTING.md#setup-asks-for-a-code) in its log (`docker logs bind`) and create the account again. The archive is kept. BIND collects nothing until the account exists; afterwards set your settings again, above all a proxy, and choose **Begin Archiving** on the dashboard.
+
+## From a release candidate that never had an account
+
+If you ran `3.0.0-rc.3` or older without creating the administrator account, BIND collected anyway. Newer versions wait: with sign-in on, they collect nothing and do not contact the target site until the account exists. The archive and the settings are kept, the feed keeps serving what is already archived, and the container log says all this at every start. Create the account with the [setup code](TROUBLESHOOTING.md#setup-asks-for-a-code) from the log, then choose **Begin Archiving** on the dashboard. An installation that has an account starts and collects as before and never shows a code.
 
 ## If an older Docker container used `/opt/bind/data`
 
@@ -147,7 +151,7 @@ Stop if the candidate prints a lower version, if it lacks the admin command whil
 
 ## Switching between the source build and the published-image Compose file
 
-The repository's `docker-compose.yml` (build from source) names its volume `data`, and [`platforms/generic/compose.yaml`](../platforms/generic/compose.yaml) (published image) names it `bind_data`. Compose adds the project name, so with the same project they become `<project>_data` and `<project>_bind_data`, two different volumes. The project name defaults to the folder name unless `name:`, `COMPOSE_PROJECT_NAME` or `-p` sets it. A plain switch therefore starts an empty BIND, and the first visitor can create a new administrator account.
+The repository's `docker-compose.yml` (build from source) names its volume `data`, and [`platforms/generic/compose.yaml`](../platforms/generic/compose.yaml) (published image) names it `bind_data`. Compose adds the project name, so with the same project they become `<project>_data` and `<project>_bind_data`, two different volumes. The project name defaults to the folder name unless `name:`, `COMPOSE_PROJECT_NAME` or `-p` sets it. A plain switch therefore starts an empty BIND, which asks for first-run setup.
 
 1. [Back up](FAQ.md#how-do-i-back-up-bind) the running installation.
 2. Find the real mount of the running container:

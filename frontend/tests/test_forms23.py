@@ -620,6 +620,7 @@ class AccountFlowTests(Forms23Case):
         )
         page = self.page
         self.goto("/setup")
+        page.get_by_label("Setup code").fill("abcd-efgh-jkmn")
         page.get_by_label("Username").fill("owner_1")
         page.get_by_label("Password", exact=True).fill(PASSWORD)
         page.get_by_label("Confirm Password").fill(PASSWORD)
@@ -628,7 +629,43 @@ class AccountFlowTests(Forms23Case):
         expect(page).to_have_url(re.compile(r"/login$"))
         expect(page.get_by_text("An account already exists")).to_be_visible()
         expect(page.get_by_text("python -m src.admin reset-password")).to_be_visible()
-        self.assertEqual(len(self.posts("/api/setup")), 1)
+        self.assertEqual([b["setup_code"] for b in self.posts("/api/setup")], ["abcd-efgh-jkmn"])
+
+    def test_sign_in_turned_off_does_not_force_setup(self) -> None:
+        for auth_enabled, expected in ((False, r"/logs$"), (True, r"/setup$")):
+            with self.subTest(auth_enabled=auth_enabled):
+                body = me_body(authenticated=not auth_enabled) | {"auth_enabled": auth_enabled}
+                self.serve(
+                    {
+                        ("GET", "/api/me"): lambda r, b=body: r.fulfill(json=b),
+                        ("GET", "/api/setup/status"): lambda r: r.fulfill(
+                            json={"setup_complete": False}
+                        ),
+                    }
+                )
+                self.goto("/logs")
+                expect(self.page.get_by_role("button").first).to_be_visible()
+                expect(self.page).to_have_url(re.compile(expected))
+
+    def test_wrong_setup_code_shows_the_reason_and_keeps_the_form(self) -> None:
+        reason = "The setup code is wrong."
+        self.serve(
+            {
+                ("GET", "/api/me"): lambda r: r.fulfill(json=me_body(authenticated=False)),
+                ("GET", "/api/setup/status"): lambda r: r.fulfill(json={"setup_complete": False}),
+                ("POST", "/api/setup"): lambda r: r.fulfill(status=403, json={"error": reason}),
+            }
+        )
+        page = self.page
+        self.goto("/setup")
+        expect(page.get_by_text("docker logs bind")).to_be_visible()
+        page.get_by_label("Setup code").fill("abcd-efgh-jkmn")
+        page.get_by_label("Username").fill("owner_1")
+        page.get_by_label("Password", exact=True).fill(PASSWORD)
+        page.get_by_label("Confirm Password").fill(PASSWORD)
+        page.get_by_role("button", name="Create Account").click()
+        expect(page.get_by_text(reason)).to_be_visible()
+        expect(page.get_by_label("Username")).to_have_value("owner_1")
 
     def test_setup_that_could_not_save_shows_the_reason(self) -> None:
         reason = "The account was not created, because the settings could not be saved: disk full"
@@ -641,6 +678,7 @@ class AccountFlowTests(Forms23Case):
         )
         page = self.page
         self.goto("/setup")
+        page.get_by_label("Setup code").fill("abcd-efgh-jkmn")
         page.get_by_label("Username").fill("owner_1")
         page.get_by_label("Password", exact=True).fill(PASSWORD)
         page.get_by_label("Confirm Password").fill(PASSWORD)

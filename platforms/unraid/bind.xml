@@ -9,7 +9,7 @@
   <ExtraParams>--stop-timeout=120</ExtraParams>
   <Support>https://github.com/StarlightDaemon/BIND/issues</Support>
   <Project>https://github.com/StarlightDaemon/BIND</Project>
-  <Overview>BIND is a self-hosted audiobook RSS indexer. It collects releases on a schedule and serves a filterable RSS feed and a web page on port 5050. On the first visit it asks you to create a login. By default it only answers requests from private network addresses. The target site, scrape interval, proxies and login are managed on the Settings page inside the app, not in this template. Everything BIND stores (database, settings, credentials, logs) lives in the data folder.</Overview>
+  <Overview>BIND is a self-hosted audiobook RSS indexer. It collects releases on a schedule and serves a filterable RSS feed and a web page on port 5050. On the first visit it asks for the setup code printed in the container log and a new login. By default it only answers requests from private network addresses. The target site, scrape interval, proxies and login are managed on the Settings page inside the app, not in this template. Everything BIND stores (database, settings, credentials, logs) lives in the data folder.</Overview>
   <Category>MediaApp:Books Tools:</Category>
   <WebUI>http://[IP]:[PORT:5050]</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/bind.xml</TemplateURL>

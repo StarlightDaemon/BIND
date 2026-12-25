@@ -14,7 +14,7 @@ The default `latest` tag is amd64 only until 3.0.0 ships. For 64-bit ARM testing
 2. In **Control Panel > Shared Folders** check that a shared folder named `Container` exists. Container Station reportedly creates it on first start, but reports differ. If you cannot create it, the name may be reserved for Container Station. Create the subfolders `bind/data` inside it (File Station). Container Station will only accept folders that are real shared folders.
 3. In Container Station open **Applications**, then **Create**. Name `bind` (1 to 32 characters: a-z, 0-9, hyphen, underscore).
 4. Paste `compose.yaml`. Use **Validate**, then **Create**. In Advanced Settings you can set the default web URL port to 5050.
-5. Open `http://<nas-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+5. Open `http://<nas-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Containers**, the container `bind`, then **Logs** (menu name not verified), or run `docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 ## Ports
 

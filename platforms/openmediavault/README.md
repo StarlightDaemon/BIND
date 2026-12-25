@@ -22,7 +22,7 @@ This package provides a Compose file and example environment settings for the **
    ```
 
 4. Optionally set `TZ` once in **Edit global environment file**. It defaults to `Etc/UTC`.
-5. Click **Check**, then **Up**. Open `http://<nas-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+5. Click **Check**, then **Up**. Open `http://<nas-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Services > Compose > Files**, the log action, or run `docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 The data is stored in `<Data shared folder>/bind/data`. The path is absolute on purpose. The plugin's backup skips relative `./` mounts. The `# BACKUP` comment on the volume line includes it in backups (the default size limit is 1 GB per volume).
 

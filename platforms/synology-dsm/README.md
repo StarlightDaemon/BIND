@@ -29,7 +29,7 @@ DSM uses 5000 (HTTP) and 5001 (HTTPS) for its own web interface. BIND uses 5050 
 2. Open **Container Manager**, **Project**, **Create**. Project name `bind`. Path `/volume1/docker/bind`.
 3. Source: create a new file and paste the contents of `compose.yaml`. If you changed the volume number, change it in the file too.
 4. Skip the Web Station portal step. Finish. Container Manager pulls the image and starts it.
-5. Open `http://<nas-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+5. Open `http://<nas-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Container Manager > Container**, the container `bind`, then **Log** (menu name not verified), or run `sudo docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 The file uses an absolute path on purpose. Reports say relative paths such as `./data` do not work in the Project screen.
 

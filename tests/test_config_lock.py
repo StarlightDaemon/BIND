@@ -165,7 +165,12 @@ def _post(flask_app, path, payload=None):
 
 
 PASSWORD = "a-long-first-passphrase"
-SETUP = {"username": "owner", "password": PASSWORD, "confirm_password": PASSWORD}
+SETUP = {
+    "username": "owner",
+    "password": PASSWORD,
+    "confirm_password": PASSWORD,
+    "setup_code": "TEST-CODE-1234",
+}
 
 # Each writer: starting file, request, the field it sets.
 WRITERS = {

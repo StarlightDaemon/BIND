@@ -17,7 +17,7 @@ BIND keeps everything in `/app/data`. Use a host path on a dataset. A host path 
 1. Open **Apps**, **Discover Apps**, the three-dot menu, then **Install via YAML**.
 2. Name: `bind` (lowercase letters, digits and hyphens, starting with a letter. It cannot be changed later).
 3. Paste `compose.yaml` into **Custom Config**. Change `POOL` and the dataset path. Change the host port if `30050` is taken.
-4. Save. Open `http://<truenas-ip>:30050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+4. Save. Open `http://<truenas-ip>:30050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: **Apps**, the app, then the log button of its container under **Workloads** (button name not verified), or run `sudo docker logs <container>` in a shell (`sudo docker ps` shows the name). Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 TrueNAS checks YAML syntax only. If the app stays stopped, look at its logs in the Apps list.
 

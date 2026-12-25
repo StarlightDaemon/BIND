@@ -32,7 +32,7 @@ x-casaos:
   tagline:
     en_US: Self-hosted audiobook RSS indexer
   description:
-    en_US: BIND is a self-hosted audiobook RSS indexer with a web page and an RSS feed. On the first visit it asks you to create a login. All settings are on its Settings page.
+    en_US: BIND is a self-hosted audiobook RSS indexer with a web page and an RSS feed. On the first visit it asks for the setup code printed in the container log and a new login. All settings are on its Settings page.
   author: StarlightDaemon
   developer: StarlightDaemon
   category: Media

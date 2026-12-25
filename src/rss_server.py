@@ -88,6 +88,7 @@ from src.security import (
     trusted_device_id,
     verify_second_factor,
 )
+from src.setup_code import WrongCodes, code_available, code_is_right
 
 logger = logging.getLogger("rss_server")
 
@@ -325,8 +326,13 @@ def check_setup_required() -> Any:
         or request.path in ["/health", "/feed.xml"]
     ):
         return None
-    # React SPA handles the client-side setup redirect; this is a server-side safety net
-    if request.path not in ["/setup"] and not is_setup_complete():
+    # React SPA handles the client-side setup redirect; this is a server-side safety net.
+    # With sign-in turned off no account is needed, so nobody is sent there.
+    if (
+        request.path not in ["/setup"]
+        and not is_setup_complete()
+        and live_config.get_bool("BIND_AUTH_ENABLED")
+    ):
         return redirect("/setup")
     return None
 
@@ -938,6 +944,37 @@ def api_setup_status() -> Any:
     return jsonify({"setup_complete": is_setup_complete()})
 
 
+wrong_setup_codes = WrongCodes()
+
+
+def _setup_code_refusal(code: str) -> Any:
+    """None when ``code`` is the one in the log, else the JSON refusal.
+
+    A right code always passes. Refusing it after other people's wrong codes
+    would let them keep the owner out (see src/setup_code.py).
+    """
+    if not code_available():
+        message = "BIND has no setup code. Restart BIND, then use the code it prints in its log."
+        return jsonify({"error": message}), 503
+    if code_is_right(code):
+        return None
+    if not code.strip():
+        message = "Enter the setup code. BIND prints it in its log at every start."
+        return jsonify({"error": message}), 403
+    _log_rate_limited("SETUP_CODE_WRONG", "first-run setup refused")
+    if wrong_setup_codes.too_many(get_client_ip(request)):
+        message = (
+            "Too many wrong setup codes from this address. "
+            "Use the newest code in BIND's log; that one is still accepted."
+        )
+        return jsonify({"error": message}), 429
+    message = (
+        "The setup code is wrong. BIND prints a new code in its log at every start, "
+        "and only the newest one works."
+    )
+    return jsonify({"error": message}), 403
+
+
 def _setup_already_complete() -> Any:
     log_security_event("SETUP_REJECTED", "-", get_client_ip(request), "setup already complete")
     return jsonify({"error": "Setup already complete"}), 400
@@ -947,7 +984,10 @@ def _setup_already_complete() -> Any:
 def api_setup() -> Any:
     if is_setup_complete():
         return _setup_already_complete()
-    data = _json_fields("username", "password", "confirm_password")
+    data = _json_fields("username", "password", "confirm_password", "setup_code")
+    refusal = _setup_code_refusal(data.get("setup_code", ""))
+    if refusal is not None:
+        return refusal
     username = data.get("username", "").strip()
     password = data.get("password", "")
     confirm_password = data.get("confirm_password", "")

@@ -40,7 +40,7 @@ If `my-bind.xml` already exists in the folder below, it may hold the settings of
 3. In the **Template** drop-down, choose `bind` under "User templates".
 4. Check the fields. Switch on **Advanced View** (top right) to see PUID, PGID, UMASK and the optional fields. Leave the optional fields empty.
 5. Verify the chosen data path before pressing **Apply**. Unraid pulls the image and creates the container, which may start immediately.
-6. Click the container icon and choose **WebUI**, or open `http://<unraid-ip>:<chosen-host-port>`. BIND asks you to create a login on the first visit.
+6. Click the container icon and choose **WebUI**, or open `http://<unraid-ip>:<chosen-host-port>`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: click the container icon on the **Docker** tab and choose **Logs**, or run `docker logs bind` in the web terminal. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that.
 
 The "Template repositories" box in Docker settings no longer exists in current Unraid, so the flash-drive folder is the way to test a template that is not yet in Community Applications. To change the template, edit the file on the flash drive, reload **Add Container** and pick it again.
 
@@ -112,7 +112,7 @@ Write down as you go: the Unraid version (Main tab, bottom of the page, or Tools
   ```
 
 - [ ] **WebUI** in the container menu opens the page on your test port, and so does `http://<unraid-ip>:<your-test-port>` from another computer on your network. Write down whether the first-visit login screen (create a login) appeared.
-- [ ] Create the login, change one setting on the app's Settings page, restart the trial container: the login and the setting are still there.
+- [ ] Find the setup code in the container's **Logs**, create the login with it, then change one setting on the app's Settings page and restart the trial container: the login and the setting are still there.
 - [ ] Open the saved template for the trial (Add Container, User templates, the entry with your test name). Before going on, confirm that it keeps your **Name**, candidate **Repository**, **Data Folder**, host port, PUID, PGID and `SCRAPING_ENABLED=false`. If any differ, stop and do not remove the container.
 - [ ] Remove the trial container (keep its data folder), then add it again from that saved template. Check the values again before **Apply**. Repeat the mount, port and image identity checks before signing in. Stop if a moving tag changed the image or setup appears again. Confirm the data and login survive. Write down yes or no.
 - [ ] Press **Check for updates** in the Docker tab. Write down what the trial container's update column says (up to date, update ready, or "not available"). Record which tag you used. A moving tag such as `edge` may have a newer build. Do not apply an update during the trial.

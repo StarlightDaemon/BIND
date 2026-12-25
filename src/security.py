@@ -192,7 +192,7 @@ def log_security_event(event_type: str, username: str, ip: str, details: str = "
     Log a security event to security.log.
 
     Event types: LOGIN_SUCCESS, LOGIN_FAILED, REAUTH_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED,
-                 ACCOUNT_CREATED, CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, LOGOUT,
+                 ACCOUNT_CREATED, CSRF_FAILED, IP_BLOCKED, SETUP_REJECTED, SETUP_CODE_WRONG, LOGOUT,
                  ACCOUNT_UNLOCKED, SESSION_REVOKED, SESSIONS_REVOKED_ALL,
                  ADMIN_RESET_PASSWORD, ADMIN_DISABLE_2FA, ADMIN_SIGN_OUT_ALL,
                  ADMIN_UNLOCK (the admin command; address "local")

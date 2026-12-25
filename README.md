@@ -14,7 +14,7 @@ BIND is a self-hosted audiobook metadata archiver. It collects release metadata 
 
 ## Quick start
 
-By default the daemon can contact the target site as soon as it starts. To prevent this, set `SCRAPING_ENABLED=false` on the container before starting it. Container settings override the web page. After creating the account, remove that override and recreate the container with the same storage when you are ready. Review Settings, then choose **Begin Archiving** on the dashboard if scraping is off.
+BIND collects nothing and does not contact the target site until you have created the administrator account. Then review Settings and choose **Begin Archiving** on the dashboard.
 
 ```bash
 docker run -d \
@@ -26,7 +26,15 @@ docker run -d \
   starlightdaemon/bind:latest
 ```
 
-Open `http://YOUR-HOST:5050/` right after the container starts. The first person to open the page creates the administrator account, so do this before anyone else can reach the port, and do not expose the port to the internet until it is done. On `3.0.0-rc.3` and later, the container log repeats this reminder at every start until the account exists, and the security log records the address that created it. The password needs 12 to 256 characters; a commonly used password, or one that contains the user name, is refused. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
+Open `http://YOUR-HOST:5050/` and create the administrator account. The page asks for a **setup code**, which only the container log shows:
+
+```bash
+docker logs bind
+```
+
+Every start prints a new code until the account exists; the newest one counts. On a NAS, open the container's log in its container manager (each [platform guide](platforms/README.md) says where). Images up to `3.0.0-rc.3`, and `latest` until 3.0.0 is released, do not have the code yet: there the first person to open the page creates the account, so do it straight away and before anyone else can reach the port. Those images also start collecting at once, unless `SCRAPING_ENABLED=false` is set on the container.
+
+The password needs 12 to 256 characters; a commonly used password, or one that contains the user name, is refused. The RSS feed is at `http://YOUR-HOST:5050/feed.xml`. Everything else (target site, scrape interval, proxy) is set on the Settings page in the web interface.
 
 With Docker Compose, use [`platforms/generic/compose.yaml`](platforms/generic/compose.yaml):
 
@@ -81,7 +89,7 @@ Proxmox LXC, the shell installers, systemd and a manual Python setup are retired
 - **Container settings:** `PUID`, `PGID`, `UMASK` and `TZ` are read at start ([Container settings](docs/CONFIGURATION.md#container-settings)). App settings belong on the Settings page. If you set one as a container variable instead, the Settings page shows it as locked until you remove the variable.
 - **Processor type:** `latest` is amd64 (Intel/AMD) only until 3.0.0 is released. The `edge` tag and the 3.0.0 release candidates are also built for arm64; the arm64 build is checked in an emulator only and has not yet run on real ARM hardware. The image is about 300 MB.
 - **Tags:** use `latest`. Until 3.0.0 is released it is the last build of the `main` branch from December 2026; after that, `latest` means the newest release. `edge` follows the `main` branch (unreleased work, also built for arm64), and `3.0.0`-style tags will stay on one release. The version tags up to `2.2.0` are the legacy image: it runs as one fixed user, ignores `PUID` and `PGID`, and this page does not describe it. An installation that has run `3.0.0-rc.3`, a later candidate or `edge` must not go back to a pre-3.0 `latest`: older builds cannot read its login file. [Check an image](docs/MIGRATION.md#check-an-image-before-switching) before switching tags.
-- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. On `3.0.0-rc.3` and later, reset a forgotten password from the Docker host with `docker exec -it bind python -m src.admin reset-password` (see [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command)). The first person to open the page creates the administrator account, so open it right away. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
+- **Security:** BIND has its own login (set up on the first visit) with brute-force lockout. On `3.0.0-rc.3` and later, reset a forgotten password from the Docker host with `docker exec -it bind python -m src.admin reset-password` (see [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-password-or-locked-out-the-admin-command)). Creating the administrator account needs the setup code from the container log. If you expose BIND to the internet, put it behind a reverse proxy (nginx, Caddy, Cloudflare Tunnel). A proxy that runs as another container must be listed in `BIND_TRUSTED_PROXIES` (see [Configuration](docs/CONFIGURATION.md#trusted-proxies-bind_trusted_proxies)). If it is not, BIND sees every visitor as the proxy: the IP allowlist stops working, and one person's wrong passwords lock everyone out.
 
 <details>
 <summary><b>Build from source</b></summary>
@@ -130,7 +138,7 @@ If an older Docker container of yours mounted `/opt/bind/data`, check both `/app
 - **Settings UI** - Browser-based configuration at `/settings` — no file editing required
 
 ### 🔒 Security & deployment
-- **Authentication** - Setup wizard, password protection, brute-force lockout, optional two-step sign-in (authenticator app codes and backup codes), and a list of signed-in devices
+- **Authentication** - Setup wizard with a one-time code from the container log, password protection, brute-force lockout, optional two-step sign-in (authenticator app codes and backup codes), and a list of signed-in devices
 - **One image** - The same Docker image on every platform, one data folder, and user and group IDs you choose
 
 ---
@@ -225,6 +233,7 @@ BIND/
 │   ├── rss_server.py           # RSS feed + Web UI + Settings UI
 │   ├── config_manager.py       # Environment / config.env loading
 │   ├── security.py             # Auth, setup wizard, brute-force lockout
+│   ├── setup_code.py           # The first-run setup code printed in the container log
 │   └── healthcheck.py          # Daemon heartbeat check (behind /health)
 ├── docker/
 │   ├── Dockerfile.single       # The one image recipe (published image and Compose build)
@@ -318,6 +327,9 @@ pip install -r requirements.txt -r requirements-dev.txt   # or: uv sync --locked
 
 # Run Tests (coverage gate is set in pyproject.toml)
 python -m pytest
+
+# Run the web server outside the image: the setup code appears in the terminal
+BIND_SETUP_CODE_HASH=$(python -m src.setup_code) gunicorn --bind 127.0.0.1:5050 src.rss_server:app
 
 # Checks CI runs
 ruff check src/ tests/

@@ -160,6 +160,16 @@ def fresh_security_log_limits(monkeypatch):
 @pytest.fixture(autouse=True)
 def mock_setup_complete(monkeypatch):
     monkeypatch.setattr("src.rss_server.is_setup_complete", lambda: True)
+    monkeypatch.setattr("src.bind.is_setup_complete", lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def known_setup_code(monkeypatch):
+    """The web server was started with the setup code TEST-CODE-1234."""
+    from src import setup_code
+
+    monkeypatch.setenv(setup_code.HASH_VARIABLE, setup_code.code_hash("TEST-CODE-1234"))
+    monkeypatch.setattr("src.rss_server.wrong_setup_codes", setup_code.WrongCodes())
 
 
 @pytest.fixture(autouse=True)

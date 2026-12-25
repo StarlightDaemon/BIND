@@ -102,12 +102,11 @@ if [[ -f /opt/bind/data/bind.db && ! -f $DATA_DIR/bind.db ]]; then
     echo "BIND: See docs/MIGRATION.md (If an older Docker container used /opt/bind/data)." >&2
 fi
 
-# Until an administrator account exists, whoever opens the web page first
-# creates it. Say so where the owner looks after a first start. The app treats
-# setup as done once the file exists, so test for the same thing.
-if [[ ! -e $DATA_DIR/credentials.json ]]; then
-    echo "BIND: no administrator account yet. The first person to open the web page creates it: open the page now (port 5050)." >&2
-fi
+# Until an administrator account exists, setup asks for a code that only this
+# log shows. The module prints the code to standard error and returns its hash,
+# which only the web server gets. With an account it prints and returns nothing.
+unset BIND_SETUP_CODE_HASH
+setup_code_hash=$(python -m src.setup_code) || fail "not started because the setup code could not be created."
 
 stopping=false
 trap 'stopping=true' TERM INT
@@ -115,7 +114,7 @@ trap 'stopping=true' TERM INT
 python -m src.bind daemon &
 daemon_pid=$!
 
-gunicorn --workers 2 --bind 0.0.0.0:5050 --timeout 30 src.rss_server:app &
+BIND_SETUP_CODE_HASH=$setup_code_hash gunicorn --workers 2 --bind 0.0.0.0:5050 --timeout 30 src.rss_server:app &
 gunicorn_pid=$!
 
 # A shutdown signal must also wake wait. Install forwarding once both PIDs

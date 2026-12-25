@@ -15,7 +15,7 @@ ls -ldn /mnt/main/appdata/bind
 
 PUID and PGID are **required** numbers. Use the owner and group shown by `ls -ldn` (third and fourth columns), normally 500 and 500. Never leave either field blank. A blank Docker field makes the image fall back to 1001:1001 and give the whole folder to that user. The Compose stack refuses blank values. The container starts as root and then drops to PUID:PGID.
 
-Choose **one** installation method. Keep first setup on a trusted private network. For an offline trial add `SCRAPING_ENABLED=false` to the container environment before starting. This locks scraping off until removed and the container recreated. Normal starts can contact the scrape target before setup. Leave login, scraping options and proxies in Settings. BIND generates its own key.
+Choose **one** installation method. Keep first setup on a trusted private network. For an offline trial add `SCRAPING_ENABLED=false` to the container environment before starting. This locks scraping off until removed and the container recreated. BIND does not contact the scrape target before the administrator account exists. Leave login, scraping options and proxies in Settings. BIND generates its own key.
 
 ## Choose the image
 
@@ -41,7 +41,7 @@ A missing or empty APP_DATA, PUID or PGID stops rendering. If the installer cann
 
 ## Verify after the first start
 
-Open `http://<mos-ip>:<host-port>/` immediately and create the administrator account. Check /health, sign in and test /feed.xml on the same port. Keep access private. If the launch button fails, try the address directly and [report](https://github.com/StarlightDaemon/BIND/issues) the MOS version and installation method without private settings.
+Open `http://<mos-ip>:<host-port>/`. On the first visit BIND asks for a setup code and a new administrator account. The code is in the container log: use the log entry in the container's menu on the Docker page (menu name not verified), or run `docker logs <container-name>` in a MOS terminal. Every start prints a new code until the account exists; use the newest. BIND collects nothing before that. Check /health, sign in and test /feed.xml on the same port. Keep access private. If the launch button fails, try the address directly and [report](https://github.com/StarlightDaemon/BIND/issues) the MOS version and installation method without private settings.
 
 Then confirm the folder and owner:
 

@@ -60,7 +60,7 @@ If these work on the host but not from another machine, check the port mapping (
 docker logs --tail 100 bind
 docker exec bind ls -lh /app/data/bind.db
 ```
-Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
+Before the administrator account exists BIND collects nothing (see [Setup asks for a code](#setup-asks-for-a-code)). Choose **Begin Archiving** on the dashboard if scraping is off. If the container pins `SCRAPING_ENABLED=false`, remove the override and recreate it with the same data mount first. Check that the target URL is reachable from the container. The log shows each scrape and its result.
 
 ### Settings changes do not seem to apply
 A variable set on the container (`docker run -e`, Compose `environment:`) beats the Settings page. Remove it from the container definition and recreate the container. See [Configuration](CONFIGURATION.md).
@@ -102,12 +102,29 @@ If you have no backup code left, turn two-step sign-in off with the [admin comma
 ### A code from the app is refused
 Codes depend on the time. Check that the phone's clock is set automatically. A code is accepted once only; wait for the next one. Wrong codes count toward the sign-in lockout like wrong passwords.
 
+### Setup asks for a code
+Until an administrator account exists, BIND prints a setup code in the **container log** at every start, and the setup page asks for it. This way only someone who can read the log can create the account. The code is shown nowhere else: not on a page, not in an error and not in the log files in the data folder.
+
+```bash
+docker logs bind
+```
+
+On a NAS without a command line, open the log of the BIND container in its container manager; the [platform guides](../platforms/README.md) say where. Look for `Setup code: XXXX-XXXX-XXXX`. Capital letters, dashes and spaces do not matter.
+
+- **The code is wrong:** every start prints a new code, and only the newest one works. Scroll to the end of the log.
+- **The code is not in the log any more** (the platform cut the log short): restart the container for a new one.
+- **"Too many wrong setup codes":** the limit (5 wrong codes in 15 minutes per address) only concerns wrong codes. The right one is still accepted, so nobody can lock you out by guessing.
+- **"BIND has no setup code":** BIND was not started by the image's own start script. Restart the container; outside the image, see the README's Development section.
+- **You already had an account:** the setup page means that BIND does not see your data. Stop and check that the same volume or folder is mounted at `/app/data`. After an upgrade from version 2.2.0 or older, see [the migration page](MIGRATION.md#from-a-docker-container-of-version-220-or-older).
+
+If setup was interrupted, open the page again: either it still asks for the code, or the account exists and you can sign in. If two people send the form at the same moment, one account is created and the other person is told that setup is complete.
+
 ### Cannot sign in and setup says it is already complete
 BIND treats setup as done as soon as `credentials.json` exists in the data folder, even when the file is empty or damaged (for example after a full disk or a bad copy). A damaged file cannot sign anyone in, and the setup page refuses to run, so you are stuck.
 
 If you have a backup of the data folder, restore `credentials.json` from it. The [admin command](#forgot-the-password-or-locked-out-the-admin-command) cannot repair a file it cannot read; it says so.
 
-Deleting the file is the last resort: it loses the account, the two-step sign-in set-up and every signed-in device, and while it is missing the first person who can reach the page creates a new administrator account. If you must, stop the container, delete `credentials.json` (and `credentials.json.lock`) from the data folder, start the container and open the web page straight away, on a network you trust, with the port not open to the internet.
+Deleting the file is the last resort: it loses the account, the two-step sign-in set-up and every signed-in device, and BIND collects nothing until a new account exists. If you must, stop the container, delete `credentials.json` (and `credentials.json.lock`) from the data folder, start the container and create the account with the [setup code](#setup-asks-for-a-code) from its log. On images up to `3.0.0-rc.3` there is no code and the first person who can reach the page creates the account: there, do this on a network you trust, with the port not open to the internet.
 
 ### Forgot the password or locked out: the admin command
 These need `3.0.0-rc.3` or later. On an older image, including `latest` before 3.0.0, they fail with `No module named src.admin`. There, restore `credentials.json` from a backup, or follow the last resort in [Cannot sign in and setup says it is already complete](#cannot-sign-in-and-setup-says-it-is-already-complete). Upgrading only to get the command converts the login file, and older images cannot read it afterwards: back up first.
@@ -128,7 +145,7 @@ On a NAS without a command line, open a console or terminal for the container in
 Stop the new container and read the [rollback notes](MIGRATION.md#going-back-to-300-rc2-or-older-after-upgrading) before starting an older image. Restore the matching [pre-upgrade snapshot](FAQ.md#how-do-i-restore-a-backup-safely) to separate storage and start it with the image kept by that backup (`bind-rollback:…` or its `image.tar`), not with a fresh pull of a moving tag. Keep the new data intact.
 
 ### Setup page after switching Compose files
-The source checkout's `docker-compose.yml` and `platforms/generic/compose.yaml` use different volume names, so switching between them starts an empty installation. Stop at once, before anyone creates an account, and follow [Switching Compose files](MIGRATION.md#switching-between-the-source-build-and-the-published-image-compose-file).
+The source checkout's `docker-compose.yml` and `platforms/generic/compose.yaml` use different volume names, so switching between them starts an empty installation. Stop at once, do not create an account, and follow [Switching Compose files](MIGRATION.md#switching-between-the-source-build-and-the-published-image-compose-file).
 
 ### BiglyBT XML parsing error
 Fixed in recent versions (ampersands are escaped). Update the image.

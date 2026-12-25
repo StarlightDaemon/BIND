@@ -13,7 +13,7 @@
   "category": "Utilities",
   "project": "https://github.com/StarlightDaemon/BIND",
   "support": "https://github.com/StarlightDaemon/BIND/issues",
-  "description": "Self-hosted audiobook RSS indexer. Web page and RSS feed on port 5050. Settings are managed in the app.",
+  "description": "Self-hosted audiobook RSS indexer. Web page and RSS feed on port 5050. The first visit asks for the setup code printed in the container log. Settings are managed in the app.",
   "paths": [
     {
       "name": "Data Folder",

@@ -218,10 +218,10 @@ export const twoFactor = {
 
 export const setup = {
   status: () => apiFetch<{ setup_complete: boolean }>('/api/setup/status'),
-  create: (username: string, password: string, confirm_password: string) =>
+  create: (setup_code: string, username: string, password: string, confirm_password: string) =>
     apiFetch<{ ok: boolean }>('/api/setup', {
       method: 'POST',
-      body:   JSON.stringify({ username, password, confirm_password }),
+      body:   JSON.stringify({ setup_code, username, password, confirm_password }),
     }),
 };
 

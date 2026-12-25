@@ -12,7 +12,7 @@ mkdir bind && cd bind
 docker compose up -d
 ```
 
-Open `http://<host-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+Open `http://<host-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: run `docker logs bind`. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 ## Data folder
 

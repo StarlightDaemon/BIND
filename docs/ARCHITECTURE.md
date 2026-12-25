@@ -238,7 +238,7 @@ The native install (Proxmox LXC, shell installers, systemd) was retired in Decem
 
 | Control | Detail |
 |---|---|
-| Setup wizard | Creates `credentials.json` in the data folder on first run |
+| Setup wizard | Creates `credentials.json` in the data folder on first run. Needs the setup code that only the container log shows (`src/setup_code.py`). With sign-in on, the daemon collects nothing until the account exists |
 | Basic Auth | Protects settings/logs routes (`BIND_AUTH_ENABLED`) |
 | IP allowlist | CIDR-based middleware (`BIND_ALLOWED_IPS`, `BIND_IP_FILTER`) |
 | CSRF tokens | Session-based; required for all POST routes (`FLASK_SECRET_KEY`) |

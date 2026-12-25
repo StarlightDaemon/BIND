@@ -24,7 +24,7 @@ CasaOS:
 1. Open the **App Store**, then the custom install button at the top right (older versions show **Install a customized app** from the **+** menu).
 2. Choose **Import**, paste `docker-compose.yml`, check the form and install.
 
-Then open `http://<device-ip>:5050`. BIND asks you to create a login on the first visit. By default it only answers requests from private network addresses.
+Then open `http://<device-ip>:5050`. On the first visit BIND asks for a [setup code](../../docs/TROUBLESHOOTING.md#setup-asks-for-a-code) and a new login. The code is in the container log: open the app's settings, then **Terminal & Logs** and **Logs** (menu name not verified), or run `docker logs bind` over SSH. Every start prints a new code until the login exists; use the newest. BIND collects nothing before that. By default it only answers requests from private network addresses.
 
 ## Data folder and permissions
 

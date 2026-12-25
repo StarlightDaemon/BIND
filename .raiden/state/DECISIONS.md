@@ -57,3 +57,12 @@
 - Context: D-006 made the published image the product, and the roadmap's Phase 2 asked that the image people pull be the image the Compose file runs. The two-container variant had drifted: fixed user 1001, a second logs volume, no `PUID`/`PGID`, compilers in the image.
 - Rationale: D-004 deferred the work because one entrypoint would have had to serve both layouts. Dropping the two-container layout removes that need: nothing in the product depends on running the daemon and the web server in separate containers, and one recipe means one thing to build, test and document.
 - Consequences: people who run BIND from a checkout with Compose upgrade once with `docker compose up -d --build --remove-orphans`; the data volume is reused and the old logs volume is left unused (`docs/MIGRATION.md`). The file keeps its path, so the publish workflow needs no change. Checked locally on 2026-12-15: an old two-container project upgraded in place kept its database and session key.
+
+## D-008
+
+- Date: 2026-12-24
+- Status: Active
+- Decision: first-run setup needs a code that the container prints in its log at each start until an administrator account exists. With sign-in on, BIND does not contact the source before the account exists.
+- Context: until 3.0.0-rc.3 the log only reminded the owner to open the page first. A NAS owner may do that days later, and collection started without anyone having chosen it.
+- Choices: only a hash of the code reaches the web server, and nothing stores the code. A right code is always accepted; the limit applies to wrong codes only, because a limit that also refused the right code would let anyone on the network lock the owner out of setup (the code has 60 random bits, so guessing does not depend on that limit). With sign-in turned off no account is needed, so collection keeps following `SCRAPING_ENABLED`; this neither locks anyone out nor stops an archive, and the log says that everyone who can reach the page controls BIND.
+- Consequences: an installation with an account is unchanged. One without an account keeps its archive and pauses until setup; the log and `docs/MIGRATION.md` say what to do.

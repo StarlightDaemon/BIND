@@ -88,6 +88,8 @@ function BindIcon() {
 // The way back in when the password is lost (see docs/TROUBLESHOOTING.md).
 const RESET_COMMAND = 'python -m src.admin reset-password';
 
+const EMPTY = { code: '', username: '', password: '', confirm: '' };
+
 interface SetupPageProps {
   onSetupComplete?: () => void;
 }
@@ -95,12 +97,12 @@ interface SetupPageProps {
 export default function SetupPage({ onSetupComplete }: SetupPageProps) {
   const navigate = useNavigate();
   const { showNotice } = useAuth();
-  const [fields,   setFields]  = useState({ username: '', password: '', confirm: '' });
+  const [fields,   setFields]  = useState(EMPTY);
   const [error,    setError]   = useState('');
   const [loading,  setLoading] = useState(false);
 
   const finish = (notice: string) => {
-    setFields({ username: '', password: '', confirm: '' });
+    setFields(EMPTY);
     showNotice(notice);
     onSetupComplete?.();
     navigate('/login');
@@ -120,7 +122,7 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
     }
     setLoading(true);
     try {
-      await setup.create(fields.username, fields.password, fields.confirm);
+      await setup.create(fields.code, fields.username, fields.password, fields.confirm);
       finish('Account created. Sign in with your new account.');
     } catch (err) {
       // The account may exist although this page did not hear so: the
@@ -159,6 +161,27 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
           <p style={SUBTITLE}>Create your admin account to get started</p>
         </div>
         <FormShell onSubmit={handleSubmit} submitLabel="Create Account" loading={loading} error={error}>
+          <div>
+            <label style={LABEL} htmlFor="setup-code">Setup code</label>
+            <input
+              id="setup-code"
+              type="text"
+              style={INPUT}
+              value={fields.code}
+              onChange={set('code')}
+              required
+              maxLength={64}
+              placeholder="XXXX-XXXX-XXXX"
+              aria-describedby="setup-code-help"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+            />
+            <span id="setup-code-help" style={HELPER}>
+              BIND prints this code in its container log. Open the log in your platform&apos;s container
+              or app page, or run <code>docker logs bind</code>. Every start prints a new code; use the newest.
+            </span>
+          </div>
           <div>
             <label style={LABEL} htmlFor="setup-username">Username</label>
             <input
@@ -205,6 +228,10 @@ export default function SetupPage({ onSetupComplete }: SetupPageProps) {
             />
           </div>
         </FormShell>
+        <p style={{ ...HELPER, textAlign: 'center', margin: '12px 0 0', lineHeight: 1.5 }}>
+          Already used BIND before? Your archive is kept, but nothing is collected until an account
+          exists. The container log says what to check first.
+        </p>
         <p style={{ ...HELPER, textAlign: 'center', margin: '12px 0 0', lineHeight: 1.5 }}>
           This is the only account. Keep the password somewhere safe: if it is lost, reset it
           from the container with <code>{RESET_COMMAND}</code>.

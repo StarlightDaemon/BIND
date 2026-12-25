@@ -22,7 +22,7 @@ from src.core.magnet import generate_magnet
 from src.core.scraper import BindScraper, FeedUnavailable
 from src.core.storage import SCRAPE_RESULTS, MagnetStore
 from src.core.tracker_manager import TrackerManager
-from src.security import get_logs_dir
+from src.security import get_logs_dir, is_setup_complete
 
 logging.basicConfig(
     level=logging.INFO,
@@ -308,14 +308,32 @@ def schedule_scrape_job(ctx: DaemonContext) -> None:
     schedule.every(ctx.interval).minutes.do(ctx.run_job)
 
 
+def waiting_for_account(live_config: LiveConfig) -> bool:
+    """True while sign-in is on and first-run setup is not finished.
+
+    Nobody has taken charge of such an installation yet, and one that was
+    just upgraded may have lost its saved proxy, so it must not contact the
+    source site. With sign-in turned off no account is needed.
+    """
+    return live_config.get_bool("BIND_AUTH_ENABLED") and not is_setup_complete()
+
+
+def collection_allowed(live_config: LiveConfig) -> bool:
+    # The account is looked at first. Setup saves SCRAPING_ENABLED=false
+    # before it creates the account, so whoever sees the account also sees that.
+    return not waiting_for_account(live_config) and live_config.get_bool("SCRAPING_ENABLED")
+
+
 def sync_scraping_schedule(ctx: DaemonContext) -> bool:
     """Reconcile the scheduler with the live SCRAPING_ENABLED value (ARCH-2).
+
+    Collection also needs an administrator account (see waiting_for_account).
 
     Returns True when scraping was just enabled — the caller should run a job
     immediately. On a true→false transition the pending schedule is cleared:
     a running job finishes, no new ones start.
     """
-    desired = ctx.live_config.get_bool("SCRAPING_ENABLED")
+    desired = collection_allowed(ctx.live_config)
     if desired and not ctx.scraping_enabled:
         ctx.scraping_enabled = True
         schedule_scrape_job(ctx)
@@ -325,7 +343,7 @@ def sync_scraping_schedule(ctx: DaemonContext) -> bool:
         ctx.scraping_enabled = False
         schedule.clear()
         logger.info(
-            "SCRAPING_ENABLED=false — schedule cleared; a running job will "
+            "Collection is switched off — schedule cleared; a running job will "
             "finish, no new ones start."
         )
     return False
@@ -639,6 +657,11 @@ def daemon(interval: int | None, db_path: str) -> None:
                 scraper_ref["scraper"].base_url,
             )
         run_job_with_timeout()
+    elif waiting_for_account(live_config):
+        logger.info(
+            "Nothing is collected until an administrator account exists. "
+            "Finish setup on the web page with the setup code from the container log."
+        )
     else:
         logger.info(
             "Scraping is disabled (SCRAPING_ENABLED=false). "

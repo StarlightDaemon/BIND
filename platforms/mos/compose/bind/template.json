@@ -1,6 +1,6 @@
 {
   "name": "BIND",
-  "description": "Self-hosted audiobook RSS indexer. Web page and RSS feed on port 5050. Settings are managed in the app.",
+  "description": "Self-hosted audiobook RSS indexer. Web page and RSS feed on port 5050. The first visit asks for the setup code printed in the container log. Settings are managed in the app.",
   "icon": "https://raw.githubusercontent.com/StarlightDaemon/BIND/main/platforms/unraid/icon.png",
   "category": [
     "Utilities"
