@@ -211,3 +211,37 @@ class TestDeadPages:
         with pytest.raises(FetchExhausted) as caught:
             scraper.egress.fetch(f"{site.url}/missing")
         assert isinstance(caught.value, PageGone) is gone
+
+
+class TestOddHash:
+    """An entry whose page holds a hash BIND cannot read fails alone."""
+
+    def run(self, site, scraper, store, tmp_path, value):
+        site.feed([1, 2, 3, 4, 5])
+        site.books([1, 3, 4, 5])
+        site.pages["/book-2/"] = (
+            200,
+            f"<table><tr><td>Info Hash:</td><td>{value}</td></tr></table>",
+        )
+        return run_job(str(tmp_path), scraper, store, TrackerManager(str(tmp_path)))
+
+    @pytest.mark.parametrize(
+        "value", ["é" + "A" * 31, "A" * 31 + "Ａ", "1" * 32, "a" * 32 + "é", "٣" * 40, "\x00" * 32]
+    )
+    def test_it_counts_as_one_failed_entry(self, site, scraper, fresh_store, tmp_path, value):
+        outcome = self.run(site, scraper, fresh_store, tmp_path, value)
+        assert (outcome.saved, outcome.failed) == (4, 1)
+        assert site.count("/book-5/") == 1
+
+    def test_so_does_a_page_that_cannot_be_read_at_all(
+        self, site, scraper, fresh_store, tmp_path, monkeypatch, caplog
+    ):
+        def fail(soup, url):
+            if "book-2" in url:
+                raise RecursionError("too deep")
+            return None
+
+        monkeypatch.setattr(scraper, "_parse_hash_table_th", fail)
+        outcome = self.run(site, scraper, fresh_store, tmp_path, "none")
+        assert (outcome.saved, outcome.failed) == (4, 1)
+        assert "too deep" in caplog.text

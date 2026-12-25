@@ -1,5 +1,4 @@
 import base64
-import binascii
 import logging
 import random
 import re
@@ -357,7 +356,7 @@ class BindScraper:
             try:
                 logger.info(f"Detected Base32 hash: {clean_hash}, converting to Hex.")
                 return base64.b16encode(base64.b32decode(clean_hash)).decode("utf-8").lower()
-            except binascii.Error:
+            except ValueError:  # binascii.Error, or a letter outside ASCII
                 logger.warning(f"Invalid Base32 hash encountered: {clean_hash}")
                 return None
 

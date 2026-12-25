@@ -131,6 +131,10 @@ def run_job(
             failed_saves += 1
             _report(_failed_counter, failed_saves)
             continue
+        except Exception as e:
+            # One odd page must not keep the entries after it from being read.
+            logger.error(f"Could not read the page of '{book['title']}': {e}")
+            info_hash = None
 
         if not info_hash:
             logger.warning(f"Could not extract hash for: {book['title']}")
