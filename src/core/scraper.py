@@ -25,28 +25,130 @@ logger = logging.getLogger("Scraper")
 # Root elements of an RSS 2.0 (``rss``) or RSS 1.0 (``rdf:RDF``) document.
 _FEED_ROOTS = ("rss", "RDF")
 
-_CDATA = re.compile(r"(<!\[CDATA\[.*?\]\]>)", re.DOTALL)
-_FEED_END = re.compile(r"</(?:[\w.-]+:)?(?:rss|RDF)\s*>")
-_ITEM_TAG = re.compile(r"</?(?:[\w.-]+:)?item\b")
-_AMPERSAND = re.compile(r"&(?:(#\d+|#[xX][0-9a-fA-F]+)|(\w+));|&")
-_XML_ENTITIES = ("amp", "lt", "gt", "quot", "apos")
+# The tolerant reader below meets text that anyone may have written, up to the
+# size limit of a page. Its time must stay in proportion to that text: every
+# pattern starts at a character that its own repeats cannot contain, and a
+# search that found nothing is not made again further on.
+_FEED_START = re.compile(r"<(?:[\w.-]++:)?(?:rss|RDF)\b")
+_FEED_END = re.compile(r"</(?:[\w.-]++:)?(?:rss|RDF)\s*+>")
+_ITEM_TAG = re.compile(r"</?(?:[\w.-]++:)?item\b")
+_SECTION_START = re.compile(r"<!\[CDATA\[|<!--")
+_SECTION_ENDS = {"<![CDATA[": "]]>", "<!--": "-->"}
+_ATTRIBUTES = r"""(?:(?:[^<>"']|"[^"<]*+"|'[^'<]*+')*+|[^<>]*+)"""
+_TITLE_OR_ITEM = re.compile(rf"<(/?)((?:[\w.-]++:)?(title|item))(?=[\s/>]){_ATTRIBUTES}>")
+_DOCUMENT_TYPE = re.compile(r"<!DOCTYPE[^<>\[]*+(?:\[[^\]]*+\]\s*+)?>")
+_STRAY_BRACKET = re.compile(r"<(?![/?!]?[A-Za-z_][^<>]*+>)")
+_BARE_AMPERSAND = re.compile(r"&(?!#[0-9]++;|#[xX][0-9a-fA-F]++;|\w++;)")
+_REFERENCE = re.compile(r"&(?!(?:amp|lt|gt|quot|apos);)(?:#([0-9]++)|#[xX]([0-9a-fA-F]++)|(\w++));")
 
 
-def _feed_is_complete(text: str) -> bool:
+def _as_text(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _without_sections(text: str) -> str:
+    """The markup with CDATA sections as escaped text and without its comments.
+
+    A section that is never closed is no section, and its marker is only text.
+    """
+    parts: list[str] = []
+    unclosed: set[str] = set()
+    position = 0
+    while (start := _SECTION_START.search(text, position)) is not None:
+        parts.append(text[position : start.start()])
+        marker, position = start.group(), start.end()
+        end = -1 if marker in unclosed else text.find(_SECTION_ENDS[marker], position)
+        if end < 0:
+            unclosed.add(marker)
+            parts.append(_as_text(marker))
+            continue
+        if marker != "<!--":
+            parts.append(_as_text(text[position:end]))
+        position = end + 3
+    parts.append(text[position:])
+    return "".join(parts)
+
+
+def _titles_as_text(markup: str) -> str:
+    """The markup with whatever looks like a tag inside a title as plain text.
+
+    A title ends at the closing tag that balances it, or else at its first
+    closing tag within the same item. One that has neither is left alone.
+    """
+    parts: list[str] = []
+    copied = 0
+    opened: re.Match[str] | None = None
+    first_end: re.Match[str] | None = None
+    titles = items = 0
+    item_seen = False
+    for tag in _TITLE_OR_ITEM.finditer(markup):
+        closing, name, kind = tag.groups()
+        if tag.group().endswith("/>"):
+            continue
+        end = None
+        if opened is None:
+            if kind == "title" and not closing:
+                opened, first_end, titles, items, item_seen = tag, None, 1, 0, False
+            continue
+        if kind == "item":
+            item_seen = True
+            items += -1 if closing else 1
+            if items >= 0:
+                continue
+            end = first_end
+        elif name == opened.group(2):
+            titles += -1 if closing else 1
+            if closing and first_end is None and not item_seen:
+                first_end = tag
+            if titles:
+                continue
+            end = tag
+        else:
+            continue
+        if end is not None:
+            parts.append(markup[copied : opened.end()])
+            title = markup[opened.end() : end.start()]
+            parts.append(title.replace("<", "&lt;").replace(">", "&gt;"))
+            copied = end.start()
+        opened = None
+    parts.append(markup[copied:])
+    return "".join(parts)
+
+
+def _resolve_reference(match: re.Match[str]) -> str:
+    """Keep a valid reference; an HTML one becomes the text it stands for."""
+    decimal, hexadecimal, name = match.groups()
+    if name:
+        text = html5.get(f"{name};")
+        return _as_text(match.group() if text is None else text)
+    digits = (decimal or hexadecimal).lstrip("0") or "0"
+    code = int(digits, 10 if decimal else 16) if len(digits) <= 7 else 0
+    if code in (9, 10, 13) or 32 <= code < 0xD800 or 0xE000 <= code < 0xFFFE:
+        return match.group()
+    return match.group() if 0x10000 <= code <= 0x10FFFF else "\ufffd"
+
+
+def _repair(text: str) -> str:
+    """The feed with the flaws removed that would make a parser drop or invent something."""
+    markup = _without_sections(text)
+    # The document type before the feed says nothing about its items.
+    start = _FEED_START.search(markup)
+    declared = markup.find("<!DOCTYPE", 0, start.start() if start else 0)
+    if declared >= 0 and (document_type := _DOCUMENT_TYPE.match(markup, declared)):
+        markup = markup[: document_type.start()] + markup[document_type.end() :]
+    markup = _titles_as_text(markup)
+    markup = _STRAY_BRACKET.sub("&lt;", markup).replace("]]>", "]]&gt;")
+    markup = _REFERENCE.sub(_resolve_reference, _BARE_AMPERSAND.sub("&amp;", markup))
+    # After a flaw that is still there, the parser drops named references.
+    for name, code in (("amp", 38), ("lt", 60), ("gt", 62), ("quot", 34), ("apos", 39)):
+        markup = markup.replace(f"&{name};", f"&#{code};")
+    return markup
+
+
+def _feed_is_complete(markup: str) -> bool:
     """True when the feed's own closing tag follows its last item."""
-    markup = _CDATA.sub("", text)
-    ends = [match.end() for match in _FEED_END.finditer(markup)]
-    return bool(ends) and not _ITEM_TAG.search(markup, ends[-1])
-
-
-def _repair_ampersand(match: re.Match[str]) -> str:
-    """Keep a valid reference, resolve an HTML one, escape a bare ampersand."""
-    reference, name = match.group(1), match.group(2)
-    if reference or name in _XML_ENTITIES:
-        return match.group(0)
-    if name and f"{name};" in html5:
-        return html5[f"{name};"]
-    return "&amp;" + match.group(0)[1:]
+    end = max((match.end() for match in _FEED_END.finditer(markup)), default=None)
+    return end is not None and not _ITEM_TAG.search(markup, end)
 
 
 def parse_feed(text: str) -> Any | None:
@@ -54,27 +156,32 @@ def parse_feed(text: str) -> Any | None:
 
     Real feeds carry small flaws (a bare ``&``, a control character, a line
     before the declaration), and one of them must not hide every item. When
-    strict reading fails, a feed that has its closing tag is read again by a
-    parser that skips what it cannot use. A feed without its closing tag was
-    cut off on the way, which must not pass for a quiet day.
+    strict reading fails, a feed that has its closing tag is repaired and read
+    again by a parser that skips what it cannot use. A feed without its closing
+    tag was cut off on the way, which must not pass for a quiet day.
     """
     text = text.lstrip("\ufeff \t\r\n")
     try:
         return ET.fromstring(text)
     except ET.ParseError as error:
-        if not _feed_is_complete(text):
-            return None
-        logger.warning("The source feed is not valid XML (%s); reading what is usable.", error)
-    parts = _CDATA.split(text)
-    # Every second part is a CDATA section, where an ampersand is only text.
-    parts[::2] = [_AMPERSAND.sub(_repair_ampersand, part) for part in parts[::2]]
+        flaw = str(error)
+    markup = _repair(text)
+    if not _feed_is_complete(markup):
+        return None
+    logger.warning("The source feed is not valid XML (%s); reading what is usable.", flaw)
     parser = lxml_etree.XMLParser(
         recover=True, resolve_entities=False, no_network=True, load_dtd=False, encoding="utf-8"
     )
     try:
-        return lxml_etree.fromstring("".join(parts).encode("utf-8", "replace"), parser)
+        return lxml_etree.fromstring(markup.encode("utf-8", "replace"), parser)
     except lxml_etree.XMLSyntaxError:
         return None
+
+
+def _text_of(item: Any, name: str) -> str:
+    """The text of an item's child element, without any markup inside it."""
+    element = item.find(f"{{*}}{name}")
+    return "" if element is None else "".join(element.itertext()).strip()
 
 
 class FeedUnavailable(Exception):
@@ -298,7 +405,7 @@ class BindScraper:
         entries = root.findall(".//{*}item")
         items = []
         for item in entries:
-            title = (item.findtext("{*}title") or "").strip()
+            title = _text_of(item, "title")
             link = (item.findtext("{*}link") or "").strip()
             if title and link:
                 items.append({"title": title, "link": link})

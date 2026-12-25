@@ -1,9 +1,11 @@
 """Faults of the source site, read through the real fetching code (tests/source_site.py)."""
 
+import time
+
 import pytest
 from src.bind import run_job
-from src.core.egress_manager import EgressManager, FetchExhausted, PageGone
-from src.core.scraper import BindScraper, FeedUnavailable
+from src.core.egress_manager import MAX_BODY_BYTES, EgressManager, FetchExhausted, PageGone
+from src.core.scraper import BindScraper, FeedUnavailable, parse_feed
 from src.core.tracker_manager import TrackerManager
 from tests.source_site import book_hash, source_site
 
@@ -118,6 +120,161 @@ class TestFlawedFeed:
         books = scraper.get_recent_books(raise_on_error=True)
         assert "secret" not in str(books)
         assert site.count("/secret") == 0
+
+
+class TestTitlesArePlainText:
+    """A repaired feed keeps each title as written, and no title adds or changes a link."""
+
+    @pytest.mark.parametrize(
+        ("written", "stored"),
+        [
+            ("A <b Story", "A <b Story"),
+            ("A <b> Story", "A <b> Story"),
+            ("A <b>Story</b>", "A <b>Story</b>"),
+            ("A </b> Story", "A </b> Story"),
+            ("1 < 2 > 0", "1 < 2 > 0"),
+            ("I <3 it", "I <3 it"),
+            ("A <title> B", "A <title> B"),
+            ("The <item> story", "The <item> story"),
+            ("A ]]> B", "A ]]> B"),
+            ("A <![CDATA[ B", "A <![CDATA[ B"),
+            ("A <!-- B", "A <!-- B"),
+            ("A<!-- note --> B", "A B"),
+            ("Tom &AMP; Jerry", "Tom & Jerry"),
+            ("&LT;b&GT; &QUOT;x&QUOT;", '<b> "x"'),
+            ("&nvlt; x", "<\u20d2 x"),
+            ("&amp;lt;b", "&lt;b"),
+            ("&LT;/title&GT;&LT;link&GT;/x/&LT;/link&GT;", "</title><link>/x/</link>"),
+            ("&#60;link&#62;/x/", "<link>/x/"),
+            ("A <link>/x/</link> B", "A <link>/x/</link> B"),
+            ("<![CDATA[A</title><link>/x/</link>]]>", "A</title><link>/x/</link>"),
+            (
+                "A <item><title>x</title><link>/x/</link></item> B",
+                "A <item><title>x</title><link>/x/</link></item> B",
+            ),
+            ("A &#0;&#55296;&#x110000;&#99999999999; B", "A \ufffd\ufffd\ufffd\ufffd B"),
+        ],
+    )
+    def test_title(self, site, scraper, written, stored):
+        # The bare ampersand in the second title makes every case a repaired feed.
+        site.pages["/rss"] = (
+            200,
+            "<rss><channel>"
+            + ITEM.format(title=written, link="/a/")
+            + ITEM.format(title="B & C", link="/b/")
+            + "</channel></rss>",
+        )
+        assert scraper.get_recent_books(raise_on_error=True) == [
+            {"title": stored, "link": "/a/"},
+            {"title": "B & C", "link": "/b/"},
+        ]
+
+    def test_a_flaw_that_stays_does_not_change_later_titles(self, site, scraper):
+        site.pages["/rss"] = (
+            200,
+            "<rss><channel></b>\x0b"
+            + ITEM.format(title="A &amp; B &lt;c&gt; &quot;d&quot;", link="/a/?x=1&amp;y=2")
+            + "</channel></rss>",
+        )
+        assert scraper.get_recent_books() == [{"title": 'A & B <c> "d"', "link": "/a/?x=1&y=2"}]
+
+    def test_markup_in_the_title_of_a_valid_feed(self, site, scraper):
+        site.pages["/rss"] = (
+            200,
+            "<rss><channel>"
+            + ITEM.format(title="A <i>B</i> C<link>/x/</link>", link="/a/")
+            + "</channel></rss>",
+        )
+        books = scraper.get_recent_books(raise_on_error=True)
+        assert books == [{"title": "A B C/x/", "link": "/a/"}]
+
+    def test_title_tag_with_attributes(self, site, scraper):
+        site.pages["/rss"] = (
+            200,
+            '<rss><channel><item><title type="a>b">A & B</title><link>/a/</link></item>'
+            "</channel></rss>",
+        )
+        assert scraper.get_recent_books() == [{"title": "A & B", "link": "/a/"}]
+
+    def test_a_title_that_is_not_closed_does_not_reach_the_next_item(self, site, scraper):
+        site.pages["/rss"] = (
+            200,
+            "<rss><channel><item><title>A<link>/a/</link></item>"
+            + ITEM.format(title="B & C", link="/b/")
+            + "</channel></rss>",
+        )
+        assert scraper.get_recent_books() == [{"title": "B & C", "link": "/b/"}]
+
+
+LARGEST = MAX_BODY_BYTES
+
+REPEATED = [
+    "<![CDATA[",
+    "<![CDATA[]]>",
+    "<![CDATA[<!--",
+    "]]>",
+    "<!--",
+    "<!---->",
+    "<!-- --",
+    "<",
+    "</",
+    "</a:",
+    "</rss ",
+    "</rss>",
+    "<?",
+    "<!DOCTYPE [",
+    "&",
+    "&a",
+    "&#1",
+    "&#1;",
+    "&LT;",
+    "&Aopf;",
+    "<a>",
+    "</a>",
+    "<p:a>",
+    '<a b="',
+    "<title>",
+    "<title></item>",
+    '<title a="',
+    "<title><item>",
+    "<item>",
+    "<a xmlns:b='c' d='e'>",
+    " ",
+]
+
+
+class TestLargeFeeds:
+    """Reading a feed takes time in proportion to its size, whatever it holds."""
+
+    # At most a few seconds for the largest feed on a small machine. Time that
+    # grows with the square of the size would be hours.
+    LIMIT_SECONDS = 90
+
+    def read(self, middle):
+        start = time.monotonic()
+        root = parse_feed(
+            f"<rss><channel>{ITEM.format(title='A & B', link='/a/')}{middle}</channel></rss>"
+        )
+        assert time.monotonic() - start < self.LIMIT_SECONDS
+        return root
+
+    @pytest.mark.parametrize("unit", REPEATED)
+    def test_repeated_marker(self, unit):
+        assert self.read(unit * (LARGEST // 16 // len(unit))) is not None
+
+    @pytest.mark.parametrize("unit", ["<![CDATA[", "<"])
+    def test_repeated_marker_at_the_size_limit(self, unit):
+        assert self.read(unit * (LARGEST // len(unit))) is not None
+
+    @pytest.mark.parametrize("unit", ["<b>", "&LT;", "<title>"])
+    def test_large_title(self, unit):
+        assert (
+            self.read(ITEM.format(title=unit * (LARGEST // 4 // len(unit)), link="/b/")) is not None
+        )
+
+    def test_many_items(self):
+        root = self.read(ITEM.format(title="Tom & <b> Jerry", link="/b/") * 50_000)
+        assert len(root.findall(".//item")) == 50_001
 
 
 class TestDeadPages:
