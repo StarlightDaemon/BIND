@@ -149,6 +149,10 @@ intentionally **not** editable from the Settings UI: a UI save keeps their value
 on disk. An entry that isn't a valid address or CIDR is skipped; if no
 `BIND_ALLOWED_IPS` entry is valid, no client is allowed (fail closed).
 
+`BIND_ALLOWED_IPS` doesn't need an entry for the container itself: its own health check
+can always read `/health`, and only that page. Requests passed on by a proxy never
+count as the container's own.
+
 ### Secure Session Cookie (`BIND_COOKIE_SECURE`)
 
 Controls the `Secure` attribute on the session cookie. When `true`, browsers only

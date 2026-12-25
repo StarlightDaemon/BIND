@@ -342,4 +342,17 @@ out=$(docker run --rm --user 1001:1001 -v "$vol:/app/data" -e BIND_LOG_DIR="$log
 expect "inaccessible custom log folder refused" "$rc" "1"
 [[ $out == *"$logdir"* ]] || die "the message did not name the custom log folder"
 
+step "13. the container stays healthy when only one other address may use BIND"
+new_volume allowlist
+start allowlist "$vol" -e BIND_ALLOWED_IPS=192.0.2.10/32
+wait_healthy allowlist
+ok "healthy"
+status=$(in_container allowlist python -c "
+import urllib.error, urllib.request
+try:
+    print(urllib.request.urlopen('http://127.0.0.1:5050/feed.xml', timeout=5).status)
+except urllib.error.HTTPError as exc:
+    print(exc.code)")
+expect "the feed is still refused to unlisted addresses" "$status" "403"
+
 printf '\nAll smoke tests passed for %s\n' "$image"

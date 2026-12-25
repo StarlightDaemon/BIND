@@ -2471,6 +2471,33 @@ def should_log_event(event: str, client_ip: str) -> bool:
     return True
 
 
+# Any of these means that a proxy passed the request on, so it came from a
+# visitor even when the proxy runs on this machine.
+_PROXY_HEADERS = (
+    "X-Forwarded-For",
+    "X-Forwarded-Host",
+    "X-Forwarded-Proto",
+    "X-Real-IP",
+    "Forwarded",
+    "CF-Connecting-IP",
+    "Via",
+)
+
+
+def _is_own_health_check(req: Any) -> bool:
+    """True for the container asking its own web server for ``/health``.
+
+    The image's health check connects from inside the container, so an address
+    list without loopback would make a working container look broken.
+    """
+    if req.path != "/health" or any(name in req.headers for name in _PROXY_HEADERS):
+        return False
+    try:
+        return ipaddress.ip_address(req.remote_addr or "").is_loopback
+    except ValueError:
+        return False
+
+
 def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> None:
     """
     Register IP allowlist check as Flask before_request handler.
@@ -2487,7 +2514,7 @@ def ip_allowlist_middleware(app: Flask, config: LiveConfig | None = None) -> Non
 
     @app.before_request
     def check_ip_allowlist() -> Response | None:
-        if not cfg.get_bool("BIND_IP_FILTER"):
+        if not cfg.get_bool("BIND_IP_FILTER") or _is_own_health_check(request):
             return None
 
         client_ip = get_client_ip(request)
