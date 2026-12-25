@@ -1,8 +1,10 @@
 """Shared pytest fixtures for BIND tests."""
 
 import os
+import socket
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -18,6 +20,51 @@ os.environ.setdefault("BIND_DB_PATH", _MODULE_DB_PATH)
 os.environ.setdefault("FLASK_SECRET_KEY", "testsecret")
 os.environ.setdefault("BIND_AUTH_ENABLED", "false")
 os.environ.setdefault("SCRAPING_ENABLED", "true")
+
+
+def _on_this_machine(host) -> bool:
+    return str(host).strip("[]") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
+@pytest.fixture(autouse=True)
+def only_this_machine(monkeypatch):
+    """Fail any request that would leave this machine, above all one to the source site.
+
+    curl_cffi opens its own connections in C, so its requests are checked by
+    address before they start; everything else goes through Python's resolver
+    and sockets.
+    """
+    from curl_cffi import requests as curl_requests
+
+    real_request = curl_requests.Session.request
+    real_getaddrinfo = socket.getaddrinfo
+    real_connect = socket.socket.connect
+
+    def request(self, method, url, *args, **kwargs):
+        for address in (url, kwargs.get("proxy")):
+            if address and not _on_this_machine(urlsplit(address).hostname):
+                raise AssertionError(f"A test tried to contact {address}")
+        return real_request(self, method, url, *args, **kwargs)
+
+    def getaddrinfo(host, *args, **kwargs):
+        if host is not None and not _on_this_machine(host):
+            raise AssertionError(f"A test tried to look up {host}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    def connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _on_this_machine(address[0]):
+            raise AssertionError(f"A test tried to connect to {address[0]}")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(curl_requests.Session, "request", request)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+
+
+@pytest.fixture(autouse=True)
+def no_reachability_check(monkeypatch):
+    """The dashboard's check of the source site answers without contacting it."""
+    monkeypatch.setattr("src.rss_server._probe_cache", {"result": None, "expires": float("inf")})
 
 
 @pytest.fixture
