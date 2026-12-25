@@ -287,6 +287,18 @@ class TestSaving:
             assert web.get(url).status_code == 200, url
         assert web.get("/api/stats").get_json()["scraping_enabled"] is False
 
+    @pytest.mark.parametrize("secure", ["true", "false"])
+    def test_the_cookie_setting_is_read_after_the_repair(self, web, path, monkeypatch, secure):
+        """A cookie that must be secure is not left open until the next restart."""
+        monkeypatch.setitem(rss_server.app.config, "SESSION_COOKIE_SECURE", False)
+        monkeypatch.setitem(rss_server._cookie_setting, "known", False)
+        damage_text(path)
+        web.get("/health")
+        assert rss_server._cookie_setting["known"] is False
+        write(path, f"BIND_COOKIE_SECURE={secure}\n".encode())
+        web.get("/health")
+        assert rss_server.app.config["SESSION_COOKIE_SECURE"] is (secure == "true")
+
 
 class TestScrapingWords:
     ON = ["true", "TRUE", "1", "yes", "Yes", "on", " on ", '"true"', "'on'"]
